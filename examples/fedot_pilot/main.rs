@@ -1,3 +1,4 @@
+mod cv;
 mod worker;
 
 use std::collections::{BTreeMap, HashSet};
@@ -118,6 +119,7 @@ struct Args {
     seed: Option<u64>,
     split_manifest: Option<PathBuf>,
     dag_parity: bool,
+    cv_folds: Option<PathBuf>,
     branching_catalogue: Option<PathBuf>,
 }
 
@@ -127,6 +129,7 @@ impl Args {
         let mut flags = BTreeMap::new();
         let mut verify_batch = false;
         let mut dag_parity = false;
+        let mut cv_parity = false;
         while let Some(flag) = args.next() {
             if flag == "--verify-batch" && !verify_batch {
                 verify_batch = true;
@@ -134,6 +137,10 @@ impl Args {
             }
             if flag == "--verify-dag-batch" && !dag_parity {
                 dag_parity = true;
+                continue;
+            }
+            if flag == "--verify-cv-batch" && !cv_parity {
+                cv_parity = true;
                 continue;
             }
             if ![
@@ -144,6 +151,7 @@ impl Args {
                 "--seed",
                 "--split-manifest",
                 "--branching-catalogue",
+                "--cv-folds",
             ]
             .iter()
             .any(|expected| flag == *expected)
@@ -172,8 +180,23 @@ impl Args {
         let split_manifest = flags
             .remove(&OsString::from("--split-manifest"))
             .map(PathBuf::from);
-        if verify_batch && dag_parity {
+        let cv_folds = flags
+            .remove(&OsString::from("--cv-folds"))
+            .map(PathBuf::from);
+        if [verify_batch, dag_parity, cv_parity]
+            .into_iter()
+            .filter(|mode| *mode)
+            .count()
+            > 1
+        {
             return Err("Supply only one parity check".into());
+        }
+        if (cv_parity && cv_folds.is_none())
+            || (cv_folds.is_some() && (branching_catalogue.is_none() || verify_batch || dag_parity))
+        {
+            return Err(
+                "CV requires --cv-folds, a branching catalogue, and a CV-compatible mode".into(),
+            );
         }
         if branching_catalogue.is_some() && (verify_batch || dag_parity || split_manifest.is_none())
         {
@@ -183,7 +206,7 @@ impl Args {
         }
         let max_seed = if branching_catalogue.is_some() { 10 } else { 3 };
         let seed = match (
-            verify_batch || dag_parity,
+            verify_batch || dag_parity || cv_parity,
             flags.remove(&OsString::from("--seed")),
         ) {
             (true, None) => None,
@@ -194,11 +217,7 @@ impl Args {
                     .filter(|seed| (1..=max_seed).contains(seed));
                 Some(seed.ok_or_else(|| format!("Expected search seed from 1 to {max_seed}"))?)
             }
-            _ => {
-                return Err(
-                    "Supply exactly one of --seed, --verify-batch and --verify-dag-batch".into(),
-                )
-            }
+            _ => return Err("Supply a search seed or one parity check".into()),
         };
         Ok(Self {
             python,
@@ -206,7 +225,8 @@ impl Args {
             golem,
             output,
             seed,
-            dag_parity,
+            dag_parity: dag_parity || cv_parity,
+            cv_folds,
             split_manifest,
             branching_catalogue,
         })
@@ -324,12 +344,13 @@ fn validate_result(
 }
 
 #[derive(Default)]
-struct Exchanges {
+struct Exchanges<'a> {
     observations: BTreeMap<usize, (Option<Value>, f64)>,
     batches: Vec<Value>,
+    cv: Option<&'a cv::Workload>,
 }
 
-impl Exchanges {
+impl Exchanges<'_> {
     fn evaluate(
         &mut self,
         worker: &mut Worker,
@@ -348,8 +369,13 @@ impl Exchanges {
             "individuals": batch.iter().map(|request| json!({"id": request.id, "graph": request.graph}))
                 .collect::<Vec<_>>(),
         });
+        let deadline = self.cv.map_or(REQUEST_DEADLINE, |_| cv::REQUEST_DEADLINE);
+        let submitted: HashSet<_> = batch.iter().map(|request| request.id).collect();
+        for id in &submitted {
+            self.observations.insert(*id, (None, 0.0));
+        }
         let returned = worker
-            .exchange(request, "evaluated", REQUEST_DEADLINE)
+            .exchange(request, "evaluated", deadline)
             .and_then(|reply| {
                 let time = seconds(&reply, "worker_seconds")?;
                 let replies = reply["results"]
@@ -363,10 +389,6 @@ impl Exchanges {
                         .collect::<Vec<_>>(),
                 ))
             });
-        let submitted: HashSet<_> = batch.iter().map(|request| request.id).collect();
-        for id in &submitted {
-            self.observations.insert(*id, (None, 0.0));
-        }
         let mut record = json!({
             "ids": batch.iter().map(|request| request.id).collect::<Vec<_>>(),
             "worker_seconds": null,
@@ -378,13 +400,17 @@ impl Exchanges {
                 Ok(replies
                     .into_iter()
                     .map(|(id, reply)| {
-                        let validation = validate_result(
-                            &reply,
-                            "fitness",
-                            &splits["train"],
-                            &splits["validation"],
-                            n_classes,
-                        );
+                        let validation = if let Some(cv) = self.cv {
+                            cv.validate_outcome(&reply)
+                        } else {
+                            validate_result(
+                                &reply,
+                                "fitness",
+                                &splits["train"],
+                                &splits["validation"],
+                                n_classes,
+                            )
+                        };
                         let valid = validation.is_ok();
                         let fitness = validation.and_then(|()| {
                             reply["fitness"].as_f64().ok_or_else(|| {
@@ -448,7 +474,13 @@ fn observation_log(report: &RunReport, exchanges: &Exchanges) -> Vec<Value> {
         .map(|evaluation| {
             let (payload, elapsed) = &exchanges.observations[&evaluation.id];
             let mut entry = payload.clone().unwrap_or_else(|| {
-                exchange_failure(evaluation.id, evaluation.fitness.as_ref().unwrap_err())
+                let mut entry =
+                    exchange_failure(evaluation.id, evaluation.fitness.as_ref().unwrap_err());
+                if exchanges.cv.is_some() {
+                    entry["charged_slots"] = json!(cv::FOLD_COUNT);
+                    entry["folds"] = cv::interrupted_folds();
+                }
+                entry
             });
             entry["graph"] = json!(evaluation.graph);
             entry["parent_id"] = json!(evaluation.parent_id);
@@ -465,6 +497,7 @@ fn run_search(
     seed: u64,
     startup: f64,
     catalogue: Option<&Catalogue>,
+    cv: Option<&cv::Workload>,
 ) -> Value {
     let initial = [graph("scaling", "logit"), graph("normalization", "knn")];
     let groups = GROUPS
@@ -474,10 +507,16 @@ fn run_search(
     let config = SearchConfig {
         seed,
         max_generations: catalogue.map_or(MAX_STEPS, |_| BRANCHING_MAX_STEPS),
-        max_evaluations: catalogue.map_or(MAX_ATTEMPTS, |_| BRANCHING_MAX_ATTEMPTS),
+        max_evaluations: cv.map_or_else(
+            || catalogue.map_or(MAX_ATTEMPTS, |_| BRANCHING_MAX_ATTEMPTS),
+            |workload| workload.max_submissions(cv::FIT_BUDGET),
+        ),
         operations: factory.get_all_available_operations(),
     };
-    let mut exchanges = Exchanges::default();
+    let mut exchanges = Exchanges {
+        cv,
+        ..Exchanges::default()
+    };
     let splits = &manifest["splits"];
     let search_started_unix_ns = wall_time_ns();
     let start = Instant::now();
@@ -526,6 +565,9 @@ fn run_search(
         "winner": null, "refit": null,
     });
     let mut best = None::<f64>;
+    if cv.is_some() {
+        cv::add_work_counts(&mut result["counts"], &entries);
+    }
     result["curve"] = json!(entries
         .iter()
         .map(|entry| {
@@ -663,7 +705,11 @@ fn verify_batch(worker: &mut Worker, manifest: &Value) -> Result<Value, String> 
     Ok(json!({"manifest": manifest, "evaluations": records}))
 }
 
-fn verify_dag_batch(worker: &mut Worker, manifest: &Value) -> Result<Value, String> {
+fn verify_dag_batch(
+    worker: &mut Worker,
+    manifest: &Value,
+    cv: Option<&cv::Workload>,
+) -> Result<Value, String> {
     let fixtures: Value = serde_json::from_str(include_str!("dag-fixtures.json"))
         .map_err(|error| error.to_string())?;
     let mut batch = Vec::new();
@@ -685,7 +731,7 @@ fn verify_dag_batch(worker: &mut Worker, manifest: &Value) -> Result<Value, Stri
     let reply = worker.exchange(
         json!({"kind": "evaluate", "capture_graph": true, "individuals": batch}),
         "evaluated",
-        REQUEST_DEADLINE,
+        cv.map_or(REQUEST_DEADLINE, |_| cv::REQUEST_DEADLINE),
     )?;
     let mut by_id = BTreeMap::new();
     let splits = &manifest["splits"];
@@ -697,13 +743,17 @@ fn verify_dag_batch(worker: &mut Worker, manifest: &Value) -> Result<Value, Stri
         .ok_or("Missing DAG parity results")?
     {
         let id = json_id(result)?;
-        validate_result(
-            result,
-            "fitness",
-            &splits["train"],
-            &splits["validation"],
-            classes,
-        )?;
+        if let Some(cv) = cv {
+            cv.validate_outcome(result)?;
+        } else {
+            validate_result(
+                result,
+                "fitness",
+                &splits["train"],
+                &splits["validation"],
+                classes,
+            )?;
+        }
         if by_id.insert(id, result).is_some() {
             return Err("Duplicate result in DAG parity batch".into());
         }
@@ -711,7 +761,34 @@ fn verify_dag_batch(worker: &mut Worker, manifest: &Value) -> Result<Value, Stri
     if by_id.keys().copied().ne(0..batch.len()) {
         return Err("DAG parity batch did not return every requested ID".into());
     }
-    Ok(json!({"manifest": manifest, "evaluations": by_id.into_values().collect::<Vec<_>>()}))
+    let mut report =
+        json!({"manifest": manifest, "evaluations": by_id.into_values().collect::<Vec<_>>()});
+    if cv.is_some() {
+        let starters: Vec<ConvertedGraph> =
+            serde_json::from_value(manifest["starting_graphs"].clone())
+                .map_err(|error| error.to_string())?;
+        let requests: Vec<_> = starters
+            .into_iter()
+            .enumerate()
+            .map(|(id, graph)| EvaluationRequest { id, graph })
+            .collect();
+        let mut exchange = Exchanges {
+            cv,
+            ..Exchanges::default()
+        };
+        let outcomes = exchange.evaluate(worker, &requests, manifest, Instant::now(), false)?;
+        if outcomes.len() != requests.len()
+            || outcomes.iter().any(|outcome| outcome.fitness.is_err())
+        {
+            return Err("Incomplete CV starter parity run".into());
+        }
+        report["starters"] = json!(exchange
+            .observations
+            .into_values()
+            .map(|(value, _)| value)
+            .collect::<Vec<_>>());
+    }
+    Ok(report)
 }
 
 fn source_manifest(project: &Path) -> Result<Value, String> {
@@ -734,13 +811,19 @@ fn source_manifest(project: &Path) -> Result<Value, String> {
     }))
 }
 
-fn check_manifest(manifest: &Value, branching: bool) -> Result<(), String> {
+fn check_manifest(manifest: &Value, branching: bool, cv: bool) -> Result<(), String> {
     let splits = &manifest["splits"];
     let n_rows = manifest["n_rows"]
         .as_u64()
         .ok_or("Missing dataset row count")?;
-    let rows = ["train", "validation", "test"]
-        .into_iter()
+    let names: &[&str] = if cv {
+        &["development", "test"]
+    } else {
+        &["train", "validation", "test"]
+    };
+    let rows = names
+        .iter()
+        .copied()
         .map(|key| {
             splits[key]
                 .as_array()
@@ -813,8 +896,12 @@ fn execute(args: &Args) -> Result<Value, String> {
             .args(["--branching", "--branching-catalogue"])
             .arg(path);
     }
+    if let Some(path) = &args.cv_folds {
+        command.arg("--cv-folds").arg(path);
+    }
     let outcome = Worker::launch(&mut command, STARTUP_DEADLINE).and_then(|(mut worker, mut manifest)| {
-        check_manifest(&manifest, args.dag_parity || catalogue.is_some())?;
+        check_manifest(&manifest, args.dag_parity || catalogue.is_some(), args.cv_folds.is_some())?;
+        let cv = args.cv_folds.as_deref().map(|path| cv::Workload::from_manifest(&manifest, path)).transpose()?;
         manifest.as_object_mut().unwrap().extend(source.as_object().unwrap().clone());
         manifest["search_seed"] = json!(args.seed);
         manifest["policy"] = json!("tournament selection, single operation replacement, retain best individuals across parents and offspring");
@@ -827,8 +914,8 @@ fn execute(args: &Args) -> Result<Value, String> {
         }
         let startup = started.elapsed().as_secs_f64();
         match args.seed {
-            Some(seed) => Ok(run_search(&mut worker, &manifest, seed, startup, catalogue.as_ref())),
-            None if args.dag_parity => verify_dag_batch(&mut worker, &manifest),
+            Some(seed) => Ok(run_search(&mut worker, &manifest, seed, startup, catalogue.as_ref(), cv.as_ref())),
+            None if args.dag_parity => verify_dag_batch(&mut worker, &manifest, cv.as_ref()),
             None => verify_batch(&mut worker, &manifest),
         }
     });
@@ -844,15 +931,30 @@ fn main() -> ExitCode {
     let args = match Args::parse() {
         Ok(args) => args,
         Err(error) => {
-            eprintln!("{error}\nUsage: fedot_pilot --python PATH --fedot-root PATH --golem-root PATH (--seed N | --verify-batch | --verify-dag-batch) --output PATH [--split-manifest PATH] [--branching-catalogue PATH]");
+            eprintln!("{error}\nUsage: fedot_pilot --python PATH --fedot-root PATH --golem-root PATH (--seed N | --verify-batch | --verify-dag-batch | --verify-cv-batch) --output PATH [--split-manifest PATH] [--branching-catalogue PATH] [--cv-folds PATH]");
             return ExitCode::FAILURE;
         }
     };
-    let report = execute(&args).unwrap_or_else(|error| json!({
-        "implementation": "rust", "stop_reason": "evaluator_startup_failed", "interruption": error,
-        "counts": {"attempted": 0, "successful": 0, "failed": 0, "reused": 0},
-        "evolution_steps": 0, "evaluations": [], "winner": null, "refit": null,
-    }));
+    let report = execute(&args).unwrap_or_else(|error| {
+        let mut report = json!({
+            "implementation": "rust", "stop_reason": "evaluator_startup_failed", "interruption": error,
+            "counts": {"attempted": 0, "successful": 0, "failed": 0, "reused": 0},
+            "evolution_steps": 0, "evaluations": [], "winner": null, "refit": null,
+        });
+        if let Some(split) = args.split_manifest.as_ref().filter(|_| args.cv_folds.is_some()) {
+            cv::add_work_counts(&mut report["counts"], &[]);
+            if let (Ok(raw), Ok(receipt)) = (fs::read(split), fs::read_to_string(split.with_extension("sha256"))) {
+                if let Ok(manifest) = serde_json::from_slice::<Value>(&raw) {
+                    report["manifest"] = json!({
+                        "profile": "branching_cv", "search_seed": args.seed, "fit_budget": cv::FIT_BUDGET,
+                        "dataset_id": manifest["dataset_id"], "frozen_split_sha256": receipt.trim(),
+                        "folds_sha256": manifest["folds_sha256"], "catalogue_sha256": cv::CATALOGUE_SHA256,
+                    });
+                }
+            }
+        }
+        report
+    });
     let written = serde_json::to_string_pretty(&report)
         .map_err(|error| error.to_string())
         .and_then(|mut contents| {

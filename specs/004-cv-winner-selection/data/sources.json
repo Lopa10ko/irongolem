@@ -1,0 +1,80 @@
+{
+  "har": {
+    "archive_sha256": "c00b803081a5c797cd5e4b83700a9810b38d53d9d84e01917e090e1fdbc81031",
+    "archive_url": "https://archive.ics.uci.edu/static/public/240/human+activity+recognition+using+smartphones.zip",
+    "folds_file": "har-folds.json",
+    "folds_sha256": "1a57166c27aaa44bd6e43df5bc9c3b3ecc4c75fe5de2654b546ab37285e40fec",
+    "inner_sha256": "2045e435c955214b38145fb5fa00776c72814f01b203fec405152dac7d5bfeb0",
+    "members_sha256": {
+      "UCI HAR Dataset/activity_labels.txt": "f6e6b292704438261f0283b2a82659ab0661447dc16520938bdf379ed1bf8de0",
+      "UCI HAR Dataset/test/Inertial Signals/body_gyro_x_test.txt": "fb4f27f13e4e08055043f34ed52f6d8bbe8ebce7dff9475ff92be03b3d3f607c",
+      "UCI HAR Dataset/test/Inertial Signals/body_gyro_y_test.txt": "d2501166b2b1f645b51f722fcf31f3aa1e9a3edae18d49322612f37b4495cb80",
+      "UCI HAR Dataset/test/Inertial Signals/body_gyro_z_test.txt": "90a18ce534be0dfc616cefdac9874e2ea599ae20421cd161361c2a33f40cfa5e",
+      "UCI HAR Dataset/test/Inertial Signals/total_acc_x_test.txt": "ea71c339c828561bc1dc6f7301a54aeb7e61e6312cb2387ebaea832ffd04203d",
+      "UCI HAR Dataset/test/Inertial Signals/total_acc_y_test.txt": "32692c617b40c16e020bf059a316bd6bf3a63d771f030dfc5fa4003f390b6f67",
+      "UCI HAR Dataset/test/Inertial Signals/total_acc_z_test.txt": "622ddf1d9532fbe340472074ef1edd1a2f58aa332682542bb36a8c03c9ba9e04",
+      "UCI HAR Dataset/test/subject_test.txt": "63b8c577f4a85431c06bd87f6384608c90a9f72f05c7956dd21255dc63515c07",
+      "UCI HAR Dataset/test/y_test.txt": "2a94cb53ca46b956c1b2aebd4a09a72badd8a8e9ea9cdfe9f31b3306a08666bb",
+      "UCI HAR Dataset/train/Inertial Signals/body_gyro_x_train.txt": "423f6806f09059de3c1f443cf1d04a3c3907dc7ee17b5d296ed775b07aa6cde6",
+      "UCI HAR Dataset/train/Inertial Signals/body_gyro_y_train.txt": "42419d8aaefd1a319561998defb167bfa57f7e51d656b6012d5a59c0b10f5260",
+      "UCI HAR Dataset/train/Inertial Signals/body_gyro_z_train.txt": "05bc629faee918b0f5b99cd2e68f860c785889627ec8efeb85c29282f3963988",
+      "UCI HAR Dataset/train/Inertial Signals/total_acc_x_train.txt": "41a7fe1da7b529cc6c2c3d7df97c98752bea74d7a142673dd59c7820fad3b5e6",
+      "UCI HAR Dataset/train/Inertial Signals/total_acc_y_train.txt": "03bd3a80c0c04bf354597ad62920158b4b6605e157d856a1aab9abb357d40c5d",
+      "UCI HAR Dataset/train/Inertial Signals/total_acc_z_train.txt": "5be3b593f88d49bb8f740c1c41379fc928ea8608d706594ebbba81cd800a5a33",
+      "UCI HAR Dataset/train/subject_train.txt": "66e1e2fbe9b396fa5155f531dc3348c803f503be663e2318772d49947db9153a",
+      "UCI HAR Dataset/train/y_train.txt": "415b3357e2e2d5e70a45c781947c6bdd80e0410a579d862eedcd6bbce3c694ef"
+    },
+    "reference": "https://doi.org/10.24432/C54S4K",
+    "test_rows": 2947,
+    "title": "Human Activity Recognition Using Smartphones",
+    "validation_sizes": [
+      1362,
+      1511,
+      1613,
+      1425,
+      1441
+    ]
+  },
+  "students": {
+    "archive_sha256": "e90e55fd65ec462ae283ebeb2cca409319e3460ed898d8754f62fb35cc83a65d",
+    "archive_url": "https://archive.ics.uci.edu/static/public/697/predict+students+dropout+and+academic+success.zip",
+    "class_map": {
+      "Dropout": 0,
+      "Enrolled": 1,
+      "Graduate": 2
+    },
+    "columns": [
+      "Marital status",
+      "Application mode",
+      "Application order",
+      "Course",
+      "Daytime/evening attendance",
+      "Previous qualification",
+      "Previous qualification (grade)",
+      "Nacionality",
+      "Mother's qualification",
+      "Father's qualification",
+      "Mother's occupation",
+      "Father's occupation",
+      "Admission grade",
+      "Displaced",
+      "Educational special needs",
+      "Gender",
+      "Age at enrollment",
+      "International"
+    ],
+    "csv_sha256": "3ef126de5cefff26eb11fbb4237f1a1401cb64b488e2f1d598c23cedeb4c45ae",
+    "folds_file": "students-folds.json",
+    "folds_sha256": "fc2f3235cfceae6cccbf0f9f73a3aff686e6aaa236ca429bb2413abd0edf0775",
+    "reference": "https://doi.org/10.24432/C5MC89",
+    "test_rows": 885,
+    "title": "Predict Students' Dropout and Academic Success",
+    "validation_sizes": [
+      708,
+      708,
+      708,
+      708,
+      707
+    ]
+  }
+}

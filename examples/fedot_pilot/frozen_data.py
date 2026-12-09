@@ -33,6 +33,12 @@ def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def development_rows(splits):
+    if "development" in splits:
+        return splits["development"]
+    return sorted(splits["train"] + splits["validation"])
+
+
 class FrozenSplit:
     def __init__(self, path):
         self.path = Path(path)
@@ -46,7 +52,7 @@ class FrozenSplit:
         import numpy as np
 
         splits = self.manifest["splits"]
-        rows = sorted(splits["train"] + splits["validation"]) if name == "development" else splits["test"]
+        rows = development_rows(splits) if name == "development" else splits["test"]
         digest = self.manifest["partition_sha256"][name]
         payload = self.path.with_name(f"{name}.npz").read_bytes()
         if hashlib.sha256(payload).hexdigest() != digest:
@@ -64,7 +70,7 @@ class FrozenSplit:
 
         manifest = self.manifest
         splits = manifest["splits"]
-        rows = sorted(splits["train"] + splits["validation"])
+        rows = development_rows(splits)
         fit_features, fit_targets = self.partition("development")
         features = np.full((manifest["n_rows"], manifest["n_features"]), np.nan)
         targets = np.full(manifest["n_rows"], -1, dtype=np.int64)
@@ -211,7 +217,7 @@ def freeze_optdigits(archive_path, destination):
     })
 
 
-def write_sealed_split(destination, features, labels, splits, metadata):
+def write_sealed_split(destination, features, labels, splits, metadata, *, groups=None):
     import numpy as np
 
     n_classes = metadata["n_classes"]
@@ -224,13 +230,14 @@ def write_sealed_split(destination, features, labels, splits, metadata):
         raise ValueError("Choose a fresh output directory for the frozen split")
     development.mkdir(parents=True)
     sealed.mkdir()
-    dev_ids = sorted(splits["train"] + splits["validation"])
+    dev_ids = development_rows(splits)
     test_ids = splits["test"]
     dev_path = development / "development.npz"
     feature_path, label_path = sealed / "test-features.npz", sealed / "test-labels.npz"
     np.savez_compressed(dev_path, rows=np.asarray(dev_ids), features=features[dev_ids], targets=labels[dev_ids])
     np.savez_compressed(feature_path, rows=np.asarray(test_ids), features=features[test_ids])
-    np.savez_compressed(label_path, rows=np.asarray(test_ids), targets=labels[test_ids])
+    groups_field = {} if groups is None else {"groups": groups[test_ids]}
+    np.savez_compressed(label_path, rows=np.asarray(test_ids), targets=labels[test_ids], **groups_field)
     manifest_path = development / "split.json"
     manifest_path.write_bytes(json_bytes({
         **metadata,

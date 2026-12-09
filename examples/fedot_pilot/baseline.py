@@ -65,6 +65,10 @@ def run_search(evaluator, seed, *, max_attempts=None, max_steps=None,
     stop_detail = None
     rejected = []
     branching = catalogue is not None
+    folds = evaluator.manifest.get("cv_folds")
+    if folds:
+        fit_cap = evaluator.manifest["fit_budget"] // len(folds)
+        max_attempts = min(fit_cap, max_attempts) if max_attempts is not None else fit_cap
     if max_attempts is None:
         max_attempts = BRANCHING_MAX_ATTEMPTS if branching else MAX_ATTEMPTS
     if max_steps is None:
@@ -152,6 +156,11 @@ def run_search(evaluator, seed, *, max_attempts=None, max_steps=None,
                             "error": {"stage": "dispatch", "message": self.interruption},
                             "fit_started": None, "fit_completed": None, "fit_rows": [], "score_rows": [],
                         })
+                    if folds and "folds" not in record:
+                        record.update(charged_slots=len(folds), folds=[
+                            {"fold": expected["fold"], "status": "interrupted", "root_fit_invoked": None}
+                            for expected in folds
+                        ])
                     record.update(
                         generation=evolution_steps, elapsed_search_seconds=completed - started,
                         parent_ids=[self.ids[parent.uid] for parent in individual.parents
@@ -330,6 +339,13 @@ def run_search(evaluator, seed, *, max_attempts=None, max_steps=None,
             "reproduction": "native GOLEM proportional controller retries toward 90% valid offspring, "
                             "with a population limit of six",
         }
+    counts = {"attempted": len(records), "failed": len(records) - len(scored),
+              "successful": len(scored), "reused": dispatcher.reused}
+    if folds:
+        slots = [slot for row in records for slot in row["folds"]]
+        counts.update(charged_slots=len(slots),
+                      root_fit_invocations=sum(slot["root_fit_invoked"] is True for slot in slots),
+                      unknown_root_fits=sum(slot["root_fit_invoked"] is None for slot in slots))
     return {
         "implementation": "golem", "search_started_unix_ns": search_started_unix_ns,
         "winner_selected_unix_ns": winner_selected_unix_ns,
@@ -340,8 +356,7 @@ def run_search(evaluator, seed, *, max_attempts=None, max_steps=None,
             "max_attempts": max_attempts, "max_steps": max_steps,
             **policy,
         },
-        "counts": {"attempted": len(records), "failed": len(records) - len(scored),
-                   "successful": len(scored), "reused": dispatcher.reused},
+        "counts": counts,
         "evolution_steps": evolution_steps, "stop_reason": stop, "interruption": interruption,
         "stop_detail": stop_detail, "evaluations": records, "winner": winner, "refit": refit,
         "generations": [[dispatcher.ids[ind.uid] for ind in generation]
@@ -361,9 +376,12 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--split-manifest", type=Path)
     parser.add_argument("--branching-catalogue", type=Path)
+    parser.add_argument("--cv-folds", type=Path)
     args = parser.parse_args()
     if args.branching_catalogue and not args.split_manifest:
         parser.error("--branching-catalogue requires --split-manifest")
+    if args.cv_folds and (not args.branching_catalogue or not 1 <= args.seed <= 10):
+        parser.error("--cv-folds requires the branching catalogue and seed 1 through 10")
     with tempfile.TemporaryDirectory(prefix="fedot-golem-pilot-") as directory:
         started = time.perf_counter()
         try:
@@ -372,9 +390,15 @@ def main():
             if args.branching_catalogue:
                 catalogue_bytes = args.branching_catalogue.read_bytes()
                 catalogue_sha256 = hashlib.sha256(catalogue_bytes).hexdigest()
+                if args.cv_folds:
+                    from cv_data import CATALOGUE_SHA256
+
+                    if catalogue_sha256 != CATALOGUE_SHA256:
+                        raise ValueError("CV requires the pinned graph catalogue")
                 catalogue = parse_catalogue(catalogue_bytes)
+                cv_options = {"cv_path": args.cv_folds} if args.cv_folds else {}
                 evaluator = Evaluator(args.fedot_root, args.golem_root, Path(directory),
-                                      args.split_manifest, branching=True)
+                                      args.split_manifest, branching=True, **cv_options)
             else:
                 evaluator = Evaluator(args.fedot_root, args.golem_root, Path(directory), args.split_manifest)
         except Exception as exc:
@@ -389,6 +413,19 @@ def main():
                     "search_seed": args.seed, "catalogue_sha256": catalogue_sha256,
                     "max_attempts": BRANCHING_MAX_ATTEMPTS, "max_steps": BRANCHING_MAX_STEPS,
                 }
+            if args.cv_folds:
+                from cv_data import CV_PROFILE, FIT_BUDGET
+                from frozen_data import FrozenSplit, digest
+
+                report["counts"].update(charged_slots=0, root_fit_invocations=0, unknown_root_fits=0)
+                try:
+                    split = FrozenSplit(args.split_manifest).manifest
+                except (OSError, ValueError, KeyError):
+                    pass
+                else:
+                    report["manifest"].update(profile=CV_PROFILE, fit_budget=FIT_BUDGET,
+                                              dataset_id=split["dataset_id"], folds_sha256=digest(args.cv_folds),
+                                              frozen_split_sha256=split["frozen_split_sha256"])
         else:
             evaluator_startup = time.perf_counter() - started
             report = run_search(evaluator, args.seed, catalogue=catalogue, catalogue_sha256=catalogue_sha256)

@@ -41,7 +41,7 @@ def synthetic_fixture(directory):
     return manifest
 
 
-def direct_operations(evaluator, graph):
+def direct_operations(evaluator, graph, rows=None):
     """Fixed fixture oracle. Assemble expected feature blocks directly in numpy."""
     from fedot.core.composer.metrics import F1
     from fedot.core.data.tensor_data.tensor_data import TensorData
@@ -60,7 +60,7 @@ def direct_operations(evaluator, graph):
     pipeline = Pipeline(nodes[-1])
     assert verify_pipeline(pipeline, task_type=evaluator.task.task_type, raise_on_failure=True)
     pipeline.replace_n_jobs_in_nodes(1)
-    fit_ids, score_ids = (evaluator.splits[key] for key in ("train", "validation"))
+    fit_ids, score_ids = rows if rows is not None else (evaluator.splits[key] for key in ("train", "validation"))
     fitted, training, scored, root_matrices = [], [], [], {}
 
     def joined(index, outputs, ids, fitting):

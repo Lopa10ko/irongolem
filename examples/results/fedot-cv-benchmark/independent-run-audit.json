@@ -1,0 +1,141 @@
+{
+  "catalogue_sha256": "bd0afb95942f9339d20b9603f7fb3e3520710ae6890ffc6b602f54f15baf5092",
+  "datasets": {
+    "har": {
+      "folds_sha256": "1a57166c27aaa44bd6e43df5bc9c3b3ecc4c75fe5de2654b546ab37285e40fec",
+      "split_sha256": "ff932f019453823027e439736d8976d7b60e3bf08fbddf95fe27fa375d0e518a",
+      "fit_rows": 7352,
+      "test_rows": 2947,
+      "drivers": {
+        "rust": {
+          "graphs_scored": 600,
+          "charged_slots": [
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300
+          ],
+          "root_fit_invocations": [
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300
+          ],
+          "max_oof_f1_error": 2.220446049250313e-16,
+          "max_recorded_batch_bytes_upper_bound": 105759,
+          "mean_search_seconds": 42.1891426918
+        },
+        "golem": {
+          "graphs_scored": 600,
+          "charged_slots": [
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300
+          ],
+          "root_fit_invocations": [
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300
+          ],
+          "max_oof_f1_error": 2.220446049250313e-16,
+          "max_recorded_batch_bytes_upper_bound": 105790,
+          "mean_search_seconds": 52.35943458741531
+        }
+      }
+    },
+    "students": {
+      "folds_sha256": "fc2f3235cfceae6cccbf0f9f73a3aff686e6aaa236ca429bb2413abd0edf0775",
+      "split_sha256": "45521b83083b95ca2a21dd9ad9e84e235e03ccda7586af1761351449ecbfb10e",
+      "fit_rows": 3539,
+      "test_rows": 885,
+      "drivers": {
+        "rust": {
+          "graphs_scored": 600,
+          "charged_slots": [
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300
+          ],
+          "root_fit_invocations": [
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300
+          ],
+          "max_oof_f1_error": 1.1102230246251565e-16,
+          "max_recorded_batch_bytes_upper_bound": 60098,
+          "mean_search_seconds": 19.7149372043
+        },
+        "golem": {
+          "graphs_scored": 600,
+          "charged_slots": [
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300
+          ],
+          "root_fit_invocations": [
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300,
+            300
+          ],
+          "max_oof_f1_error": 1.1102230246251565e-16,
+          "max_recorded_batch_bytes_upper_bound": 60050,
+          "mean_search_seconds": 24.369373220857234
+        }
+      }
+    }
+  }
+}
