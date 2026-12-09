@@ -1,0 +1,700 @@
+mod worker;
+
+use std::collections::{BTreeMap, HashSet};
+use std::ffi::OsString;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use irongolem::golem::dag::{ConvertedGraph, ConvertedNode};
+use irongolem::golem::optimisers::genetic::{
+    optimise_bounded_with, EvaluationRequest, EvaluationResult, GraphSource, OptNodeFactory,
+    RunReport, SearchConfig, StopReason,
+};
+use serde_json::{json, Value};
+
+use worker::{Worker, REQUEST_DEADLINE, STARTUP_DEADLINE};
+
+const GROUPS: [[&str; 2]; 2] = [["scaling", "normalization"], ["logit", "knn"]];
+const MAX_ATTEMPTS: usize = 12;
+const MAX_STEPS: usize = 5;
+
+struct Args {
+    python: OsString,
+    fedot: OsString,
+    golem: OsString,
+    output: PathBuf,
+    seed: Option<u64>,
+    split_manifest: Option<PathBuf>,
+}
+
+impl Args {
+    fn parse() -> Result<Self, String> {
+        let mut args = std::env::args_os().skip(1);
+        let mut flags = BTreeMap::new();
+        let mut verify_batch = false;
+        while let Some(flag) = args.next() {
+            if flag == "--verify-batch" && !verify_batch {
+                verify_batch = true;
+                continue;
+            }
+            if ![
+                "--python",
+                "--fedot-root",
+                "--golem-root",
+                "--output",
+                "--seed",
+                "--split-manifest",
+            ]
+            .iter()
+            .any(|expected| flag == *expected)
+            {
+                return Err(format!("Unexpected argument {}", flag.to_string_lossy()));
+            }
+            let value = args
+                .next()
+                .ok_or_else(|| format!("Missing value for {flag:?}"))?;
+            if flags.insert(flag.clone(), value).is_some() {
+                return Err(format!("Repeated argument {flag:?}"));
+            }
+        }
+        let mut required = |key| {
+            flags
+                .remove(&OsString::from(key))
+                .ok_or_else(|| format!("Missing {key}"))
+        };
+        let python = required("--python")?;
+        let fedot = required("--fedot-root")?;
+        let golem = required("--golem-root")?;
+        let output = required("--output")?.into();
+        let seed = match (verify_batch, flags.remove(&OsString::from("--seed"))) {
+            (true, None) => None,
+            (false, Some(seed)) => {
+                let seed = seed
+                    .to_str()
+                    .and_then(|s| s.parse().ok())
+                    .filter(|seed| (1..=3).contains(seed));
+                Some(seed.ok_or_else(|| "Expected search seed 1, 2, or 3".to_string())?)
+            }
+            _ => return Err("Supply exactly one of --seed and --verify-batch".into()),
+        };
+        Ok(Self {
+            python,
+            fedot,
+            golem,
+            output,
+            seed,
+            split_manifest: flags
+                .remove(&OsString::from("--split-manifest"))
+                .map(PathBuf::from),
+        })
+    }
+}
+
+fn graph(primary: &str, root: &str) -> ConvertedGraph {
+    ConvertedGraph {
+        nodes: [primary, root]
+            .map(|name| ConvertedNode {
+                name: name.into(),
+                params: BTreeMap::new(),
+            })
+            .to_vec(),
+        edges: vec![(0, 1)],
+    }
+}
+
+fn verify_graph(graph: &ConvertedGraph) -> bool {
+    let (2, &[(parent, child)]) = (graph.nodes.len(), graph.edges.as_slice()) else {
+        return false;
+    };
+    graph
+        .nodes
+        .get(parent)
+        .is_some_and(|node| GROUPS[0].contains(&node.name.as_str()))
+        && graph
+            .nodes
+            .get(child)
+            .is_some_and(|node| GROUPS[1].contains(&node.name.as_str()))
+}
+
+fn json_id(result: &Value) -> Result<usize, String> {
+    result["id"]
+        .as_u64()
+        .and_then(|id| usize::try_from(id).ok())
+        .ok_or_else(|| "FEDOT reply has an unreadable individual ID".into())
+}
+
+fn wall_time_ns() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock after Unix epoch")
+        .as_nanos()
+}
+
+fn seconds(value: &Value, field: &str) -> Result<f64, String> {
+    value[field]
+        .as_f64()
+        .filter(|value| value.is_finite() && *value >= 0.0)
+        .ok_or_else(|| format!("Invalid FEDOT timing {field}"))
+}
+
+fn validate_result(
+    result: &Value,
+    score_key: &str,
+    fit_rows: &Value,
+    score_rows: &Value,
+    n_classes: u64,
+) -> Result<(), String> {
+    let fit_started = result["fit_started"].as_bool().ok_or("Missing fit state")?;
+    let fit_completed = result["fit_completed"]
+        .as_bool()
+        .ok_or("Missing fit completion state")?;
+    for field in ["fit_seconds", "score_seconds", "evaluation_other_seconds"] {
+        seconds(result, field)?;
+    }
+    if let Some(error) = result.get("error") {
+        let expected = match error["stage"].as_str() {
+            Some("validation") => (false, false),
+            Some("fit") => (true, false),
+            Some("score") => (true, true),
+            _ => return Err("Invalid FEDOT failure stage".into()),
+        };
+        if (fit_started, fit_completed) == expected
+            && error["message"].is_string()
+            && result.get(score_key).is_none()
+        {
+            return Ok(());
+        }
+        return Err("Inconsistent FEDOT failure outcome".into());
+    }
+    let range = if score_key == "fitness" {
+        -1.0..=0.0
+    } else {
+        0.0..=1.0
+    };
+    if !result[score_key]
+        .as_f64()
+        .is_some_and(|value| range.contains(&value))
+        || !fit_started
+        || !fit_completed
+        || result["fit_rows"] != *fit_rows
+        || result["score_rows"] != *score_rows
+    {
+        return Err("Invalid FEDOT successful outcome".into());
+    }
+    let labels = result["predictions"]
+        .as_array()
+        .ok_or("Missing FEDOT predictions")?;
+    let rows = score_rows
+        .as_array()
+        .ok_or("Missing expected scoring rows")?;
+    if labels.len() != rows.len()
+        || !labels.iter().zip(rows).all(|(item, row)| {
+            item["row_id"] == *row
+                && item["label"]
+                    .as_u64()
+                    .is_some_and(|label| label < n_classes)
+        })
+    {
+        return Err("FEDOT predictions do not match the scoring rows".into());
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+struct Exchanges {
+    observations: BTreeMap<usize, (Option<Value>, f64)>,
+    batches: Vec<Value>,
+}
+
+impl Exchanges {
+    fn evaluate(
+        &mut self,
+        worker: &mut Worker,
+        batch: &[EvaluationRequest],
+        manifest: &Value,
+        search_start: Instant,
+        capture_graph: bool,
+    ) -> Result<Vec<EvaluationResult>, String> {
+        let started = Instant::now();
+        let splits = &manifest["splits"];
+        let n_classes = manifest["n_classes"]
+            .as_u64()
+            .ok_or("Missing class count")?;
+        let request = json!({
+            "kind": "evaluate", "capture_graph": capture_graph,
+            "individuals": batch.iter().map(|request| json!({"id": request.id, "graph": request.graph}))
+                .collect::<Vec<_>>(),
+        });
+        let returned = worker
+            .exchange(request, "evaluated", REQUEST_DEADLINE)
+            .and_then(|reply| {
+                let time = seconds(&reply, "worker_seconds")?;
+                let replies = reply["results"]
+                    .as_array()
+                    .ok_or("Missing FEDOT result list")?;
+                let ids = replies.iter().map(json_id).collect::<Result<Vec<_>, _>>()?;
+                Ok((
+                    time,
+                    ids.into_iter()
+                        .zip(replies.iter().cloned())
+                        .collect::<Vec<_>>(),
+                ))
+            });
+        let submitted: HashSet<_> = batch.iter().map(|request| request.id).collect();
+        for id in &submitted {
+            self.observations.insert(*id, (None, 0.0));
+        }
+        let mut record = json!({
+            "ids": batch.iter().map(|request| request.id).collect::<Vec<_>>(),
+            "worker_seconds": null,
+        });
+        let result = match returned {
+            Ok((worker_seconds, replies)) => {
+                record["worker_seconds"] = worker_seconds.into();
+                let mut seen = HashSet::new();
+                Ok(replies
+                    .into_iter()
+                    .map(|(id, reply)| {
+                        let validation = validate_result(
+                            &reply,
+                            "fitness",
+                            &splits["train"],
+                            &splits["validation"],
+                            n_classes,
+                        );
+                        let valid = validation.is_ok();
+                        let fitness = validation.and_then(|()| {
+                            reply["fitness"].as_f64().ok_or_else(|| {
+                                reply["error"]["message"]
+                                    .as_str()
+                                    .expect("validated error message")
+                                    .to_owned()
+                            })
+                        });
+                        if submitted.contains(&id) {
+                            self.observations.get_mut(&id).unwrap().0 = if seen.insert(id) && valid
+                            {
+                                Some(reply)
+                            } else {
+                                None
+                            };
+                        }
+                        EvaluationResult { id, fitness }
+                    })
+                    .collect())
+            }
+            Err(reason) => {
+                record["error"] = json!(reason);
+                Err(reason)
+            }
+        };
+        let finished = Instant::now();
+        let elapsed = finished.duration_since(search_start).as_secs_f64();
+        record["round_trip_seconds"] = json!(finished.duration_since(started).as_secs_f64());
+        record["elapsed_search_seconds"] = json!(elapsed);
+        for id in submitted {
+            self.observations.get_mut(&id).unwrap().1 = elapsed;
+        }
+        self.batches.push(record);
+        result
+    }
+}
+
+fn exchange_failure(id: usize, message: &str) -> Value {
+    json!({
+        "id": id, "fit_started": null, "fit_completed": null,
+        "error": {"stage": "exchange", "message": message},
+    })
+}
+
+fn stop_reason(reason: &StopReason) -> &'static str {
+    match reason {
+        StopReason::NoValidInitialGraph => "no_valid_initial_graph",
+        StopReason::EvaluationLimit => "evaluation_limit",
+        StopReason::NoScoredParents => "no_scored_parents",
+        StopReason::GenerationLimit => "generation_limit",
+        StopReason::NoValidOffspring => "no_valid_offspring",
+        StopReason::EvaluatorInterrupted => "evaluator_interrupted",
+    }
+}
+
+fn observation_log(report: &RunReport, exchanges: &Exchanges) -> Vec<Value> {
+    report
+        .evaluations
+        .iter()
+        .map(|evaluation| {
+            let (payload, elapsed) = &exchanges.observations[&evaluation.id];
+            let mut entry = payload.clone().unwrap_or_else(|| {
+                exchange_failure(evaluation.id, evaluation.fitness.as_ref().unwrap_err())
+            });
+            entry["graph"] = json!(evaluation.graph);
+            entry["parent_id"] = json!(evaluation.parent_id);
+            entry["generation"] = json!(evaluation.generation);
+            entry["elapsed_search_seconds"] = json!(elapsed);
+            entry
+        })
+        .collect()
+}
+
+fn run_search(worker: &mut Worker, manifest: &Value, seed: u64, startup: f64) -> Value {
+    let initial = [graph("scaling", "logit"), graph("normalization", "knn")];
+    let groups = GROUPS
+        .map(|group| group.map(str::to_owned).to_vec())
+        .to_vec();
+    let factory = OptNodeFactory::from_operation_groups(groups);
+    let config = SearchConfig {
+        seed,
+        max_generations: MAX_STEPS,
+        max_evaluations: MAX_ATTEMPTS,
+        operations: factory.get_all_available_operations(),
+    };
+    let mut exchanges = Exchanges::default();
+    let splits = &manifest["splits"];
+    let search_started_unix_ns = wall_time_ns();
+    let start = Instant::now();
+    let report = optimise_bounded_with(&initial, &config, &factory, verify_graph, |batch| {
+        exchanges.evaluate(worker, batch, manifest, start, false)
+    });
+    let search_seconds = start.elapsed().as_secs_f64();
+    let entries = observation_log(&report, &exchanges);
+    let mut result = json!({
+        "implementation": "rust", "manifest": manifest,
+        "search_started_unix_ns": search_started_unix_ns, "winner_selected_unix_ns": null,
+        "counts": {
+            "attempted": report.counts.attempted, "failed": report.counts.failed,
+            "successful": report.counts.successful, "reused": report.counts.reused,
+        },
+        "evolution_steps": report.evolution_steps, "stop_reason": stop_reason(&report.stop_reason),
+        "interruption": report.interruption, "generations": report.generations,
+        "unknown_result_ids": report.unknown_result_ids,
+        "rejected_graphs": report.rejected_graphs.iter().map(|entry| {
+            let (initial, id) = match entry.source {
+                GraphSource::Initial(id) => (true, id), GraphSource::Offspring(id) => (false, id),
+            };
+            json!({"initial": initial, "source_id": id, "generation": entry.generation, "reason": entry.reason})
+        }).collect::<Vec<_>>(),
+        "winner": null, "refit": null,
+    });
+    let mut best = None::<f64>;
+    result["curve"] = json!(entries
+        .iter()
+        .map(|entry| {
+            if let Some(fitness) = entry["fitness"].as_f64() {
+                best = Some(best.map_or(-fitness, |current| current.max(-fitness)));
+            }
+            json!({"attempt": json_id(entry).unwrap() + 1, "best_validation_f1": best,
+            "elapsed_search_seconds": entry["elapsed_search_seconds"]})
+        })
+        .collect::<Vec<_>>());
+    let sum = |records: &[Value], key| {
+        records
+            .iter()
+            .filter_map(|item| item[key].as_f64())
+            .sum::<f64>()
+    };
+    let fit = sum(&entries, "fit_seconds");
+    let score = sum(&entries, "score_seconds");
+    let round_trip = sum(&exchanges.batches, "round_trip_seconds");
+    let (exchange, child_seconds) =
+        exchanges
+            .batches
+            .iter()
+            .fold((0.0, 0.0), |(outside, inside), batch| {
+                let wall = batch["round_trip_seconds"].as_f64().unwrap();
+                let worker = batch["worker_seconds"]
+                    .as_f64()
+                    .unwrap_or_default()
+                    .min(wall);
+                (outside + wall - worker, inside + worker)
+            });
+    let unknown_phase = if result["interruption"].is_null() {
+        0.0
+    } else {
+        exchanges
+            .batches
+            .last()
+            .and_then(|batch| batch["round_trip_seconds"].as_f64())
+            .unwrap_or_default()
+    };
+    result["timings"] = json!({
+        "startup_seconds": startup, "search_seconds": search_seconds, "fit_seconds": fit,
+        "score_seconds": score, "evaluation_other_seconds": (child_seconds - fit - score).max(0.0),
+        "exchange_seconds": (exchange - unknown_phase).max(0.0), "unclassified_exchange_seconds": unknown_phase,
+        "evolution_seconds": (search_seconds - round_trip).max(0.0),
+        "dispatcher_other_seconds": 0.0, "search_other_seconds": 0.0,
+        "final_refit_seconds": null, "final_score_seconds": null, "final_wall_seconds": null,
+    });
+    result["evaluations"] = json!(entries);
+    result["batches"] = json!(exchanges.batches);
+
+    if let Some(winner) = report.best().filter(|_| report.interruption.is_none()) {
+        result["winner"] = json!({"id": winner.id, "graph": winner.graph, "fitness": winner.fitness.as_ref().unwrap()});
+        result["winner_selected_unix_ns"] = json!(wall_time_ns());
+        let started = Instant::now();
+        let mut final_rows: Vec<_> = splits["train"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .chain(splits["validation"].as_array().unwrap())
+            .map(|row| row.as_u64().unwrap())
+            .collect();
+        final_rows.sort_unstable();
+        let mut refit = worker
+            .exchange(
+                json!({
+                    "kind": "refit_selected", "id": winner.id, "graph": winner.graph,
+                }),
+                "refit_result",
+                REQUEST_DEADLINE,
+            )
+            .and_then(|reply| {
+                if json_id(&reply)? != winner.id {
+                    return Err("FEDOT returned a different refit ID".into());
+                }
+                validate_result(
+                    &reply,
+                    "test_f1",
+                    &json!(final_rows),
+                    &splits["test"],
+                    manifest["n_classes"]
+                        .as_u64()
+                        .expect("verified class count"),
+                )?;
+                Ok(reply)
+            })
+            .unwrap_or_else(|error| exchange_failure(winner.id, &error));
+        result["timings"]["final_wall_seconds"] = json!(started.elapsed().as_secs_f64());
+        result["timings"]["final_refit_seconds"] = refit["fit_seconds"].clone();
+        result["timings"]["final_score_seconds"] = refit["score_seconds"].clone();
+        refit["graph"] = json!(winner.graph);
+        result["refit"] = refit;
+    }
+    result
+}
+
+fn verify_batch(worker: &mut Worker, manifest: &Value) -> Result<Value, String> {
+    let mut graphs = GROUPS[0]
+        .iter()
+        .flat_map(|primary| GROUPS[1].iter().map(move |root| graph(primary, root)))
+        .collect::<Vec<_>>();
+    graphs[0].nodes[1].params.insert("C".into(), json!(0.75));
+    graphs.push(graph("knn", "scaling"));
+    let mut forced = graph("scaling", "logit");
+    forced.nodes[1].params.insert("C".into(), json!(-1.0));
+    graphs.push(forced);
+    let requests = graphs
+        .into_iter()
+        .enumerate()
+        .map(|(id, graph)| EvaluationRequest { id, graph })
+        .collect::<Vec<_>>();
+    let mut exchanges = Exchanges::default();
+    exchanges.evaluate(worker, &requests, manifest, Instant::now(), true)?;
+    let records = requests
+        .iter()
+        .map(|request| {
+            let Some(mut item) = exchanges.observations[&request.id].0.clone() else {
+                return Err(format!("Missing valid parity reply for {}", request.id));
+            };
+            item["graph"] = json!(request.graph);
+            Ok(item)
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(json!({"manifest": manifest, "evaluations": records}))
+}
+
+fn source_manifest(project: &Path) -> Result<Value, String> {
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(project)
+            .args(args)
+            .output()
+            .map_err(|error| error.to_string())?;
+        if !output.status.success() {
+            return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    };
+    Ok(json!({
+        "irongolem_revision": git(&["rev-parse", "HEAD"])?,
+        "irongolem_dirty": !git(&["status", "--porcelain", "--untracked-files=normal"])?.is_empty(),
+        "build_profile": if cfg!(debug_assertions) { "debug" } else { "release" },
+    }))
+}
+
+fn check_manifest(manifest: &Value) -> Result<(), String> {
+    let splits = &manifest["splits"];
+    let n_rows = manifest["n_rows"]
+        .as_u64()
+        .ok_or("Missing dataset row count")?;
+    let rows = ["train", "validation", "test"]
+        .into_iter()
+        .map(|key| {
+            splits[key]
+                .as_array()
+                .filter(|rows| !rows.is_empty())
+                .and_then(|rows| rows.iter().map(Value::as_u64).collect::<Option<Vec<_>>>())
+                .filter(|rows| rows.is_sorted())
+                .ok_or("FEDOT worker supplied invalid splits")
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut combined = rows.into_iter().flatten().collect::<Vec<_>>();
+    combined.sort_unstable();
+    if combined.iter().copied().ne(0..n_rows)
+        || manifest["operation_groups"] != json!(GROUPS)
+        || manifest["n_classes"].as_u64().is_none_or(|n| n < 3)
+        || manifest["max_attempts"] != MAX_ATTEMPTS
+        || manifest["max_steps"] != MAX_STEPS
+    {
+        return Err("FEDOT worker workload differs from the pilot".into());
+    }
+    Ok(())
+}
+
+fn execute(args: &Args) -> Result<Value, String> {
+    let project = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("workspace root");
+    let source = source_manifest(project)?;
+    let started = Instant::now();
+    let nonce = wall_time_ns();
+    let cache =
+        std::env::temp_dir().join(format!("irongolem-fedot-{}-{nonce}", std::process::id()));
+    let mut command = Command::new(&args.python);
+    command
+        .arg("-B")
+        .arg(project.join("examples/fedot_pilot/worker.py"))
+        .arg("--fedot-root")
+        .arg(&args.fedot)
+        .arg("--golem-root")
+        .arg(&args.golem)
+        .arg("--cache-path")
+        .arg(&cache);
+    if let Some(split_manifest) = &args.split_manifest {
+        command.arg("--split-manifest").arg(split_manifest);
+    }
+    let outcome = Worker::launch(&mut command, STARTUP_DEADLINE).and_then(|(mut worker, mut manifest)| {
+        check_manifest(&manifest)?;
+        manifest.as_object_mut().unwrap().extend(source.as_object().unwrap().clone());
+        manifest["search_seed"] = json!(args.seed);
+        manifest["policy"] = json!("tournament selection, single operation replacement, retain best individuals across parents and offspring");
+        let startup = started.elapsed().as_secs_f64();
+        match args.seed {
+            Some(seed) => Ok(run_search(&mut worker, &manifest, seed, startup)),
+            None => verify_batch(&mut worker, &manifest),
+        }
+    });
+    if let Err(error) = fs::remove_dir_all(&cache) {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            eprintln!("Could not clean pilot cache {}: {error}", cache.display());
+        }
+    }
+    outcome
+}
+
+fn main() -> ExitCode {
+    let args = match Args::parse() {
+        Ok(args) => args,
+        Err(error) => {
+            eprintln!("{error}\nUsage: fedot_pilot --python PATH --fedot-root PATH --golem-root PATH (--seed N | --verify-batch) --output PATH [--split-manifest PATH]");
+            return ExitCode::FAILURE;
+        }
+    };
+    let report = execute(&args).unwrap_or_else(|error| json!({
+        "implementation": "rust", "stop_reason": "evaluator_startup_failed", "interruption": error,
+        "counts": {"attempted": 0, "successful": 0, "failed": 0, "reused": 0},
+        "evolution_steps": 0, "evaluations": [], "winner": null, "refit": null,
+    }));
+    let written = serde_json::to_string_pretty(&report)
+        .map_err(|error| error.to_string())
+        .and_then(|mut contents| {
+            contents.push('\n');
+            fs::write(&args.output, contents).map_err(|error| error.to_string())
+        });
+    if let Err(error) = written {
+        eprintln!("Could not write {}: {error}", args.output.display());
+        return ExitCode::FAILURE;
+    }
+    if report["interruption"].is_string()
+        || report["refit"]["error"].is_object()
+        || (args.seed.is_some() && report["winner"].is_null())
+    {
+        eprintln!(
+            "FEDOT pilot recorded a failed run in {}",
+            args.output.display()
+        );
+        return ExitCode::FAILURE;
+    }
+    println!("{}", args.output.display());
+    ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn a_mixed_reply_tracks_results_by_id_and_fails_bad_ids_only() {
+        let score = |id| {
+            json!({
+                "id": id, "fitness": 0.0, "fit_started": true, "fit_completed": true,
+                "fit_seconds": 0.0, "score_seconds": 0.0, "evaluation_other_seconds": 0.0,
+            "fit_rows": [0], "score_rows": [1], "predictions": [{"row_id": 1, "label": 6}],
+            })
+        };
+        let mut invalid = score(3);
+        invalid["fitness"] = json!(99.0);
+        let reply = json!({
+            "kind": "evaluated", "request_id": 0, "worker_seconds": 0.0,
+            "results": [score(2), score(0), score(2), score(9), score(1), invalid],
+        });
+        let mut command = Command::new("/bin/sh");
+        command.args([
+            "-c",
+            r#"printf '%s\n' '{"kind":"ready","version":1,"manifest":{}}'; read line; printf '%s\n' "$1""#,
+            "fake-worker",
+            &reply.to_string(),
+        ]);
+        let (mut worker, _) = Worker::launch(&mut command, Duration::from_secs(2)).unwrap();
+        let mut exchanges = Exchanges::default();
+        let initial = vec![graph("scaling", "logit"); 5];
+        let factory = OptNodeFactory::new(Vec::new());
+        let start = Instant::now();
+        let config = SearchConfig {
+            seed: 1,
+            max_generations: 0,
+            max_evaluations: 5,
+            operations: Vec::new(),
+        };
+        let report = optimise_bounded_with(&initial, &config, &factory, verify_graph, |batch| {
+            exchanges.evaluate(
+                &mut worker,
+                batch,
+                &json!({"n_classes": 7, "splits": {"train": [0], "validation": [1]}}),
+                start,
+                false,
+            )
+        });
+        assert_eq!(report.counts.successful, 2);
+        assert_eq!(report.counts.failed, 3);
+        assert_eq!(report.unknown_result_ids, [9]);
+        let entries = observation_log(&report, &exchanges);
+        assert_eq!(entries[0]["fitness"], 0.0);
+        assert_eq!(entries[1]["fitness"], 0.0);
+        assert!(entries[2]["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("duplicate"));
+        assert!(entries[3]["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Invalid"));
+        assert!(entries[4]["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("missing"));
+    }
+}

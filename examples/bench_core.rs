@@ -306,6 +306,7 @@ fn run_search(cli: &Cli, fixture: &Fixture, initial: &[ConvertedGraph], seed: u6
         StopReason::NoScoredParents => "no_scored_parents",
         StopReason::GenerationLimit => "generation_limit",
         StopReason::NoValidOffspring => "no_valid_offspring",
+        StopReason::EvaluatorInterrupted => "evaluator_interrupted",
     };
     Trial {
         seed,

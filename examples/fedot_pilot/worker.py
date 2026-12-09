@@ -1,0 +1,76 @@
+import argparse
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+from evaluator import Evaluator, MAX_ATTEMPTS
+
+MAX_FRAME = 1 << 20
+
+
+def serve(evaluator, reply):
+    reply({"kind": "ready", "version": 1, "manifest": evaluator.manifest})
+    scored_graphs = {}
+    next_request = 0
+    refitted = False
+    while frame := sys.stdin.buffer.readline(MAX_FRAME + 1):
+        if len(frame) > MAX_FRAME or not frame.endswith(b"\n"):
+            raise ValueError("Invalid request frame size or termination")
+        request = json.loads(frame)
+        request_id = request["request_id"]
+        if type(request_id) is not int or request_id != next_request or refitted:
+            raise ValueError("Unexpected request ID or request after final refit")
+        next_request += 1
+        if request["kind"] == "evaluate":
+            started = time.perf_counter()
+            individuals = request["individuals"]
+            if not 0 < len(individuals) <= MAX_ATTEMPTS:
+                raise ValueError("Invalid batch size")
+            results = []
+            for individual in individuals:
+                graph = individual["graph"]
+                result = evaluator.evaluate(
+                    individual["id"], graph, capture_graph=request.get("capture_graph", False),
+                )
+                if "fitness" in result:
+                    scored_graphs[result["id"]] = graph
+                results.append(result)
+            reply({
+                "kind": "evaluated", "request_id": request_id, "results": results,
+                "worker_seconds": time.perf_counter() - started,
+            })
+        elif request["kind"] == "refit_selected":
+            individual_id, graph = request["id"], request["graph"]
+            if scored_graphs.get(individual_id) != graph:
+                raise ValueError("The selected graph must match a scored individual")
+            refitted = True
+            result = evaluator.evaluate(individual_id, graph, refit=True)
+            reply({"kind": "refit_result", "request_id": request_id, **result})
+        else:
+            raise ValueError(f"Unknown request kind {request['kind']!r}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--fedot-root", type=Path, required=True)
+    parser.add_argument("--golem-root", type=Path, required=True)
+    parser.add_argument("--cache-path", type=Path, required=True)
+    parser.add_argument("--split-manifest", type=Path)
+    args = parser.parse_args()
+    with os.fdopen(os.dup(sys.stdout.fileno()), "wb") as protocol:
+        os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
+
+        def reply(message):
+            frame = json.dumps(message, allow_nan=False, separators=(",", ":")).encode() + b"\n"
+            if len(frame) > MAX_FRAME:
+                raise ValueError("The reply exceeded the frame size limit")
+            protocol.write(frame)
+            protocol.flush()
+
+        try:
+            serve(Evaluator(args.fedot_root, args.golem_root, args.cache_path, args.split_manifest), reply)
+        except Exception as exc:
+            reply({"kind": "error", "message": f"{type(exc).__name__}: {exc}"})
+            raise

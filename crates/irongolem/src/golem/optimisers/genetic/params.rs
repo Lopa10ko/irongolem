@@ -119,6 +119,7 @@ pub fn default_graph_verifier() -> GraphVerifier {
 #[derive(Debug)]
 pub struct OptNodeFactory {
     available: Vec<String>,
+    operation_groups: Vec<Vec<String>>,
     counter: AtomicUsize,
 }
 
@@ -126,6 +127,7 @@ impl Clone for OptNodeFactory {
     fn clone(&self) -> Self {
         Self {
             available: self.available.clone(),
+            operation_groups: self.operation_groups.clone(),
             counter: AtomicUsize::new(self.counter.load(AtomicOrdering::Relaxed)),
         }
     }
@@ -135,6 +137,16 @@ impl OptNodeFactory {
     pub fn new(available: Vec<String>) -> Self {
         Self {
             available,
+            operation_groups: Vec::new(),
+            counter: AtomicUsize::new(0),
+        }
+    }
+
+    /// Constrains exchanges to alternatives in the current operation's group.
+    pub fn from_operation_groups(operation_groups: Vec<Vec<String>>) -> Self {
+        Self {
+            available: operation_groups.iter().flatten().cloned().collect(),
+            operation_groups,
             counter: AtomicUsize::new(0),
         }
     }
@@ -158,8 +170,14 @@ impl OptNodeFactory {
     }
 
     fn exchange_name(&self, current: Option<&str>) -> Option<NodeArc> {
-        let alternatives: Vec<_> = self
-            .available
+        let available = match current {
+            Some(name) if !self.operation_groups.is_empty() => self
+                .operation_groups
+                .iter()
+                .find(|group| group.iter().any(|operation| operation == name))?,
+            _ => &self.available,
+        };
+        let alternatives: Vec<_> = available
             .iter()
             .filter(|n| current.map(|c| c != n.as_str()).unwrap_or(true))
             .collect();

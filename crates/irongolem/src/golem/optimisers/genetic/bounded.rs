@@ -64,6 +64,7 @@ pub enum StopReason {
     NoScoredParents,
     GenerationLimit,
     NoValidOffspring,
+    EvaluatorInterrupted,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -71,6 +72,7 @@ pub struct RunReport {
     pub counts: EvaluationCounts,
     pub evolution_steps: usize,
     pub stop_reason: StopReason,
+    pub interruption: Option<String>,
     pub evaluations: Vec<EvaluationObservation>,
     /// Each recorded population lists individual IDs in fitness order.
     pub generations: Vec<Vec<usize>>,
@@ -110,7 +112,7 @@ impl RunReport {
     fn evaluate(
         &mut self,
         graphs: Vec<(ConvertedGraph, Option<usize>)>,
-        evaluate: &mut impl FnMut(&[EvaluationRequest]) -> Vec<EvaluationResult>,
+        evaluate: &mut impl FnMut(&[EvaluationRequest]) -> Result<Vec<EvaluationResult>, String>,
     ) -> Vec<usize> {
         if graphs.is_empty() {
             return Vec::new();
@@ -132,8 +134,15 @@ impl RunReport {
             .unzip();
         self.counts.attempted += requests.len();
 
+        let results = match evaluate(&requests) {
+            Ok(results) => results,
+            Err(reason) => {
+                self.interruption = Some(reason);
+                Vec::new()
+            }
+        };
         let mut outcomes = vec![None; requests.len()];
-        for result in evaluate(&requests) {
+        for result in results {
             let Some(outcome) = result
                 .id
                 .checked_sub(first_id)
@@ -154,8 +163,12 @@ impl RunReport {
 
         let mut successful = Vec::new();
         for ((request, parent_id), outcome) in requests.into_iter().zip(parents).zip(outcomes) {
-            let fitness =
-                outcome.unwrap_or_else(|| Err("Received a missing evaluation result".into()));
+            let fitness = outcome.unwrap_or_else(|| {
+                Err(self
+                    .interruption
+                    .clone()
+                    .unwrap_or_else(|| "Received a missing evaluation result".into()))
+            });
             if fitness.is_ok() {
                 self.counts.successful += 1;
                 successful.push(request.id);
@@ -206,6 +219,20 @@ pub fn optimise_bounded(
     verify: impl Fn(&ConvertedGraph) -> bool,
     mut evaluate: impl FnMut(&[EvaluationRequest]) -> Vec<EvaluationResult>,
 ) -> RunReport {
+    let factory = OptNodeFactory::new(config.operations.clone());
+    optimise_bounded_with(initial_graphs, config, &factory, verify, |batch| {
+        Ok(evaluate(batch))
+    })
+}
+
+/// Runs bounded search with a caller-provided factory and a fallible batch evaluator.
+pub fn optimise_bounded_with(
+    initial_graphs: &[ConvertedGraph],
+    config: &SearchConfig,
+    factory: &OptNodeFactory,
+    verify: impl Fn(&ConvertedGraph) -> bool,
+    mut evaluate: impl FnMut(&[EvaluationRequest]) -> Result<Vec<EvaluationResult>, String>,
+) -> RunReport {
     let mut report = RunReport::default();
     let capacity = initial_graphs.len();
     let mut initial = Vec::new();
@@ -225,8 +252,10 @@ pub fn optimise_bounded(
     report.generations.push(population.clone());
 
     let rng = GeneticRng::seeded(config.seed);
-    let factory = OptNodeFactory::new(config.operations.clone());
     report.stop_reason = loop {
+        if report.interruption.is_some() {
+            break StopReason::EvaluatorInterrupted;
+        }
         let remaining = config.max_evaluations - report.counts.attempted;
         if remaining == 0 {
             break StopReason::EvaluationLimit;
@@ -253,7 +282,7 @@ pub fn optimise_bounded(
                 .graph
                 .to_dag()
                 .expect("A scored individual's graph has passed validation");
-            if !change_node_operation(&mut graph, &factory, &rng) {
+            if !change_node_operation(&mut graph, factory, &rng) {
                 continue;
             }
             match ConvertedGraph::from_graph(&graph).and_then(|graph| {
@@ -270,6 +299,9 @@ pub fn optimise_bounded(
 
         let first_offspring_id = report.counts.attempted;
         population.extend(report.evaluate(offspring, &mut evaluate));
+        if report.interruption.is_some() {
+            break StopReason::EvaluatorInterrupted;
+        }
         population.sort_unstable_by(|&left, &right| report.compare_fitness(left, right));
         population.truncate(capacity);
         report.counts.reused += population
