@@ -10,8 +10,9 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use irongolem::golem::dag::{ConvertedGraph, ConvertedNode};
 use irongolem::golem::optimisers::genetic::{
-    optimise_bounded_with, optimise_bounded_with_mutation, EvaluationRequest, EvaluationResult,
-    GeneticRng, GraphSource, MutationProposal, OptNodeFactory, RunReport, SearchConfig, StopReason,
+    optimise_bounded_distinct, optimise_bounded_with, optimise_bounded_with_mutation,
+    EvaluationRequest, EvaluationResult, GeneticRng, GraphSource, IndexedGraph, MutationProposal,
+    OptNodeFactory, RunReport, SearchConfig, StopReason,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -23,6 +24,7 @@ const MAX_ATTEMPTS: usize = 12;
 const MAX_STEPS: usize = 5;
 const BRANCHING_MAX_ATTEMPTS: usize = 60;
 const BRANCHING_MAX_STEPS: usize = 9;
+const DISTINCT_POLICY: &str = "distinct-v1";
 const BRANCHING_GROUPS: [&[&str]; 2] = [
     &["scaling", "normalization", "poly_features"],
     &["logit", "knn"],
@@ -87,6 +89,28 @@ impl Catalogue {
         self.ids.get(&key).map(String::as_str)
     }
 
+    fn indexed(&self) -> (Vec<IndexedGraph<'_>>, Vec<usize>) {
+        let indices: BTreeMap<_, _> = self
+            .graphs
+            .keys()
+            .enumerate()
+            .map(|(index, id)| (id, index))
+            .collect();
+        let space = self
+            .graphs
+            .iter()
+            .map(|(id, graph)| IndexedGraph {
+                graph,
+                edits: self.neighbors[id]
+                    .iter()
+                    .map(|(name, ids)| (name.as_str(), ids.iter().map(|id| indices[id]).collect()))
+                    .collect(),
+            })
+            .collect();
+        let starters = self.starters.iter().map(|id| indices[id]).collect();
+        (space, starters)
+    }
+
     fn mutate(
         &self,
         graph: &ConvertedGraph,
@@ -121,6 +145,7 @@ struct Args {
     dag_parity: bool,
     cv_folds: Option<PathBuf>,
     branching_catalogue: Option<PathBuf>,
+    distinct: bool,
 }
 
 impl Args {
@@ -152,6 +177,7 @@ impl Args {
                 "--split-manifest",
                 "--branching-catalogue",
                 "--cv-folds",
+                "--search-policy",
             ]
             .iter()
             .any(|expected| flag == *expected)
@@ -219,6 +245,13 @@ impl Args {
             }
             _ => return Err("Supply a search seed or one parity check".into()),
         };
+        let distinct = match flags.remove(&OsString::from("--search-policy")) {
+            None => false,
+            Some(policy) if policy == DISTINCT_POLICY && cv_folds.is_some() && seed.is_some() => {
+                true
+            }
+            _ => return Err("The distinct-v1 policy requires a CV search seed and folds".into()),
+        };
         Ok(Self {
             python,
             fedot,
@@ -229,6 +262,7 @@ impl Args {
             cv_folds,
             split_manifest,
             branching_catalogue,
+            distinct,
         })
     }
 }
@@ -498,7 +532,7 @@ fn run_search(
     startup: f64,
     catalogue: Option<&Catalogue>,
     cv: Option<&cv::Workload>,
-) -> Value {
+) -> Result<Value, String> {
     let initial = [graph("scaling", "logit"), graph("normalization", "knn")];
     let groups = GROUPS
         .map(|group| group.map(str::to_owned).to_vec())
@@ -523,18 +557,29 @@ fn run_search(
     let evaluate =
         |batch: &[EvaluationRequest]| exchanges.evaluate(worker, batch, manifest, start, false);
     let report = if let Some(catalogue) = catalogue {
-        let starters: Vec<_> = catalogue
-            .starters
-            .iter()
-            .map(|id| catalogue.graphs[id].clone())
-            .collect();
-        optimise_bounded_with_mutation(
-            &starters,
-            &config,
-            |graph| catalogue.id(graph).is_some(),
-            |graph, rng| catalogue.mutate(graph, rng),
-            evaluate,
-        )
+        if manifest["search_policy"] == DISTINCT_POLICY {
+            let (space, starters) = catalogue.indexed();
+            optimise_bounded_distinct(
+                &space,
+                &starters,
+                &config,
+                |graph| catalogue.id(graph).is_some(),
+                evaluate,
+            )?
+        } else {
+            let starters: Vec<_> = catalogue
+                .starters
+                .iter()
+                .map(|id| catalogue.graphs[id].clone())
+                .collect();
+            optimise_bounded_with_mutation(
+                &starters,
+                &config,
+                |graph| catalogue.id(graph).is_some(),
+                |graph, rng| catalogue.mutate(graph, rng),
+                evaluate,
+            )
+        }
     } else {
         optimise_bounded_with(&initial, &config, &factory, verify_graph, evaluate)
     };
@@ -567,6 +612,16 @@ fn run_search(
     let mut best = None::<f64>;
     if cv.is_some() {
         cv::add_work_counts(&mut result["counts"], &entries);
+    }
+    if manifest["search_policy"] == DISTINCT_POLICY {
+        result["counts"]["distinct_graphs"] = json!(entries
+            .iter()
+            .filter_map(|row| row["graph_id"].as_str())
+            .collect::<HashSet<_>>()
+            .len());
+        result["counts"]["filtered_edits"] =
+            json!(report.filtered_edits.last().copied().unwrap_or_default());
+        result["filtered_edits_by_generation"] = json!(report.filtered_edits);
     }
     result["curve"] = json!(entries
         .iter()
@@ -631,7 +686,7 @@ fn run_search(
         result["winner_selected_unix_ns"] = json!(wall_time_ns());
         if let Some(catalogue) = catalogue {
             result["winner"]["graph_id"] = json!(catalogue.id(&winner.graph));
-            return result;
+            return Ok(result);
         }
         let started = Instant::now();
         let mut final_rows: Vec<_> = splits["train"]
@@ -672,7 +727,7 @@ fn run_search(
         refit["graph"] = json!(winner.graph);
         result["refit"] = refit;
     }
-    result
+    Ok(result)
 }
 
 fn verify_batch(worker: &mut Worker, manifest: &Value) -> Result<Value, String> {
@@ -899,9 +954,17 @@ fn execute(args: &Args) -> Result<Value, String> {
     if let Some(path) = &args.cv_folds {
         command.arg("--cv-folds").arg(path);
     }
+    if args.distinct {
+        command
+            .arg("--distinct-rust-binary")
+            .arg(std::env::current_exe().map_err(|error| error.to_string())?);
+    }
     let outcome = Worker::launch(&mut command, STARTUP_DEADLINE).and_then(|(mut worker, mut manifest)| {
         check_manifest(&manifest, args.dag_parity || catalogue.is_some(), args.cv_folds.is_some())?;
         let cv = args.cv_folds.as_deref().map(|path| cv::Workload::from_manifest(&manifest, path)).transpose()?;
+        if args.seed.is_some() && args.distinct != manifest["policy_sha256"].is_string() {
+            return Err("The chosen Rust policy differs from the prepared CV suite".into());
+        }
         manifest.as_object_mut().unwrap().extend(source.as_object().unwrap().clone());
         manifest["search_seed"] = json!(args.seed);
         manifest["policy"] = json!("tournament selection, single operation replacement, retain best individuals across parents and offspring");
@@ -912,9 +975,13 @@ fn execute(args: &Args) -> Result<Value, String> {
             manifest["starting_graphs"] = json!(catalogue.starters.iter().map(|id| &catalogue.graphs[id]).collect::<Vec<_>>());
             manifest["policy"] = json!("two-way tournament sampled from the current population, uniform available family and destination, retain best individuals across parents and offspring");
         }
+        if args.distinct {
+            manifest["search_policy"] = json!(DISTINCT_POLICY);
+            manifest["policy"] = json!("tournament over scored parents with unseen legal edits, historical fallback, submit each canonical graph at most once");
+        }
         let startup = started.elapsed().as_secs_f64();
         match args.seed {
-            Some(seed) => Ok(run_search(&mut worker, &manifest, seed, startup, catalogue.as_ref(), cv.as_ref())),
+            Some(seed) => run_search(&mut worker, &manifest, seed, startup, catalogue.as_ref(), cv.as_ref()),
             None if args.dag_parity => verify_dag_batch(&mut worker, &manifest, cv.as_ref()),
             None => verify_batch(&mut worker, &manifest),
         }
@@ -931,7 +998,7 @@ fn main() -> ExitCode {
     let args = match Args::parse() {
         Ok(args) => args,
         Err(error) => {
-            eprintln!("{error}\nUsage: fedot_pilot --python PATH --fedot-root PATH --golem-root PATH (--seed N | --verify-batch | --verify-dag-batch | --verify-cv-batch) --output PATH [--split-manifest PATH] [--branching-catalogue PATH] [--cv-folds PATH]");
+            eprintln!("{error}\nUsage: fedot_pilot --python PATH --fedot-root PATH --golem-root PATH (--seed N | --verify-batch | --verify-dag-batch | --verify-cv-batch) --output PATH [--split-manifest PATH] [--branching-catalogue PATH] [--cv-folds PATH] [--search-policy distinct-v1]");
             return ExitCode::FAILURE;
         }
     };
@@ -950,8 +1017,14 @@ fn main() -> ExitCode {
                         "dataset_id": manifest["dataset_id"], "frozen_split_sha256": receipt.trim(),
                         "folds_sha256": manifest["folds_sha256"], "catalogue_sha256": cv::CATALOGUE_SHA256,
                     });
+                    if let Some(digest) = manifest["policy_sha256"].as_str() {
+                        report["manifest"]["policy_sha256"] = json!(digest);
+                    }
                 }
             }
+        }
+        if args.distinct {
+            report["manifest"]["search_policy"] = json!(DISTINCT_POLICY);
         }
         report
     });

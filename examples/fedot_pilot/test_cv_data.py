@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from cv_data import DATASETS, cv_folds, prepare_suite, validate_membership
+from cv_data import DISTINCT_DATASETS, cv_folds, load_pins, prepare_suite, read_policy, validate_membership
 from frozen_data import FrozenSplit
 
 
@@ -15,8 +15,10 @@ class CvDataTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             suite = Path(directory)
-            prepare_suite(self.sources, self.pins, suite)
-            for dataset, expected in zip(DATASETS, ((7352, 2947), (3539, 885)), strict=True):
+            pins = load_pins(self.pins)
+            distinct = tuple(pins) == DISTINCT_DATASETS
+            prepare_suite(self.sources, self.pins, suite, Path(sys.executable) if distinct else None)
+            for dataset, pin in pins.items():
                 work = suite / dataset
                 (work / "sealed").rename(suite / f"{dataset}-removed")
                 dev = work / "development"
@@ -25,9 +27,16 @@ class CvDataTests(unittest.TestCase):
                 self.assertEqual(len(folds), 5)
                 features, labels = frozen.development()
                 fit, test = (frozen.manifest["splits"][name] for name in ("development", "test"))
-                self.assertEqual((len(fit), len(test)), expected)
+                self.assertEqual((len(fit), len(test)), (sum(pin["validation_sizes"]), pin["test_rows"]))
                 self.assertTrue(np.all(np.isnan(features[test])))
                 self.assertTrue(np.all(labels[test] == -1))
+                if distinct:
+                    self.assertEqual(read_policy(suite)[1], frozen.manifest["policy_sha256"])
+                    original = (suite / "policy.json").read_bytes()
+                    (suite / "policy.json").write_bytes(original + b"\n")
+                    with self.assertRaisesRegex(ValueError, "policy fingerprint"):
+                        cv_folds(frozen, dev / "folds.json", self.pins)
+                    (suite / "policy.json").write_bytes(original)
                 changed = json.loads((dev / "folds.json").read_bytes())
                 changed["validation_folds"][0].pop()
                 (dev / "folds.json").write_text(json.dumps(changed))

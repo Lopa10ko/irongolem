@@ -5,14 +5,118 @@ use irongolem::golem::dag::{
     ConvertedGraph, ConvertedNode, Graph, GraphDelegate, LinkedGraphNode, ReconnectType,
 };
 use irongolem::golem::optimisers::genetic::{
-    evaluate_sequential, optimise_bounded, optimise_bounded_with, optimise_bounded_with_mutation,
-    EvaluationCounts, EvaluationResult, GraphSource, MutationProposal, OptNodeFactory, RunReport,
-    SearchConfig, StopReason,
+    evaluate_sequential, optimise_bounded, optimise_bounded_distinct, optimise_bounded_with,
+    optimise_bounded_with_mutation, EvaluationCounts, EvaluationResult, GraphSource, IndexedGraph,
+    MutationProposal, OptNodeFactory, RunReport, SearchConfig, StopReason,
 };
 use serde_json::Value;
 
 fn fixture() -> Value {
     serde_json::from_str(include_str!("../../data/core_graph_search.json")).unwrap()
+}
+
+#[test]
+fn distinct_search_spends_a_full_budget_and_replays() {
+    let graphs: Vec<_> = (0..60).map(|id| graph_named(id)).collect();
+    let destinations: Vec<_> = (0..60).collect();
+    let space: Vec<_> = graphs
+        .iter()
+        .map(|graph| IndexedGraph {
+            graph,
+            edits: vec![
+                ("branch", destinations.clone()),
+                ("replacement", destinations.clone()),
+            ],
+        })
+        .collect();
+    let run = || {
+        let mut submitted = std::collections::BTreeSet::new();
+        let mut fits = 0;
+        let report = optimise_bounded_distinct(
+            &space,
+            &[0, 1, 2, 3, 4, 5],
+            &config(9, 60),
+            |_| true,
+            |batch| {
+                assert_eq!(batch.len(), 6);
+                Ok(evaluate_sequential(batch, |graph| {
+                    assert!(submitted.insert(graph.nodes[0].name.clone()));
+                    fits += 5;
+                    Ok(graph.nodes[0].name.parse::<f64>().unwrap())
+                }))
+            },
+        )
+        .unwrap();
+        assert_eq!(fits, 300);
+        assert_eq!(report.evolution_steps, 9);
+        assert_eq!(report.stop_reason, StopReason::EvaluationLimit);
+        assert!(report.filtered_edits.last().copied().unwrap() > 0);
+        report
+    };
+    assert_eq!(run(), run());
+}
+
+#[test]
+fn distinct_search_uses_earlier_scored_parents_and_preserves_failed_reservations() {
+    let graphs: Vec<_> = (0..6).map(|id| graph_named(id)).collect();
+    let space: Vec<_> = [
+        vec![("replacement", vec![2, 3])],
+        vec![("replacement", vec![4])],
+        vec![],
+        vec![],
+        vec![("branch", vec![4, 5])],
+        vec![],
+    ]
+    .into_iter()
+    .zip(&graphs)
+    .map(|(edits, graph)| IndexedGraph { graph, edits })
+    .collect();
+    let report = optimise_bounded_distinct(
+        &space,
+        &[0, 1],
+        &config(9, 10),
+        |_| true,
+        |batch| {
+            Ok(evaluate_sequential(batch, |graph| {
+                match graph.nodes[0].name.as_str() {
+                    "0" => Ok(0.0),
+                    "1" => Ok(1.0),
+                    "4" => Err("fixture failure".into()),
+                    "5" => panic!("a failed individual cannot be a parent"),
+                    _ => Ok(-1.0),
+                }
+            }))
+        },
+    )
+    .unwrap();
+    let earlier_parent = report
+        .evaluations
+        .iter()
+        .find(|row| row.graph == graphs[4])
+        .unwrap();
+    assert_eq!(earlier_parent.parent_id, Some(1));
+    assert_eq!(
+        report
+            .evaluations
+            .iter()
+            .filter(|row| row.graph == graphs[4])
+            .count(),
+        1
+    );
+    assert_eq!(report.counts.attempted, 5);
+    assert_eq!(report.counts.failed, 1);
+    assert_eq!(report.stop_reason, StopReason::NoValidOffspring);
+    assert!(report.filtered_edits.last().copied().unwrap() > 0);
+}
+
+fn graph_named(id: usize) -> ConvertedGraph {
+    ConvertedGraph {
+        nodes: vec![ConvertedNode {
+            name: id.to_string(),
+            params: BTreeMap::new(),
+        }],
+        edges: Vec::new(),
+    }
 }
 
 #[test]

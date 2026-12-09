@@ -72,6 +72,7 @@ if __name__ == "__main__":
     parser.add_argument("--dag-parity", action="store_true")
     parser.add_argument("--branching-catalogue", type=Path)
     parser.add_argument("--cv-folds", type=Path)
+    parser.add_argument("--distinct-rust-binary", type=Path)
     args = parser.parse_args()
     with os.fdopen(os.dup(sys.stdout.fileno()), "wb") as protocol:
         os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
@@ -88,6 +89,15 @@ if __name__ == "__main__":
                 raise ValueError("Branching evaluation requires a development manifest")
             evaluator = Evaluator(args.fedot_root, args.golem_root, args.cache_path, args.split_manifest,
                                   branching=args.branching, cv_path=args.cv_folds)
+            if args.distinct_rust_binary:
+                from cv_data import read_policy
+
+                policy, policy_digest = read_policy(args.split_manifest.resolve().parents[2])
+                observed_digest = digest(args.distinct_rust_binary)
+                if (evaluator.manifest.get("policy_sha256") != policy_digest
+                        or observed_digest != policy["rust_binary_sha256"]):
+                    raise ValueError("Rust executable or suite policy differs from the pin")
+                evaluator.manifest["rust_binary_sha256"] = observed_digest
             if args.branching_catalogue:
                 evaluator.manifest["catalogue_sha256"] = digest(args.branching_catalogue)
             serve(evaluator, reply, parity=args.dag_parity)

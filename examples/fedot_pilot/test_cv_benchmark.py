@@ -29,7 +29,9 @@ def starter_labels(labels):
     return np.where(labels == 2, 1, labels)
 
 
-class SuiteTest(unittest.TestCase):
+class SuiteFixture(unittest.TestCase):
+    datasets = cv_data.DATASETS
+
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -44,22 +46,42 @@ class SuiteTest(unittest.TestCase):
             (edit, graph_id) for edit, neighbors in catalogue["neighbors"][self.starter].items()
             for graph_id in neighbors if graph_id not in catalogue["starters"]
         )
+        self.golem_edit, self.golem_winner = next(
+            (edit, graph_id) for edit, neighbors in catalogue["neighbors"][self.starter].items()
+            for graph_id in neighbors if graph_id not in catalogue["starters"] and graph_id != self.winner
+        )
         catalogue_path = suite / "graph-catalogue.json"
         catalogue_path.write_bytes(json_bytes(catalogue) + b"\n")
-        source_pins = {}
-        for dataset in cv_data.DATASETS:
-            dev, test = list(range(15)), list(range(15, 24))
-            validation = [list(range(start, start + 3)) for start in range(0, 15, 3)]
-            folds = [(sorted(set(dev) - set(rows)), rows) for rows in validation]
-            assignment = json_bytes({"dataset": dataset, "test": test, "validation_folds": validation}) + b"\n"
-            source_pins[dataset] = {"archive_sha256": cv_data.sha(dataset.encode()), "folds_sha256": cv_data.sha(assignment)}
+        distinct = self.datasets == cv_data.DISTINCT_DATASETS
+        dev, test = list(range(15)), list(range(15, 24))
+        validation = [list(range(start, start + 3)) for start in range(0, 15, 3)]
+        folds = [(sorted(set(dev) - set(rows)), rows) for rows in validation]
+        assignments = {dataset: json_bytes({"dataset": dataset, "test": test, "validation_folds": validation}) + b"\n"
+                       for dataset in self.datasets}
+        source_pins = {dataset: {"archive_sha256": cv_data.sha(dataset.encode()), "folds_sha256": cv_data.sha(assignment)}
+                       for dataset, assignment in assignments.items()}
+        source_payload = json_bytes(source_pins)
+        (pins / "sources.json").write_bytes(source_payload)
+        pins_digest = cv_data.sha(source_payload)
+        self.policy_digest = None
+        if distinct:
+            policy_pin = {**cv_data.POLICY, "source_manifest_sha256": pins_digest}
+            policy_patch = patch.object(cv_data, "POLICY", policy_pin)
+            policy_patch.start()
+            self.addCleanup(policy_patch.stop)
+            self.rust_binary_digest = "f" * 64
+            policy_path = suite / "policy.json"
+            benchmark.write_record(policy_path, {**policy_pin, "rust_binary_sha256": self.rust_binary_digest})
+            self.policy_digest = benchmark.digest(policy_path)
+        for dataset, assignment in assignments.items():
             path = write_sealed_split(
                 suite / dataset, np.arange(24, dtype=float).reshape(-1, 1), row_labels(range(24)),
                 {"development": dev, "test": test},
                 {"dataset": dataset.upper(), "dataset_id": dataset, "profile": cv_data.CV_PROFILE,
                  "dataset_sha256": source_pins[dataset]["archive_sha256"],
                  "folds_sha256": source_pins[dataset]["folds_sha256"],
-                 "scikit_learn": version("scikit-learn"), "n_rows": 24, "n_classes": 3, "n_features": 1},
+                 "scikit_learn": version("scikit-learn"), "n_rows": 24, "n_classes": 3, "n_features": 1,
+                 **({"policy_sha256": self.policy_digest} if distinct else {})},
                 groups=np.repeat(np.arange(1, 9), 3) if dataset == "har" else None,
             )
             path.with_name("folds.json").write_bytes(assignment)
@@ -67,28 +89,42 @@ class SuiteTest(unittest.TestCase):
             split_manifest = FrozenSplit(path).manifest
             run_path = suite / dataset / "runs"
             run_path.mkdir()
-            template = self.run_template(split_manifest, folds)
+            templates = {driver: self.run_template(split_manifest, folds, driver) for driver in benchmark.DRIVERS}
             for name, (driver, seed) in benchmark.SCHEDULE.items():
-                template.update(implementation=driver)
+                template = templates[driver]
                 template["manifest"]["search_seed"] = seed
                 benchmark.write_record(run_path / name, template)
-        source_payload = json_bytes(source_pins)
-        (pins / "sources.json").write_bytes(source_payload)
         hashes = (
-            patch.object(cv_data, "SOURCES_SHA256", cv_data.sha(source_payload)),
+            patch.object(cv_data, "DISTINCT_SOURCES_SHA256" if distinct else "SOURCES_SHA256", pins_digest),
             patch.object(benchmark, "CATALOGUE_SHA256", benchmark.digest(catalogue_path)),
         )
         for matching_hash in hashes:
             matching_hash.start()
             self.addCleanup(matching_hash.stop)
 
-    def run_template(self, manifest, folds):
+    def run_template(self, manifest, folds, driver):
         catalogue = self.catalogue
         expected = benchmark.fold_manifest(folds)
         representative = np.arange(3)
         starter_fitness = -float(f1_score(representative, starter_labels(representative), average="weighted"))
         rows = []
-        for index, graph_id in enumerate(catalogue["starters"] + [self.winner] * 54):
+        distinct = self.policy_digest is not None
+        batch_seconds = 4 if distinct else 1
+        starters = [(gid, None, None) for gid in catalogue["starters"]]
+        winner = (self.golem_winner, 0, self.golem_edit) if distinct and driver == "golem" else (self.winner, 0, self.edit)
+        if distinct and driver == "rust":
+            lineage = starters + [winner]
+            occupied = {gid for gid, _, _ in lineage}
+            while len(lineage) < 60:
+                cohort = lineage[:len(lineage) // 6 * 6]
+                child = next((gid, parent, edit) for parent, (parent_gid, _, _) in enumerate(cohort)
+                             for edit, neighbors in catalogue["neighbors"][parent_gid].items()
+                             for gid in neighbors if gid not in occupied)
+                occupied.add(child[0])
+                lineage.append(child)
+        else:
+            lineage = starters + [winner] * 54
+        for index, (graph_id, parent, edit) in enumerate(lineage):
             graph = catalogue["graphs"][graph_id]
             slots = []
             for fold in expected:
@@ -107,12 +143,13 @@ class SuiteTest(unittest.TestCase):
                     "labels": predicted.tolist(),
                 })
             rows.append({
-                "id": index, "graph_id": graph_id, "graph": graph, "parent_id": 0 if index >= 6 else None,
-                "generation": index // 6, "edit": self.edit if index >= 6 else None,
-                "elapsed_search_seconds": index // 6 + 1, "charged_slots": 5,
+                "id": index, "graph_id": graph_id, "graph": graph, "parent_id": parent,
+                "generation": index // 6, "edit": edit,
+                "elapsed_search_seconds": batch_seconds * (index // 6 + 1), "charged_slots": 5,
                 "fitness": slots[0]["fitness"], "folds": slots,
             })
-        return {
+        run = {
+            "implementation": driver,
             "manifest": {
                 **manifest, "fedot_revision": FEDOT_REVISION, "golem_revision": GOLEM_REVISION,
                 "fit_budget": 300, "cv_folds": expected, "max_attempts": 60, "max_steps": 9,
@@ -130,12 +167,21 @@ class SuiteTest(unittest.TestCase):
             "counts": {"attempted": 60, "successful": 60, "failed": 0, "reused": 2,
                        "charged_slots": 300, "root_fit_invocations": 300, "unknown_root_fits": 0},
             "evaluations": rows, "winner": {key: rows[6][key] for key in ("id", "graph_id", "graph", "fitness")},
-            "batches": [{"ids": list(range(start, start + 6)), "elapsed_search_seconds": start // 6 + 1}
+            "batches": [{"ids": list(range(start, start + 6)), "elapsed_search_seconds": batch_seconds * (start // 6 + 1),
+                         "round_trip_seconds": 3.8, "worker_seconds": 3.5}
                         for start in range(0, 60, 6)],
         }
+        if distinct:
+            run["manifest"].update(search_policy=cv_data.DISTINCT_POLICY if driver == "rust" else cv_data.GOLEM_POLICY,
+                                   python="3.10.13", dependencies=["scikit-learn==1.6.1", "numpy==1.26.4"])
+            if driver == "rust":
+                run["manifest"]["rust_binary_sha256"] = self.rust_binary_digest
+                run["counts"].update(distinct_graphs=60, filtered_edits=27)
+                run["filtered_edits_by_generation"] = list(range(0, 28, 3))
+        return run
 
-    def run_path(self, dataset="har", name="rust-1.json"):
-        return self.args.suite / dataset / "runs" / name
+    def run_path(self, dataset=None, name="rust-1.json"):
+        return self.args.suite / (dataset or self.datasets[0]) / "runs" / name
 
     def freeze(self):
         with redirect_stdout(StringIO()):
@@ -147,6 +193,91 @@ class SuiteTest(unittest.TestCase):
             benchmark.compare(self.args)
         return (self.args.suite / "comparison.md").read_text()
 
+    @contextmanager
+    def stub_scorer(self, *, gains=None, failures=()):
+        gains = {} if gains is None else gains
+        visits = []
+        starter = self.starter
+
+        class DummyEvaluator:
+            np = np
+            features = np.array([0.0])
+
+            def __init__(self, _fedot, _golem, _cache, split_path, *, branching):
+                assert branching
+                self.frozen = FrozenSplit(split_path)
+                self.dataset = self.frozen.manifest["dataset_id"]
+
+            @contextmanager
+            def fit_rng(self):
+                yield
+
+            def restore(self, graph):
+                return self.dataset, canonical_id(graph), len(graph["nodes"])
+
+            def inputs(self, rows, with_targets):
+                assert rows == self.frozen.manifest["splits"]["development"]
+                assert with_targets
+                return SimpleNamespace(idx=rows, target=row_labels(rows))
+
+            def input_data(self, rows, features, targets):
+                assert targets is None and np.array_equal(np.asarray(rows), features[:, 0])
+                return SimpleNamespace(idx=rows, target=targets)
+
+            def measure(self, data, targets, labels):
+                assert data.target is None
+                return -float(f1_score(targets, labels, average="weighted"))
+
+        class DummyExecution:
+            def __init__(self, pipeline):
+                self.dataset, self.graph, self.n_nodes = pipeline
+                self.root_fit_invoked = False
+                self.node_fits = self.node_predictions = 0
+
+            def execute(self, data, *, fitting):
+                stage = "refit" if fitting else "predict"
+                visits.append((stage, self.dataset, self.graph))
+                if fitting:
+                    assert data.target is not None
+                    self.root_fit_invoked = True
+                    self.node_fits = self.n_nodes
+                else:
+                    assert data.target is None
+                    self.node_predictions = self.n_nodes
+                if (stage, self.dataset, self.graph) in failures:
+                    raise RuntimeError(f"synthetic {stage} failure")
+                labels = row_labels(data.idx)
+                mode = gains.get((self.dataset, self.graph), gains.get(self.dataset, "gain"))
+                if self.graph == starter or mode == "tie":
+                    labels = starter_labels(labels)
+                elif mode == "loss":
+                    labels = (labels + 1) % 3
+                return SimpleNamespace(idx=data.idx, predict=labels)
+
+        read_features, read_labels = benchmark.open_holdout, benchmark.open_labels
+
+        def features(directory, *args):
+            refits = benchmark.read_record(self.args.suite / benchmark.REFITS)["datasets"]
+            self.assertEqual(set(refits), set(self.datasets))
+            self.assertTrue(all(entry["graphs"] for entry in refits.values()))
+            visits.append(("features", directory.name))
+            return read_features(directory, *args)
+
+        def labels(directory, *args):
+            predictions = benchmark.read_record(self.args.suite / benchmark.PREDICTIONS)["datasets"]
+            self.assertEqual(set(predictions), set(self.datasets))
+            self.assertTrue(all(entry["graphs"] for entry in predictions.values()))
+            visits.append(("labels", directory.name))
+            return read_labels(directory, *args)
+
+        with (patch.object(benchmark, "Evaluator", DummyEvaluator),
+              patch.dict(sys.modules, {"dag_evaluator": SimpleNamespace(DagExecution=DummyExecution)}),
+              patch.object(benchmark, "open_holdout", features),
+              patch.object(benchmark, "open_labels", labels), redirect_stdout(StringIO())):
+            yield visits
+
+
+class SuiteTest(SuiteFixture):
     def test_freeze_validates_schedule_folds_ledger_labels_and_earliest_tie(self):
         run_path = self.run_path()
         valid_bytes = run_path.read_bytes()
@@ -200,93 +331,14 @@ class SuiteTest(unittest.TestCase):
                     labels.assert_not_called()
                 path.write_bytes(original)
 
-    @contextmanager
-    def stub_scorer(self, *, gains=None, failures=()):
-        gains = dict.fromkeys(cv_data.DATASETS, "gain") if gains is None else gains
-        visits = []
-        starter = self.starter
-
-        class DummyEvaluator:
-            np = np
-            features = np.array([0.0])
-
-            def __init__(self, _fedot, _golem, _cache, split_path, *, branching):
-                assert branching
-                self.frozen = FrozenSplit(split_path)
-                self.dataset = self.frozen.manifest["dataset_id"]
-
-            @contextmanager
-            def fit_rng(self):
-                yield
-
-            def restore(self, graph):
-                return self.dataset, canonical_id(graph), len(graph["nodes"])
-
-            def inputs(self, rows, with_targets):
-                assert rows == self.frozen.manifest["splits"]["development"]
-                assert with_targets
-                return SimpleNamespace(idx=rows, target=row_labels(rows))
-
-            def input_data(self, rows, features, targets):
-                assert targets is None and np.array_equal(np.asarray(rows), features[:, 0])
-                return SimpleNamespace(idx=rows, target=targets)
-
-            def measure(self, data, targets, labels):
-                assert data.target is None
-                return -float(f1_score(targets, labels, average="weighted"))
-
-        class DummyExecution:
-            def __init__(self, pipeline):
-                self.dataset, self.graph, self.n_nodes = pipeline
-                self.root_fit_invoked = False
-                self.node_fits = self.node_predictions = 0
-
-            def execute(self, data, *, fitting):
-                stage = "refit" if fitting else "predict"
-                visits.append((stage, self.dataset, self.graph))
-                if fitting:
-                    assert data.target is not None
-                    self.root_fit_invoked = True
-                    self.node_fits = self.n_nodes
-                else:
-                    assert data.target is None
-                    self.node_predictions = self.n_nodes
-                if (stage, self.dataset, self.graph) in failures:
-                    raise RuntimeError(f"synthetic {stage} failure")
-                labels = row_labels(data.idx)
-                if self.graph == starter or gains[self.dataset] == "tie":
-                    labels = starter_labels(labels)
-                elif gains[self.dataset] == "loss":
-                    labels = (labels + 1) % 3
-                return SimpleNamespace(idx=data.idx, predict=labels)
-
-        read_features, read_labels = benchmark.open_holdout, benchmark.open_labels
-
-        def features(directory, *args):
-            refits = benchmark.read_record(self.args.suite / benchmark.REFITS)["datasets"]
-            self.assertEqual(set(refits), set(cv_data.DATASETS))
-            self.assertTrue(all(entry["graphs"] for entry in refits.values()))
-            visits.append(("features", directory.name))
-            return read_features(directory, *args)
-
-        def labels(directory, *args):
-            predictions = benchmark.read_record(self.args.suite / benchmark.PREDICTIONS)["datasets"]
-            self.assertEqual(set(predictions), set(cv_data.DATASETS))
-            self.assertTrue(all(entry["graphs"] for entry in predictions.values()))
-            visits.append(("labels", directory.name))
-            return read_labels(directory, *args)
-
-        with (patch.object(benchmark, "Evaluator", DummyEvaluator),
-              patch.dict(sys.modules, {"dag_evaluator": SimpleNamespace(DagExecution=DummyExecution)}),
-              patch("threadpoolctl.threadpool_info", return_value=[{"internal_api": "fixture", "num_threads": 1}]),
-              patch.object(benchmark, "open_holdout", features),
-              patch.object(benchmark, "open_labels", labels), redirect_stdout(StringIO())):
-            yield visits
-
     def test_score_persists_both_datasets_before_label_access_and_rechecks_evidence(self):
+        from threadpoolctl import threadpool_limits
+
         self.freeze()
-        with self.stub_scorer() as visits:
+        with threadpool_limits(limits=2), self.stub_scorer() as visits:
             benchmark.score(self.args)
+        refits = benchmark.read_record(self.args.suite / benchmark.REFITS)["datasets"]
+        self.assertTrue(all(pool["threads"] == 1 for entry in refits.values() for pool in entry["thread_pools"]))
         self.assertEqual([stage for stage, *_ in visits], [
             "refit", "refit", "refit", "refit", "features", "predict", "predict",
             "features", "predict", "predict", "labels", "labels",
@@ -403,6 +455,186 @@ class SuiteTest(unittest.TestCase):
         self.assertEqual(benchmark.checkpoint(run, 25), (25, 0, 0.5555555555555555, None))
 
 
+class DistinctSuiteTest(SuiteFixture):
+    datasets = cv_data.DISTINCT_DATASETS
+
+    def test_freeze_validates_driver_policy_distinct_graphs_and_parents(self):
+        rust_path = self.run_path()
+        rust_bytes = rust_path.read_bytes()
+        golem_path = self.run_path(name="golem-1.json")
+        golem_bytes = golem_path.read_bytes()
+        for path, key, value in (
+            (rust_path, "policy_sha256", "0" * 64),
+            (rust_path, "rust_binary_sha256", "0" * 64),
+            (golem_path, "search_policy", cv_data.DISTINCT_POLICY),
+        ):
+            with self.subTest(key=key):
+                original = path.read_bytes()
+                run = json.loads(original)
+                run["manifest"][key] = value
+                path.write_bytes(json_bytes(run))
+                with self.assertRaisesRegex(ValueError, "different benchmark manifest"):
+                    self.freeze()
+                path.write_bytes(original)
+
+        run = json.loads(rust_bytes)
+        run["manifest"]["python"] = "3.11.0"
+        rust_path.write_bytes(json_bytes(run))
+        with self.assertRaisesRegex(ValueError, "pinned Python environment"):
+            self.freeze()
+
+        run = json.loads(rust_bytes)
+        rows = run["evaluations"]
+        rows[7] = {**rows[6], "id": 7}
+        rust_path.write_bytes(json_bytes(run))
+        with self.assertRaisesRegex(ValueError, "repeats a graph"):
+            self.freeze()
+
+        run = json.loads(rust_bytes)
+        rows = run["evaluations"]
+        occupied = {row["graph_id"] for row in rows[:7]}
+        edit, graph_id = next((edit, gid) for edit, neighbors in self.catalogue["neighbors"][self.winner].items()
+                              for gid in neighbors if gid not in occupied)
+        rows[7].update(parent_id=6, graph_id=graph_id, edit=edit, graph=self.catalogue["graphs"][graph_id])
+        rust_path.write_bytes(json_bytes(run))
+        with self.assertRaisesRegex(ValueError, "same-generation parent"):
+            self.freeze()
+
+        run = json.loads(rust_bytes)
+        row = run["evaluations"][0]
+        del row["fitness"]
+        row["error"] = {"stage": "fit", "message": "synthetic failure"}
+        for index, slot in enumerate(row["folds"]):
+            del slot["fitness"], slot["labels"]
+            slot.update(status="failed" if index == 0 else "skipped", root_fit_invoked=index == 0,
+                        node_fits=slot["node_fits"] if index == 0 else 0)
+        row["folds"][0]["error"] = row["error"]
+        rust_path.write_bytes(json_bytes(run))
+        with self.assertRaisesRegex(ValueError, "unscored or same-generation parent"):
+            self.freeze()
+
+        run = json.loads(rust_bytes)
+        run["filtered_edits_by_generation"][2] = 0
+        rust_path.write_bytes(json_bytes(run))
+        with self.assertRaisesRegex(ValueError, "filtered edit accounting"):
+            self.freeze()
+
+        run = json.loads(rust_bytes)
+        run["stop_reason"] = "no_valid_offspring"
+        rust_path.write_bytes(json_bytes(run))
+        with self.assertRaisesRegex(ValueError, "terminal generation"):
+            self.freeze()
+        rust_path.write_bytes(rust_bytes)
+        self.assertEqual(golem_path.read_bytes(), golem_bytes)
+        selection = self.freeze()
+        self.assertEqual(selection["policy_sha256"], self.policy_digest)
+        self.assertEqual(sum(len(ds["runs"]) for ds in selection["datasets"].values()), 40)
+
+    def test_policy_and_modified_choice_block_every_test_access(self):
+        self.freeze()
+        suite = self.args.suite
+        policy = suite / "policy.json"
+        selection_path, receipt = suite / "selection.json", suite / "selection.sha256"
+        policy_bytes = policy.read_bytes()
+        with (patch.object(benchmark, "Evaluator") as evaluator,
+              patch.object(benchmark, "open_holdout") as features,
+              patch.object(benchmark, "open_labels") as labels):
+            policy.write_bytes(policy_bytes + b" ")
+            with self.assertRaisesRegex(ValueError, "policy fingerprint"):
+                benchmark.score(self.args)
+            policy.write_bytes(policy_bytes)
+            selection = benchmark.read_record(selection_path)
+            selection["datasets"]["waveform"]["runs"]["rust-1.json"]["winner"]["graph_id"] = self.golem_winner
+            selection_path.write_bytes(json_bytes(selection))
+            receipt.write_text(benchmark.digest(selection_path) + "\n")
+            with self.assertRaisesRegex(ValueError, "Frozen choices"):
+                benchmark.score(self.args)
+        evaluator.assert_not_called()
+        features.assert_not_called()
+        labels.assert_not_called()
+
+    def test_joint_single_contrast_single_dataset_and_negative_results(self):
+        self.freeze()
+        for scenario, modes, statements in (
+            ("positive", {(dataset, self.golem_winner): "loss" for dataset in self.datasets},
+             ("Rust vs GOLEM **reliable**", "Rust vs starter **reliable**", "best starter **reliable**")),
+            ("starter only", {}, ("Rust vs GOLEM **unestablished**", "Rust vs starter **reliable**",
+                                  "Rust vs GOLEM TEST gains show 0 wins, 10 ties")),
+            ("GOLEM only", {(dataset, self.golem_winner): "loss" for dataset in self.datasets}
+             | dict.fromkeys(self.datasets, "tie"), ("Rust vs GOLEM **reliable**", "Rust vs starter **unestablished**",
+                                                    "Rust vs starter TEST gains show 0 wins, 10 ties")),
+            ("one dataset", {("vertebral", self.golem_winner): "loss", "waveform": "tie"},
+             ("Rust vs GOLEM **unestablished** (waveform lower bound", "Rust vs starter **unestablished** (waveform lower bound")),
+            ("negative", {(dataset, self.winner): "loss" for dataset in self.datasets},
+             ("Rust vs GOLEM TEST gains show 0 wins, 0 ties, 10 losses", "best starter **unestablished**")),
+        ):
+            with self.subTest(scenario=scenario), self.stub_scorer(gains=modes) as visits:
+                benchmark.score(self.args)
+                stages = [visit[0] for visit in visits]
+                self.assertEqual(stages[:6], ["refit"] * 6)
+                self.assertEqual(stages[-2:], ["labels", "labels"])
+                self.assertEqual(stages.count("features"), 2)
+                self.assertEqual(stages.count("predict"), 6)
+                report = self.read_report()
+                self.assertEqual(report.count("Eligible pairs **10/10**"), 2)
+                for statement in statements:
+                    self.assertIn(statement, report)
+                self.assertIn("| 1 | 30 | rust | 30 / 0 /", report)
+                self.assertIn("| 1 | 30 | golem | 30 / 0 /", report)
+                self.assertIn("6 / 0 / 0 | 0.555556 | 4.000000 | 3.000000 / 0.300000 / 0.200000", report)
+                self.assertIn("0.300000 | 0.200000 | 1.000000 |", report)
+                for name in (benchmark.REFITS, benchmark.PREDICTIONS, benchmark.SCORES):
+                    (self.args.suite / name).unlink()
+
+    def test_short_and_interrupted_runs_stay_in_the_schedule(self):
+        short = self.run_path()
+        run = benchmark.read_record(short)
+        run["evaluations"].pop()
+        run["batches"][-1]["ids"].pop()
+        run.update(stop_reason="generation_limit")
+        run["counts"].update(attempted=59, successful=59, charged_slots=295, root_fit_invocations=295,
+                             distinct_graphs=59)
+        short.write_bytes(json_bytes(run))
+        interrupted = self.run_path("waveform")
+        run = benchmark.read_record(interrupted)
+        for row in run["evaluations"][-6:]:
+            del row["fitness"]
+            row["error"] = {"stage": "dispatch", "message": "synthetic interruption"}
+            row["folds"] = [{"fold": fold, "status": "interrupted", "root_fit_invoked": None} for fold in range(5)]
+        run.update(stop_reason="evaluator_interrupted", interruption="synthetic", winner=None,
+                   winner_selected_unix_ns=None)
+        run["counts"].update(successful=54, failed=6, root_fit_invocations=270, unknown_root_fits=30)
+        interrupted.write_bytes(json_bytes(run))
+        selection = self.freeze()
+        self.assertEqual(selection["datasets"]["vertebral"]["runs"]["rust-1.json"]["stop_reason"], "generation_limit")
+        self.assertIsNone(selection["datasets"]["waveform"]["runs"]["rust-1.json"]["winner"])
+        with self.stub_scorer(gains={(dataset, self.golem_winner): "loss" for dataset in self.datasets}):
+            benchmark.score(self.args)
+        report = self.read_report()
+        self.assertEqual(report.count("Eligible pairs **9/10**"), 2)
+        self.assertIn("rust incomplete fit work", report)
+        self.assertIn("rust winner test F1 unavailable", report)
+        self.assertIn("| 1 | 300 | rust | 270 / 30 /", report)
+        self.assertIn("best starter **unestablished**", report)
+
+    def test_pinned_startup_failure_is_recordable_before_model_fit(self):
+        path = self.run_path()
+        run = benchmark.read_record(path)
+        failure = {
+            "implementation": "rust", "stop_reason": "evaluator_startup_failed", "interruption": "fixture",
+            "evolution_steps": 0, "evaluations": [], "counts": dict.fromkeys(run["counts"], 0),
+            "winner": None, "refit": None,
+            "manifest": {key: run["manifest"][key] for key in (
+                "dataset_id", "frozen_split_sha256", "folds_sha256", "profile", "search_seed",
+                "catalogue_sha256", "fit_budget", "policy_sha256", "search_policy",
+            )},
+        }
+        path.write_bytes(json_bytes(failure))
+        selection = self.freeze()["datasets"]["vertebral"]
+        self.assertEqual(selection["runs"]["rust-1.json"]["stop_reason"], "evaluator_startup_failed")
+        self.assertIsNone(selection["starter"])
+
+
 class BootstrapTest(unittest.TestCase):
     def test_exact_ties_with_the_full_replicate_count(self):
         targets = [0, 0, 1, 2, 0, 1, 1, 2, 2]
@@ -430,6 +662,7 @@ class BootstrapTest(unittest.TestCase):
             with self.subTest(groups=groups):
                 rng = np.random.default_rng(104729)
                 oracle = {driver: [] for driver in benchmark.DRIVERS}
+                rust_vs_golem = []
                 for _ in range(41):
                     seeds = rng.choice(len(pairs), len(pairs), replace=True)
                     if groups is None:
@@ -445,9 +678,14 @@ class BootstrapTest(unittest.TestCase):
                           for graph, pred in predictions.items()}
                     for driver in benchmark.DRIVERS:
                         oracle[driver].append(mean(f1[pairs[index][driver]] for index in seeds) - f1["starter"])
+                    rust_vs_golem.append(mean(f1[pairs[index]["rust"]] - f1[pairs[index]["golem"]] for index in seeds))
                 actual = benchmark.paired_bounds(targets, predictions, "starter", pairs, groups=groups, replicates=41)
                 for driver in benchmark.DRIVERS:
                     self.assertAlmostEqual(actual[driver], float(np.quantile(oracle[driver], 0.0125, method="linear")))
+                distinct = benchmark.paired_bounds(targets, predictions, "starter", pairs, groups=groups, replicates=41,
+                                                   contrasts=benchmark.DISTINCT_CONTRASTS)
+                self.assertAlmostEqual(distinct["Rust vs GOLEM"], np.quantile(rust_vs_golem, 0.0125, method="linear"))
+                self.assertEqual(distinct["Rust vs starter"], actual["rust"])
 
     def test_adjusted_bounds_require_complete_positive_results_on_both_datasets(self):
         both = {"har": {"rust": 0.1, "golem": 0.2}, "students": {"rust": 0.2, "golem": 0.1}}

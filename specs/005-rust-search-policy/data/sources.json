@@ -1,0 +1,82 @@
+{
+  "vertebral": {
+    "archive_sha256": "899ed1d137ceb4c36d59fa35f3cbab39ec3b78fd3ca1fdaf2fae155459c1372f",
+    "archive_url": "https://archive.ics.uci.edu/static/public/212/vertebral+column.zip",
+    "class_map": {
+      "DH": 0,
+      "NO": 1,
+      "SL": 2
+    },
+    "columns": [
+      "pelvic_incidence",
+      "pelvic_tilt",
+      "lumbar_lordosis_angle",
+      "sacral_slope",
+      "pelvic_radius"
+    ],
+    "decoded_sha256": "fb5fc4ae49d9f2586158f3368058309364ec3153954cd2ff01fb15d739fe552f",
+    "folds_file": "vertebral-folds.json",
+    "folds_sha256": "241da1c3e2a676731a6f6e5131905122c423a5b9f77d9f931bba576ef162104f",
+    "member": "column_3C.dat",
+    "member_sha256": "fb5fc4ae49d9f2586158f3368058309364ec3153954cd2ff01fb15d739fe552f",
+    "reference": "https://doi.org/10.24432/C5K89B",
+    "source_rows": 310,
+    "test_rows": 62,
+    "title": "Vertebral Column (three classes)",
+    "validation_sizes": [
+      50,
+      50,
+      50,
+      49,
+      49
+    ]
+  },
+  "waveform": {
+    "archive_sha256": "c4a923f66c4e060c9da63a5394b4d65fa2383b078bd3b435437037550b3080d4",
+    "archive_url": "https://archive.ics.uci.edu/static/public/107/waveform+database+generator+version+1.zip",
+    "class_map": {
+      "0": 0,
+      "1": 1,
+      "2": 2
+    },
+    "columns": [
+      "Attribute1",
+      "Attribute2",
+      "Attribute3",
+      "Attribute4",
+      "Attribute5",
+      "Attribute6",
+      "Attribute7",
+      "Attribute8",
+      "Attribute9",
+      "Attribute10",
+      "Attribute11",
+      "Attribute12",
+      "Attribute13",
+      "Attribute14",
+      "Attribute15",
+      "Attribute16",
+      "Attribute17",
+      "Attribute18",
+      "Attribute19",
+      "Attribute20",
+      "Attribute21"
+    ],
+    "decoded_sha256": "da332f3121943f586826f5d1b2cdd354548c59f71ddbf28c4d0c2eb623d7bfc3",
+    "folds_file": "waveform-folds.json",
+    "folds_sha256": "235664ba85fd995ec44e1cd2ec843409bdde6da4d21102018852bdb499291ffb",
+    "member": "waveform.data.Z",
+    "member_sha256": "0b289b4b8e54648aae5f386e80e532353b5dcef69e524a5d4e4a50edd872a022",
+    "reference": "https://doi.org/10.24432/C5CS3C",
+    "source_rows": 5000,
+    "test_rows": 999,
+    "title": "Waveform Database Generator (Version 1)",
+    "validation_sizes": [
+      800,
+      800,
+      801,
+      801,
+      799
+    ]
+  }
+}

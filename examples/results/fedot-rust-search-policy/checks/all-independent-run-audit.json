@@ -1,0 +1,409 @@
+{
+  "max_pooled_f1_absolute_error": 2.220446049250313e-16,
+  "datasets": {
+    "vertebral": [
+      {
+        "driver": "rust",
+        "seed": 1,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 60,
+        "winner": "1a78e307343abd485ad1cc381826de6b52423f67aebd0f6fb43f9f71fbe12e17",
+        "seconds": 6.561471791
+      },
+      {
+        "driver": "golem",
+        "seed": 1,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 35,
+        "winner": "295fcc8136e964ca15c1327bf7ca29172c0f4d641ce03774ee4dae3789d86bef",
+        "seconds": 9.952265040948987
+      },
+      {
+        "driver": "rust",
+        "seed": 2,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 60,
+        "winner": "bcd178364b8a246c173f8bd1d180e617ded2b1c59c08326d7a1a6e4405993849",
+        "seconds": 5.472851208
+      },
+      {
+        "driver": "golem",
+        "seed": 2,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 42,
+        "winner": "11b572e2894ed83a9d6e250ba1549b72f9ca18871ca34bbe24296948acd4f908",
+        "seconds": 10.58158470876515
+      },
+      {
+        "driver": "rust",
+        "seed": 3,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 60,
+        "winner": "bcd178364b8a246c173f8bd1d180e617ded2b1c59c08326d7a1a6e4405993849",
+        "seconds": 5.879329167
+      },
+      {
+        "driver": "golem",
+        "seed": 3,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 27,
+        "winner": "295fcc8136e964ca15c1327bf7ca29172c0f4d641ce03774ee4dae3789d86bef",
+        "seconds": 11.778174499981105
+      },
+      {
+        "driver": "rust",
+        "seed": 4,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 60,
+        "winner": "bcd178364b8a246c173f8bd1d180e617ded2b1c59c08326d7a1a6e4405993849",
+        "seconds": 5.827904542
+      },
+      {
+        "driver": "golem",
+        "seed": 4,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 36,
+        "winner": "bcd178364b8a246c173f8bd1d180e617ded2b1c59c08326d7a1a6e4405993849",
+        "seconds": 9.76284004189074
+      },
+      {
+        "driver": "rust",
+        "seed": 5,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 60,
+        "winner": "b38e0960578fde57a1ae8284fa7b73b1f4bf3fcf209dbf780b50d4d1e0611fbf",
+        "seconds": 6.023535875
+      },
+      {
+        "driver": "golem",
+        "seed": 5,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 36,
+        "winner": "e88fb44c1a3559edd740380617fee64f7f5b335cce68edb2bd2582417106d169",
+        "seconds": 10.105010041967034
+      },
+      {
+        "driver": "rust",
+        "seed": 6,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 60,
+        "winner": "bcd178364b8a246c173f8bd1d180e617ded2b1c59c08326d7a1a6e4405993849",
+        "seconds": 6.9890750839999995
+      },
+      {
+        "driver": "golem",
+        "seed": 6,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 35,
+        "winner": "bcd178364b8a246c173f8bd1d180e617ded2b1c59c08326d7a1a6e4405993849",
+        "seconds": 10.31997049972415
+      },
+      {
+        "driver": "rust",
+        "seed": 7,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 60,
+        "winner": "bcd178364b8a246c173f8bd1d180e617ded2b1c59c08326d7a1a6e4405993849",
+        "seconds": 5.675003792
+      },
+      {
+        "driver": "golem",
+        "seed": 7,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 36,
+        "winner": "58bfa02a795104cdb889e32a245b369b40530994accd8d689fd9effc7af46e69",
+        "seconds": 10.280755791813135
+      },
+      {
+        "driver": "rust",
+        "seed": 8,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 60,
+        "winner": "bcd178364b8a246c173f8bd1d180e617ded2b1c59c08326d7a1a6e4405993849",
+        "seconds": 5.387435375
+      },
+      {
+        "driver": "golem",
+        "seed": 8,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 39,
+        "winner": "11b572e2894ed83a9d6e250ba1549b72f9ca18871ca34bbe24296948acd4f908",
+        "seconds": 9.462325332686305
+      },
+      {
+        "driver": "rust",
+        "seed": 9,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 60,
+        "winner": "bcd178364b8a246c173f8bd1d180e617ded2b1c59c08326d7a1a6e4405993849",
+        "seconds": 5.617895958
+      },
+      {
+        "driver": "golem",
+        "seed": 9,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 43,
+        "winner": "bcd178364b8a246c173f8bd1d180e617ded2b1c59c08326d7a1a6e4405993849",
+        "seconds": 9.91836683312431
+      },
+      {
+        "driver": "rust",
+        "seed": 10,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 60,
+        "winner": "bcd178364b8a246c173f8bd1d180e617ded2b1c59c08326d7a1a6e4405993849",
+        "seconds": 5.450426625
+      },
+      {
+        "driver": "golem",
+        "seed": 10,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 37,
+        "winner": "d4e0689416c8171391b09764998f471879a85989b1899fee6b8f6997b1e27fd0",
+        "seconds": 9.466652000322938
+      }
+    ],
+    "waveform": [
+      {
+        "driver": "rust",
+        "seed": 1,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 60,
+        "winner": "c8b433e70afe967b43ed6cedb1ae029a1f4218ae312697028840c48e4534c888",
+        "seconds": 23.50915525
+      },
+      {
+        "driver": "golem",
+        "seed": 1,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 35,
+        "winner": "c8b433e70afe967b43ed6cedb1ae029a1f4218ae312697028840c48e4534c888",
+        "seconds": 29.56335512502119
+      },
+      {
+        "driver": "rust",
+        "seed": 2,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 60,
+        "winner": "c8b433e70afe967b43ed6cedb1ae029a1f4218ae312697028840c48e4534c888",
+        "seconds": 22.752523375
+      },
+      {
+        "driver": "golem",
+        "seed": 2,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 42,
+        "winner": "c8b433e70afe967b43ed6cedb1ae029a1f4218ae312697028840c48e4534c888",
+        "seconds": 31.618696541059762
+      },
+      {
+        "driver": "rust",
+        "seed": 3,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 60,
+        "winner": "c8b433e70afe967b43ed6cedb1ae029a1f4218ae312697028840c48e4534c888",
+        "seconds": 22.169019292
+      },
+      {
+        "driver": "golem",
+        "seed": 3,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 27,
+        "winner": "c8b433e70afe967b43ed6cedb1ae029a1f4218ae312697028840c48e4534c888",
+        "seconds": 27.32381125027314
+      },
+      {
+        "driver": "rust",
+        "seed": 4,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 60,
+        "winner": "c8b433e70afe967b43ed6cedb1ae029a1f4218ae312697028840c48e4534c888",
+        "seconds": 22.078527417
+      },
+      {
+        "driver": "golem",
+        "seed": 4,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 36,
+        "winner": "c8b433e70afe967b43ed6cedb1ae029a1f4218ae312697028840c48e4534c888",
+        "seconds": 32.08468758314848
+      },
+      {
+        "driver": "rust",
+        "seed": 5,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 60,
+        "winner": "c8b433e70afe967b43ed6cedb1ae029a1f4218ae312697028840c48e4534c888",
+        "seconds": 21.856760666
+      },
+      {
+        "driver": "golem",
+        "seed": 5,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 36,
+        "winner": "c8b433e70afe967b43ed6cedb1ae029a1f4218ae312697028840c48e4534c888",
+        "seconds": 29.09592324960977
+      },
+      {
+        "driver": "rust",
+        "seed": 6,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 60,
+        "winner": "c8b433e70afe967b43ed6cedb1ae029a1f4218ae312697028840c48e4534c888",
+        "seconds": 21.987288083
+      },
+      {
+        "driver": "golem",
+        "seed": 6,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 35,
+        "winner": "c8b433e70afe967b43ed6cedb1ae029a1f4218ae312697028840c48e4534c888",
+        "seconds": 30.390461707953364
+      },
+      {
+        "driver": "rust",
+        "seed": 7,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 60,
+        "winner": "c8b433e70afe967b43ed6cedb1ae029a1f4218ae312697028840c48e4534c888",
+        "seconds": 23.335676541
+      },
+      {
+        "driver": "golem",
+        "seed": 7,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 36,
+        "winner": "c8b433e70afe967b43ed6cedb1ae029a1f4218ae312697028840c48e4534c888",
+        "seconds": 31.14434920856729
+      },
+      {
+        "driver": "rust",
+        "seed": 8,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 60,
+        "winner": "c8b433e70afe967b43ed6cedb1ae029a1f4218ae312697028840c48e4534c888",
+        "seconds": 21.9529545
+      },
+      {
+        "driver": "golem",
+        "seed": 8,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 39,
+        "winner": "c8b433e70afe967b43ed6cedb1ae029a1f4218ae312697028840c48e4534c888",
+        "seconds": 29.175294540822506
+      },
+      {
+        "driver": "rust",
+        "seed": 9,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 60,
+        "winner": "c8b433e70afe967b43ed6cedb1ae029a1f4218ae312697028840c48e4534c888",
+        "seconds": 22.258214958
+      },
+      {
+        "driver": "golem",
+        "seed": 9,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 43,
+        "winner": "c8b433e70afe967b43ed6cedb1ae029a1f4218ae312697028840c48e4534c888",
+        "seconds": 30.868368708062917
+      },
+      {
+        "driver": "rust",
+        "seed": 10,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 60,
+        "winner": "c8b433e70afe967b43ed6cedb1ae029a1f4218ae312697028840c48e4534c888",
+        "seconds": 21.540284167
+      },
+      {
+        "driver": "golem",
+        "seed": 10,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 37,
+        "winner": "c8b433e70afe967b43ed6cedb1ae029a1f4218ae312697028840c48e4534c888",
+        "seconds": 30.421844749711454
+      }
+    ]
+  }
+}
