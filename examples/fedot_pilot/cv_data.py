@@ -7,15 +7,18 @@ import subprocess
 from pathlib import Path
 from zipfile import ZipFile
 
-from frozen_data import digest, json_bytes, write_sealed_split
+from frozen_data import digest, json_bytes, retained_source_rows, write_sealed_split
 
 PIN_DIR = Path(__file__).resolve().parents[2] / "specs/004-cv-winner-selection/data"
 SOURCES_SHA256 = "755cb86615a550052c9586d465c7e94f5bfa4e4aeb22da7fb7dde453e18b62b1"
 DISTINCT_PIN_DIR = PIN_DIR.parents[1] / "005-rust-search-policy/data"
 DISTINCT_SOURCES_SHA256 = "aa6628d68bb274f34d01e17b2d3a9c17896ae36019cd7944ba4e4f567c3e6867"
+TIMED_PIN_DIR = PIN_DIR.parents[1] / "006-fixed-time-benchmark/data"
+TIMED_SOURCES_SHA256 = "0aea81bb3f7f2815f4d20fcc10e5a54fcb5a3146a818107ed3e162a0565ca05b"
 CATALOGUE_SHA256 = "bd0afb95942f9339d20b9603f7fb3e3520710ae6890ffc6b602f54f15baf5092"
 DATASETS = ("har", "students")
 DISTINCT_DATASETS = ("vertebral", "waveform")
+TIMED_DATASETS = ("ann-thyroid", "wine-quality-white")
 DISTINCT_POLICY = "distinct-v1"
 GOLEM_POLICY = "native-golem-0.5.0"
 CV_PROFILE = "branching_cv"
@@ -33,6 +36,13 @@ POLICY = {
     "settings": {"fit_budget": FIT_BUDGET, "fit_seed": 42, "folds": FOLD_COUNT,
                  "population": 6, "max_steps": 9, "workers": 1, "threads": 1,
                  "order": "rust first on odd seeds, golem first on even seeds"},
+}
+TIMED_SETTINGS = {"mode": "fixed_time", "time_budget_ns": 60_000_000_000, "shutdown_tolerance_ns": 2_000_000_000}
+TIMED_POLICY = {
+    **POLICY, **TIMED_SETTINGS,
+    "source_manifest_sha256": TIMED_SOURCES_SHA256,
+    "datasets": list(TIMED_DATASETS),
+    "settings": {key: value for key, value in POLICY["settings"].items() if key not in ("fit_budget", "max_steps")},
 }
 
 
@@ -53,7 +63,7 @@ def checked_member(archive, name, expected):
 
 def load_pins(directory=PIN_DIR):
     contents = (Path(directory) / "sources.json").read_bytes()
-    if sha(contents) not in (SOURCES_SHA256, DISTINCT_SOURCES_SHA256):
+    if sha(contents) not in (SOURCES_SHA256, DISTINCT_SOURCES_SHA256, TIMED_SOURCES_SHA256):
         raise ValueError("CV source pins changed")
     return json.loads(contents)
 
@@ -71,8 +81,9 @@ def read_policy(suite):
     payload = (Path(suite) / "policy.json").read_bytes()
     policy = json.loads(payload)
     binary = policy.get("rust_binary_sha256")
+    expected = TIMED_POLICY if policy.get("mode") == "fixed_time" else POLICY
     if not isinstance(binary, str) or not re.fullmatch(r"[a-f0-9]{64}", binary) or policy != {
-        **POLICY, "rust_binary_sha256": binary,
+        **expected, "rust_binary_sha256": binary,
     }:
         raise ValueError("The benchmark policy differs from the pins")
     return policy, sha(payload)
@@ -81,10 +92,16 @@ def read_policy(suite):
 def cv_folds(frozen, path, pins_dir=None):
     manifest = frozen.manifest
     dataset = manifest["dataset_id"]
+    timed = dataset in TIMED_DATASETS
     distinct = dataset in DISTINCT_DATASETS
-    expected_dir = DISTINCT_PIN_DIR if distinct else PIN_DIR
+    expected_dir = TIMED_PIN_DIR if timed else DISTINCT_PIN_DIR if distinct else PIN_DIR
     pin = load_pins(expected_dir if pins_dir is None else pins_dir)[dataset]
-    policy_digest = read_policy(frozen.path.resolve().parents[2])[1] if distinct else None
+    policy_digest = None
+    if timed or distinct:
+        policy, policy_digest = read_policy(frozen.path.resolve().parents[2])
+        if dataset not in policy["datasets"] or (timed and any(
+                manifest.get(key) != value for key, value in TIMED_SETTINGS.items())):
+            raise ValueError("CV policy does not match the development dataset")
     if policy_digest != manifest.get("policy_sha256"):
         raise ValueError("CV policy fingerprint differs from the development manifest")
     contents = Path(path).read_bytes()
@@ -96,6 +113,8 @@ def cv_folds(frozen, path, pins_dir=None):
     if (assignment["dataset"] != dataset or assignment["test"] != splits["test"]
             or sorted(splits["development"] + splits["test"]) != list(range(manifest["n_rows"]))):
         raise ValueError("CV split does not match the pinned rows")
+    if timed and assignment["source_rows"] != manifest.get("source_row_ids"):
+        raise ValueError("CV split does not match the retained source row IDs")
     return validate_membership(assignment["validation_folds"], splits["development"], splits["test"])
 
 
@@ -180,6 +199,60 @@ def numeric_data(path, pin, dataset):
     return features, targets, None, sorted(test), [sorted(fold) for fold in folds]
 
 
+def timed_data(path, pin, dataset):
+    import numpy as np
+
+    with ZipFile(path) as source:
+        members = {name: checked_member(source, name, checksum)
+                   for name, checksum in pin["members_sha256"].items()}
+    tables = [[line for line in members[name].decode("ascii").splitlines() if line.strip()]
+              for name in pin["record_members"]]
+    boundary = pin["source_boundary"]
+    if boundary is None:
+        header, *records = csv.reader(tables[0], delimiter=";")
+        if header != [*pin["columns"], "quality"] or any(len(row) != len(header) for row in records):
+            raise ValueError("Unexpected Wine Quality source columns")
+        columns = range(len(pin["columns"]))
+    else:
+        records = [line.split() for table in tables for line in table]
+        if len(tables[0]) != boundary or any(len(row) != 22 or set(row[1:16]) - {"0", "1"} for row in records):
+            raise ValueError("Unexpected ANN Thyroid source dimensions or partition")
+        columns = pin["columns"]
+    if len(records) != pin["source_row_count"]:
+        raise ValueError(f"Unexpected {dataset} source row count")
+    features = np.array([[row[column] for column in columns] for row in records], dtype=np.float64)
+    labels = np.array([row[-1] for row in records])
+    retained = retained_source_rows(features, labels, boundary)
+    if (len(retained) != pin["retained_row_count"]
+            or len(features) - len(retained) != pin["duplicate_rows_removed"]):
+        raise ValueError(f"Unexpected {dataset} retained row count")
+    source_rows = retained.tolist()
+    targets = np.array([pin["class_map"][label] for label in labels[retained]])
+
+    def rank(rows, phase, seed):
+        return sorted(rows, key=lambda row: (
+            sha(f"{dataset}:{phase}:{seed}:{source_rows[row]}".encode("ascii")), source_rows[row],
+        ))
+
+    test, folds = [], [[] for _ in range(FOLD_COUNT)]
+    for label in sorted(set(pin["class_map"].values())):
+        rows = np.flatnonzero(targets == label).tolist()
+        if boundary is None:
+            ordered = rank(rows, "holdout", 42)
+            count = (len(rows) + 2) // 5
+            test.extend(ordered[:count])
+            dev = ordered[count:]
+        else:
+            dev = [row for row in rows if source_rows[row] < boundary]
+            test.extend(row for row in rows if source_rows[row] >= boundary)
+        if (len(dev) != pin["development_class_counts"][str(label)]
+                or len(rows) - len(dev) != pin["test_class_counts"][str(label)]):
+            raise ValueError(f"Unexpected {dataset} class counts")
+        for i, row in enumerate(rank(dev, "fold", 43)):
+            folds[(i + label) % FOLD_COUNT].append(row)
+    return features[retained], targets, source_rows, sorted(test), [sorted(fold) for fold in folds]
+
+
 def prepare_suite(source_dir, pins, suite, rust_binary=None):
     from sklearn import __version__
     import numpy as np
@@ -189,13 +262,15 @@ def prepare_suite(source_dir, pins, suite, rust_binary=None):
     source_dir, pins, suite = Path(source_dir), Path(pins), Path(suite)
     pinned = load_pins(pins)
     distinct = tuple(pinned) == DISTINCT_DATASETS
-    if distinct != (rust_binary is not None):
-        raise ValueError("The distinct policy suite requires its pinned Rust binary")
+    timed = tuple(pinned) == TIMED_DATASETS
+    if (distinct or timed) != (rust_binary is not None):
+        raise ValueError("A policy suite requires its pinned Rust binary")
     if any((suite / dataset).exists() for dataset in pinned) or (suite / "policy.json").exists():
         raise ValueError("Choose a fresh CV suite directory")
     policy = {}
-    if distinct:
-        policy_bytes = json_bytes({**POLICY, "rust_binary_sha256": digest(rust_binary)}) + b"\n"
+    if distinct or timed:
+        policy_bytes = json_bytes({**(TIMED_POLICY if timed else POLICY),
+                                   "rust_binary_sha256": digest(rust_binary)}) + b"\n"
         suite.mkdir(parents=True, exist_ok=True)
         with (suite / "policy.json").open("xb") as file:
             file.write(policy_bytes)
@@ -204,20 +279,30 @@ def prepare_suite(source_dir, pins, suite, rust_binary=None):
         archive = source_dir / f"uci-{dataset}.zip"
         if digest(archive) != pin["archive_sha256"]:
             raise ValueError(f"Bad {dataset} archive fingerprint")
-        if distinct:
+        groups = None
+        source_metadata = {}
+        assignment = {"dataset": dataset}
+        if timed:
+            features, targets, source_rows, test, folds = timed_data(archive, pin, dataset)
+            sizes = pin["partition_sizes"]
+            assignment["source_rows"] = source_rows
+            source_metadata = {"source_row_ids": source_rows, **TIMED_SETTINGS}
+        elif distinct:
             features, targets, groups, test, folds = numeric_data(archive, pin, dataset)
         else:
             loader = har_data if dataset == "har" else student_data
             features, targets, groups, test, folds = loader(archive, pin)
         dev = sorted(row for part in folds for row in part)
         pairs = validate_membership(folds, dev, test)
-        if (sorted(dev + test) != list(range(len(targets))) or len(test) != pin["test_rows"]
-                or list(map(len, folds)) != pin["validation_sizes"]):
+        if not timed:
+            sizes = {"test": pin["test_rows"], "validation": pin["validation_sizes"]}
+        if (sorted(dev + test) != list(range(len(targets))) or len(test) != sizes["test"]
+                or list(map(len, folds)) != sizes["validation"]):
             raise ValueError(f"{dataset} partitions differ from the declared sizes or source rows")
-        payload = json_bytes({"dataset": dataset, "test": test, "validation_folds": folds}) + b"\n"
+        payload = json_bytes({**assignment, "test": test, "validation_folds": folds}) + b"\n"
         if (payload != (pins / pin["folds_file"]).read_bytes() or sha(payload) != pin["folds_sha256"]):
             raise ValueError(f"Recreated {dataset} fold assignments differ from the pins")
-        n_classes = len(pin["class_map"]) if "class_map" in pin else 6
+        n_classes = len(set(pin["class_map"].values())) if "class_map" in pin else 6
         if not np.isfinite(features).all() or len(np.unique(features, axis=0)) != len(features):
             raise ValueError(f"Found invalid or duplicate rows in {dataset}")
         for train, val in pairs:
@@ -230,7 +315,7 @@ def prepare_suite(source_dir, pins, suite, rust_binary=None):
             "source": pin["reference"], "license": "CC BY 4.0", "scikit_learn": __version__,
             "dataset_sha256": pin["archive_sha256"], "folds_sha256": sha(payload),
             "n_rows": len(targets), "n_classes": n_classes, "n_features": features.shape[1],
-            **policy,
+            **policy, **source_metadata,
         }, groups=groups)
         path.with_name("folds.json").write_bytes(payload)
         path.with_suffix(".sha256").write_text(digest(path) + "\n")

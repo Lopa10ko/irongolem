@@ -172,6 +172,7 @@ name = "irongolem-bench"
 version = "0.1.0"
 dependencies = [
  "irongolem",
+ "libc",
  "serde",
  "serde_json",
  "test-support",

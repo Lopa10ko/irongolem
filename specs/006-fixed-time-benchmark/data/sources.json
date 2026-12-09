@@ -1,0 +1,124 @@
+{
+  "ann-thyroid": {
+    "archive_sha256": "a0982569a7442c03a20815db58f271245e7a111b10ac46f6c6b5fa6feee4c1f4",
+    "archive_url": "https://archive.ics.uci.edu/static/public/102/thyroid+disease.zip",
+    "class_map": {
+      "1": 0,
+      "2": 1,
+      "3": 2
+    },
+    "columns": [
+      0,
+      16,
+      17,
+      18,
+      19,
+      20
+    ],
+    "development_class_counts": {
+      "0": 93,
+      "1": 191,
+      "2": 3372
+    },
+    "duplicate_rows_removed": 138,
+    "folds_file": "ann-thyroid-folds.json",
+    "folds_sha256": "51a920fafd38ac912b5372f5b6f3da2eabac1c060cf33a0ac65668e6b8b354b8",
+    "license": "CC BY 4.0",
+    "members_sha256": {
+      "ann-Readme": "b24e7cc5863fbee5bf28b89794558e1e222bed4c57941992398265bee41c9351",
+      "ann-test.data": "c649ea19416e78c7996cfaaa2a9e281cb597d4b075aaa68c494fc3e4ee3aa30b",
+      "ann-thyroid.names": "c415558f6732c82cc2eaa5aa6558ad2cff8bb4769e04b7f7d8765b0909309677",
+      "ann-train.data": "3da53a156bda36cb0c97e9f4b6b111c9226c54c4aa00230de5604b787c47e3a6"
+    },
+    "partition_sizes": {
+      "test": 3406,
+      "validation": [
+        731,
+        732,
+        732,
+        731,
+        730
+      ]
+    },
+    "record_members": [
+      "ann-train.data",
+      "ann-test.data"
+    ],
+    "reference": "https://doi.org/10.24432/C5D010",
+    "retained_row_count": 7062,
+    "source_boundary": 3772,
+    "source_row_count": 7200,
+    "test_class_counts": {
+      "0": 73,
+      "1": 177,
+      "2": 3156
+    },
+    "title": "UCI ANN Thyroid"
+  },
+  "wine-quality-white": {
+    "archive_sha256": "3ed56667f4b828242bd732d7d1dd7f2861e54432239d7fa63877014cbb0304d4",
+    "archive_url": "https://archive.ics.uci.edu/static/public/186/wine+quality.zip",
+    "class_map": {
+      "0": 0,
+      "1": 0,
+      "10": 2,
+      "2": 0,
+      "3": 0,
+      "4": 0,
+      "5": 0,
+      "6": 1,
+      "7": 2,
+      "8": 2,
+      "9": 2
+    },
+    "columns": [
+      "fixed acidity",
+      "volatile acidity",
+      "citric acid",
+      "residual sugar",
+      "chlorides",
+      "free sulfur dioxide",
+      "total sulfur dioxide",
+      "density",
+      "pH",
+      "sulphates",
+      "alcohol"
+    ],
+    "development_class_counts": {
+      "0": 1078,
+      "1": 1430,
+      "2": 660
+    },
+    "duplicate_rows_removed": 937,
+    "folds_file": "wine-quality-white-folds.json",
+    "folds_sha256": "b98e72fea45764257b0b763fb73193a9dd52ad22c0a37f5f4aee6acdc239c6bb",
+    "license": "CC BY 4.0",
+    "members_sha256": {
+      "winequality-white.csv": "76c3f809815c17c07212622f776311faeb31e87610d52c26d87d6e361b169836",
+      "winequality.names": "15d215e73b39105952380fd487e4ce1bf5a6b83a425abb285c2ec55193d3ca92"
+    },
+    "partition_sizes": {
+      "test": 793,
+      "validation": [
+        634,
+        634,
+        634,
+        633,
+        633
+      ]
+    },
+    "record_members": [
+      "winequality-white.csv"
+    ],
+    "reference": "https://doi.org/10.24432/C56S3T",
+    "retained_row_count": 3961,
+    "source_boundary": null,
+    "source_row_count": 4898,
+    "test_class_counts": {
+      "0": 270,
+      "1": 358,
+      "2": 165
+    },
+    "title": "UCI Wine Quality (white Vinho Verde)"
+  }
+}

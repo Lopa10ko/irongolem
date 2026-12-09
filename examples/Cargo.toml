@@ -12,6 +12,7 @@ path = "bench_custom.rs"
 
 [dependencies]
 irongolem = { path = "../crates/irongolem" }
+libc = "=0.2.186"
 test-support = { path = "../crates/test-support" }
 serde.workspace = true
 serde_json.workspace = true

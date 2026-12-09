@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+use crate::timed::Deadline;
+
 const MAX_FRAME: usize = 1 << 20;
 pub const STARTUP_DEADLINE: Duration = Duration::from_secs(120);
 pub const REQUEST_DEADLINE: Duration = Duration::from_secs(30);
@@ -16,10 +18,18 @@ pub struct Worker {
     replies: Receiver<Result<Value, String>>,
     io: Option<JoinHandle<()>>,
     next_request: u64,
+    cutoff: Option<Deadline>,
 }
 
 impl Worker {
-    pub fn launch(command: &mut Command, deadline: Duration) -> Result<(Self, Value), String> {
+    pub fn launch(
+        command: &mut Command,
+        wait: Duration,
+        cutoff: Option<Deadline>,
+    ) -> Result<(Self, Value), String> {
+        if let Some(cutoff) = cutoff {
+            cutoff.clamp(wait)?;
+        }
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -50,8 +60,9 @@ impl Worker {
             replies: reply_rx,
             io: Some(io),
             next_request: 0,
+            cutoff,
         };
-        let ready = worker.receive(deadline, "ready")?;
+        let ready = worker.receive(wait, "ready")?;
         if ready["version"].as_u64() != Some(1) || !ready["manifest"].is_object() {
             return Err("Invalid FEDOT worker ready message".into());
         }
@@ -62,7 +73,7 @@ impl Worker {
         &mut self,
         mut request: Value,
         reply_kind: &str,
-        deadline: Duration,
+        wait: Duration,
     ) -> Result<Value, String> {
         let request_id = self.next_request;
         request["request_id"] = request_id.into();
@@ -71,12 +82,15 @@ impl Worker {
         if frame.len() > MAX_FRAME {
             return Err("Request exceeded the frame size limit".into());
         }
+        if let Some(cutoff) = self.cutoff {
+            cutoff.clamp(wait)?;
+        }
         self.commands
             .as_ref()
             .expect("live worker")
             .send(frame)
             .map_err(|_| "FEDOT worker closed its request pipe")?;
-        let reply = self.receive(deadline, reply_kind)?;
+        let reply = self.receive(wait, reply_kind)?;
         if reply["request_id"].as_u64() != Some(request_id) {
             return Err("FEDOT worker returned a mismatched request ID".into());
         }
@@ -84,10 +98,11 @@ impl Worker {
         Ok(reply)
     }
 
-    fn receive(&self, deadline: Duration, kind: &str) -> Result<Value, String> {
+    fn receive(&self, wait: Duration, kind: &str) -> Result<Value, String> {
+        let wait = self.cutoff.map_or(Ok(wait), |cutoff| cutoff.clamp(wait))?;
         let reply = self
             .replies
-            .recv_timeout(deadline)
+            .recv_timeout(wait)
             .map_err(|error| format!("Waiting for FEDOT worker {kind}: {error}"))??;
         match reply["kind"].as_str() {
             Some(reply_kind) if reply_kind == kind => Ok(reply),
@@ -136,7 +151,7 @@ mod tests {
     fn response_deadline_covers_a_blocked_write_and_child_is_reaped() {
         let mut command = Command::new("/bin/sh");
         command.args(["-c", &format!("{READY}; exec sleep 60")]);
-        let (mut worker, _) = Worker::launch(&mut command, Duration::from_secs(2)).unwrap();
+        let (mut worker, _) = Worker::launch(&mut command, Duration::from_secs(2), None).unwrap();
         let pid = worker.child.id();
         let error = worker
             .exchange(
@@ -158,7 +173,7 @@ mod tests {
     fn closed_pipe_is_reported() {
         let mut command = Command::new("/bin/sh");
         command.args(["-c", &format!("{READY}; read line")]);
-        let (mut worker, _) = Worker::launch(&mut command, Duration::from_secs(2)).unwrap();
+        let (mut worker, _) = Worker::launch(&mut command, Duration::from_secs(2), None).unwrap();
         let error = worker
             .exchange(
                 json!({"kind": "evaluate"}),
@@ -185,7 +200,8 @@ mod tests {
             let script = format!("{READY}; read line; printf '%s\\n' \"$1\"");
             let mut command = Command::new("/bin/sh");
             command.args(["-c", &script, "fake-worker", frame]);
-            let (mut worker, _) = Worker::launch(&mut command, Duration::from_secs(2)).unwrap();
+            let (mut worker, _) =
+                Worker::launch(&mut command, Duration::from_secs(2), None).unwrap();
             let error = worker
                 .exchange(
                     json!({"kind": "evaluate"}),

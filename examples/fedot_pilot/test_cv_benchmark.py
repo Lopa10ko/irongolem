@@ -52,11 +52,14 @@ class SuiteFixture(unittest.TestCase):
         )
         catalogue_path = suite / "graph-catalogue.json"
         catalogue_path.write_bytes(json_bytes(catalogue) + b"\n")
-        distinct = self.datasets == cv_data.DISTINCT_DATASETS
+        timed = self.datasets == cv_data.TIMED_DATASETS
+        distinct = self.datasets in (cv_data.DISTINCT_DATASETS, cv_data.TIMED_DATASETS)
         dev, test = list(range(15)), list(range(15, 24))
+        source_rows = {"source_rows": list(range(24))} if timed else {}
         validation = [list(range(start, start + 3)) for start in range(0, 15, 3)]
         folds = [(sorted(set(dev) - set(rows)), rows) for rows in validation]
-        assignments = {dataset: json_bytes({"dataset": dataset, "test": test, "validation_folds": validation}) + b"\n"
+        assignments = {dataset: json_bytes({"dataset": dataset, "test": test, "validation_folds": validation,
+                                           **source_rows}) + b"\n"
                        for dataset in self.datasets}
         source_pins = {dataset: {"archive_sha256": cv_data.sha(dataset.encode()), "folds_sha256": cv_data.sha(assignment)}
                        for dataset, assignment in assignments.items()}
@@ -65,8 +68,9 @@ class SuiteFixture(unittest.TestCase):
         pins_digest = cv_data.sha(source_payload)
         self.policy_digest = None
         if distinct:
-            policy_pin = {**cv_data.POLICY, "source_manifest_sha256": pins_digest}
-            policy_patch = patch.object(cv_data, "POLICY", policy_pin)
+            policy_name = "TIMED_POLICY" if timed else "POLICY"
+            policy_pin = {**getattr(cv_data, policy_name), "source_manifest_sha256": pins_digest}
+            policy_patch = patch.object(cv_data, policy_name, policy_pin)
             policy_patch.start()
             self.addCleanup(policy_patch.stop)
             self.rust_binary_digest = "f" * 64
@@ -81,7 +85,8 @@ class SuiteFixture(unittest.TestCase):
                  "dataset_sha256": source_pins[dataset]["archive_sha256"],
                  "folds_sha256": source_pins[dataset]["folds_sha256"],
                  "scikit_learn": version("scikit-learn"), "n_rows": 24, "n_classes": 3, "n_features": 1,
-                 **({"policy_sha256": self.policy_digest} if distinct else {})},
+                 **({"policy_sha256": self.policy_digest} if distinct else {}),
+                 **({"source_row_ids": source_rows["source_rows"], **cv_data.TIMED_SETTINGS} if timed else {})},
                 groups=np.repeat(np.arange(1, 9), 3) if dataset == "har" else None,
             )
             path.with_name("folds.json").write_bytes(assignment)
@@ -95,8 +100,10 @@ class SuiteFixture(unittest.TestCase):
                 template["manifest"]["search_seed"] = seed
                 benchmark.write_record(run_path / name, template)
         hashes = (
-            patch.object(cv_data, "DISTINCT_SOURCES_SHA256" if distinct else "SOURCES_SHA256", pins_digest),
+            patch.object(cv_data, "TIMED_SOURCES_SHA256" if timed else
+                         "DISTINCT_SOURCES_SHA256" if distinct else "SOURCES_SHA256", pins_digest),
             patch.object(benchmark, "CATALOGUE_SHA256", benchmark.digest(catalogue_path)),
+            *([patch.object(cv_data, "TIMED_PIN_DIR", pins)] if timed else []),
         )
         for matching_hash in hashes:
             matching_hash.start()
@@ -198,6 +205,7 @@ class SuiteFixture(unittest.TestCase):
         gains = {} if gains is None else gains
         visits = []
         starter = self.starter
+        runtime = getattr(self, "runtime", {})
 
         class DummyEvaluator:
             np = np
@@ -207,6 +215,7 @@ class SuiteFixture(unittest.TestCase):
                 assert branching
                 self.frozen = FrozenSplit(split_path)
                 self.dataset = self.frozen.manifest["dataset_id"]
+                self.manifest = runtime
 
             @contextmanager
             def fit_rng(self):
@@ -635,6 +644,217 @@ class DistinctSuiteTest(SuiteFixture):
         self.assertIsNone(selection["starter"])
 
 
+class TimedSuiteTest(SuiteFixture):
+    datasets = cv_data.TIMED_DATASETS
+
+    def setUp(self):
+        super().setUp()
+        import test_cv_evaluator
+
+        self.runtime = dict.fromkeys(benchmark.ENVIRONMENT, "synthetic") | {
+            "python": "3.10.18 (fixture)", "dependencies": ["scikit-learn==1.6.1", "numpy==1.26.4"],
+        }
+        for dataset in self.datasets:
+            work = self.args.suite / dataset
+            development = work / "development"
+            split = FrozenSplit(development / "split.json")
+            folds = cv_data.cv_folds(split, development / "folds.json")
+            rust, golem = [self.run_template(split.manifest, folds, driver) for driver in benchmark.DRIVERS]
+            for run in (rust, golem):
+                run["evaluations"] = run["evaluations"][:6]
+                matrix = {"shape": [3, 1], "sha256": "a" * 64}
+                for row in run["evaluations"]:
+                    for slot in row["folds"]:
+                        slot["root_matrices"] = {"fit": matrix, "predict": matrix}
+            report = work / benchmark.PARITY
+            parity = {"manifest": rust["manifest"], "starters": rust["evaluations"]}
+            benchmark.write_record(report, parity)
+            with patch.object(test_cv_evaluator, "verify_live", return_value=(parity, golem)), redirect_stdout(StringIO()):
+                benchmark.verify_parity(SimpleNamespace(development=development, report=report))
+            self.assertEqual(benchmark.read_record(work / benchmark.STARTER)["winner"]["graph_id"], self.starter)
+
+        def fixture_replay(suite, dataset, driver, seed, run, catalogue):
+            names = self.args.suite / dataset / "runs" / f"{driver}-{seed}.events"
+            if benchmark.digest(names) != run["timed"]["journals"]["digest"]:
+                raise ValueError("Timed journal fingerprint changed")
+            return run
+
+        self.replay = patch.dict(sys.modules, {"timed": SimpleNamespace(verify_record=fixture_replay)})
+        self.replay.start()
+        self.addCleanup(self.replay.stop)
+        for dataset in self.datasets:
+            for name in benchmark.SCHEDULE:
+                self.run_path(dataset, name).with_suffix(".events").write_bytes(b"synthetic journal")
+
+    def run_template(self, manifest, folds, driver):
+        run = super().run_template(manifest, folds, driver)
+        run["manifest"].update(dict.fromkeys(benchmark.ENVIRONMENT, "synthetic") | {
+            "python": "3.10.18 (fixture)", "dependencies": ["scikit-learn==1.6.1", "numpy==1.26.4"],
+        })
+        for key in ("fit_budget", "max_attempts", "max_steps"):
+            del run["manifest"][key]
+        run["manifest"]["rust_binary_sha256"] = self.rust_binary_digest
+        rows = run["evaluations"][:7 if driver == "rust" else 8]
+        origin = 100_000_000_000
+        for row, second in zip(rows, (1, 2, 3, 4, 7, 15, 45, 60), strict=False):
+            row["completed_ns"] = origin + second * 10**9
+        run.update(evaluations=rows, stop_reason="deadline")
+        run["counts"].update(attempted=len(rows) + 1, successful=len(rows), distinct_graphs=7, incomplete=1, late=0,
+                             root_fit_invocations=len(rows) * 5 + 1, unknown_root_fits=1)
+        run["timed"] = {"origin_ns": origin, "deadline_ns": origin + 60 * 10**9, "elapsed_ns": 60 * 10**9,
+                        "cleanup_ns": 10**6, "startup_ns": 10**7, "ready": True, "valid": True,
+                        "violations": [], "checkpoints": benchmark.timed_checkpoints(rows, origin),
+                        "journals": {"digest": cv_data.sha(b"synthetic journal")}}
+        return run
+
+    def test_freeze_rejects_wrong_manifest_runtime_missing_runs_and_inconsistent_checkpoints(self):
+        path = self.run_path()
+        original = path.read_bytes()
+        for key, value in (("policy_sha256", "0" * 64), ("python", "3.11.0"), ("workers", 2),
+                           ("rust_binary_sha256", "0" * 64)):
+            with self.subTest(key=key):
+                run = json.loads(original)
+                run["manifest"][key] = value
+                path.write_bytes(json_bytes(run))
+                with self.assertRaisesRegex(ValueError, "different benchmark manifest"):
+                    self.freeze()
+        path.unlink()
+        with self.assertRaisesRegex(ValueError, "exactly the 20 scheduled terminal records"):
+            self.freeze()
+        run = json.loads(original)
+        run["timed"]["checkpoints"]["15"]["distinct_predictions"] += 1
+        path.write_bytes(json_bytes(run))
+        with self.assertRaisesRegex(ValueError, "checkpoints disagree"):
+            self.freeze()
+        run = json.loads(original)
+        run["evaluations"][6]["folds"][0]["labels"][0] = 1
+        path.write_bytes(json_bytes(run))
+        with self.assertRaisesRegex(ValueError, "fold F1 disagrees"):
+            self.freeze()
+        path.write_bytes(original)
+        selection = self.freeze()
+        self.assertEqual(sum(len(dataset["runs"]) for dataset in selection["datasets"].values()), 40)
+
+    def test_tampered_run_starter_parity_and_journal_block_holdout(self):
+        self.freeze()
+        suite = self.args.suite
+        with (patch.object(benchmark, "Evaluator") as evaluator,
+              patch.object(benchmark, "open_holdout") as features,
+              patch.object(benchmark, "open_labels") as labels):
+            for path, error in ((self.run_path(), "Frozen run"),
+                                (suite / self.datasets[1] / benchmark.STARTER, "Frozen choices"),
+                                (suite / self.datasets[1] / benchmark.PARITY, "starter evidence"),
+                                (self.run_path().with_suffix(".events"), "Timed journal fingerprint")):
+                with self.subTest(path=path.name):
+                    original = path.read_bytes()
+                    path.write_bytes(original + b" ")
+                    with self.assertRaisesRegex(ValueError, error):
+                        benchmark.score(self.args)
+                    path.write_bytes(original)
+        evaluator.assert_not_called()
+        features.assert_not_called()
+        labels.assert_not_called()
+
+    def test_report_covers_positive_negative_tied_intervals_and_phase_order(self):
+        self.freeze()
+        modes = dict.fromkeys(((dataset, self.golem_winner) for dataset in self.datasets), "loss")
+        with self.stub_scorer(gains=modes) as visits:
+            benchmark.score(self.args)
+        self.assertEqual([visit[0] for visit in visits],
+                         ["refit"] * 6 + ["features"] + ["predict"] * 3 + ["features"] + ["predict"] * 3 + ["labels"] * 2)
+        report = self.read_report()
+        self.assertEqual(report.count("Eligible pairs **10/10**"), 2)
+        self.assertEqual(report.count("Adjusted interval **["), 6)
+        self.assertIn("Rust vs GOLEM **positive**", report)
+        self.assertIn("Rust vs starter **positive**", report)
+        self.assertIn("GOLEM vs starter **negative**", report)
+        self.assertIn("| 1 | 15 | 6 / 6 / 2 | 6 / 6 / 2 | +0 / +0 |", report)
+        self.assertIn("| 1 | 60 | 7 / 7 / 3 | 8 / 7 / 3 | -1 / +0 |", report)
+        for file in (benchmark.REFITS, benchmark.PREDICTIONS, benchmark.SCORES):
+            (self.args.suite / file).unlink()
+        with self.stub_scorer(gains=dict.fromkeys(self.datasets, "tie")):
+            benchmark.score(self.args)
+        report = self.read_report()
+        self.assertEqual(report.count("Adjusted interval **[+0.0000000000, +0.0000000000]** (unestablished)"), 6)
+        self.assertIn("Rust vs GOLEM **unestablished**", report)
+
+    def test_valid_zero_and_invalid_runs_are_retained_and_ineligible_for_quality(self):
+        for dataset, ready in zip(self.datasets, (False, True), strict=True):
+            path = self.run_path(dataset)
+            run = benchmark.read_record(path)
+            run["winner"] = None
+            run["timed"].update(ready=ready, valid=not ready, violations=["late admission"] if ready else [])
+            if not ready:
+                run["evaluations"] = []
+                run["counts"] = dict.fromkeys(run["counts"], 0)
+                run["timed"].update(startup_ns=None, checkpoints=benchmark.timed_checkpoints([], run["timed"]["origin_ns"]))
+                run["manifest"] = {key: run["manifest"][key] for key in (
+                    "dataset_id", "frozen_split_sha256", "folds_sha256", "profile", "policy_sha256", "search_seed",
+                    "catalogue_sha256", "search_policy", "rust_binary_sha256",
+                )}
+            path.write_bytes(json_bytes(run))
+        self.freeze()
+        with self.stub_scorer():
+            benchmark.score(self.args)
+        report = self.read_report()
+        self.assertEqual(report.count("Eligible pairs **9/10**"), 2)
+        self.assertEqual(report.count("Adjusted interval **unavailable**"), 6)
+        self.assertIn("| 1 | 60 | 0 / 0 / 0 | 8 / 7 / 3 | -8 / -7 |", report)
+        self.assertIn("| 1 | 60 | 7 / 7 / 3 | 8 / 7 / 3 | — |", report)
+        self.assertIn("Invalid timing (late admission)", report)
+        self.assertIn("rust winner test F1 unavailable", report)
+
+    def test_real_journal_replay_keeps_scored_failed_and_partial_work_distinct(self):
+        self.replay.stop()
+        from timed import Journal, journal_path, terminal_record, write_json
+
+        suite, dataset = self.args.suite, self.datasets[0]
+        development = suite / dataset / "development"
+        split = FrozenSplit(development / "split.json")
+        folds = benchmark.fold_manifest(cv_data.cv_folds(split, development / "folds.json"))
+        run = benchmark.read_record(self.run_path())
+        origin, deadline = run["timed"]["origin_ns"], run["timed"]["deadline_ns"]
+        directory = journal_path(suite, dataset, "rust", 1)
+        directory.mkdir(parents=True)
+        write_json(directory / "run-inputs.json", {"implementation": "rust", "manifest": run["manifest"]})
+        write_json(directory / "supervisor.json", {"origin_ns": origin, "deadline_ns": deadline,
+                   "trigger_ns": deadline, "finished_ns": deadline + 100, "cleanup_ns": 100,
+                   "reason": "deadline", "group_gone": True, "returncode": -15, "launch_error": None})
+        now = origin
+        driver = Journal(directory / "driver.jsonl", origin, deadline, clock=lambda: now)
+        worker = Journal(directory / "worker.jsonl", origin, deadline, clock=lambda: now)
+        try:
+            driver.emit("ready", manifest=run["manifest"])
+            for row in run["evaluations"][:3]:
+                ident = row["id"]
+                now = row["completed_ns"] - 10
+                driver.emit("admit", **{key: row[key] for key in ("id", "graph_id", "parent_id", "edit", "generation")})
+                if ident == 2:
+                    worker.emit("fold_start", id=ident, fold=0)
+                    break
+                now += 10
+                if ident == 1:
+                    del row["fitness"]
+                    row["error"] = {"stage": "fit", "message": "synthetic failure"}
+                    for i, slot in enumerate(row["folds"]):
+                        del slot["fitness"], slot["labels"]
+                        slot.update(status="failed" if not i else "skipped", root_fit_invoked=False, node_fits=0)
+                    row["folds"][0]["error"] = row["error"]
+                driver.emit("outcome", id=ident, result=row)
+        finally:
+            driver.close()
+            worker.close()
+        policy, _ = cv_data.read_policy(suite)
+        terminal = terminal_record(directory, policy, self.catalogue)
+        best = benchmark.validate_timed_run(suite, terminal, "rust", 1, split.manifest, folds, self.catalogue,
+                                            row_labels(range(24)), policy, self.runtime)
+        self.assertEqual(best["id"], 0)
+        self.assertEqual(terminal["counts"],
+                         {"attempted": 3, "successful": 1, "distinct_graphs": 1, "failed": 1, "incomplete": 1,
+                          "late": 0, "root_fit_invocations": 5, "unknown_root_fits": 1, "reused": 0,
+                          "node_fits": 5 * len(best["graph"]["nodes"])})
+
+
 class BootstrapTest(unittest.TestCase):
     def test_exact_ties_with_the_full_replicate_count(self):
         targets = [0, 0, 1, 2, 0, 1, 1, 2, 2]
@@ -686,6 +906,12 @@ class BootstrapTest(unittest.TestCase):
                                                    contrasts=benchmark.DISTINCT_CONTRASTS)
                 self.assertAlmostEqual(distinct["Rust vs GOLEM"], np.quantile(rust_vs_golem, 0.0125, method="linear"))
                 self.assertEqual(distinct["Rust vs starter"], actual["rust"])
+                timed = benchmark.paired_bounds(targets, predictions, "starter", pairs, groups=groups, replicates=41,
+                                                 contrasts=benchmark.TIMED_CONTRASTS, two_sided=True)
+                tail = 0.05 / 12
+                for name, effects in zip(benchmark.TIMED_CONTRASTS,
+                                         (rust_vs_golem, oracle["rust"], oracle["golem"]), strict=True):
+                    np.testing.assert_allclose(timed[name], np.quantile(effects, (tail, 1 - tail), method="linear"))
 
     def test_adjusted_bounds_require_complete_positive_results_on_both_datasets(self):
         both = {"har": {"rust": 0.1, "golem": 0.2}, "students": {"rust": 0.2, "golem": 0.1}}

@@ -26,6 +26,32 @@ pub struct EvaluationResult {
     pub fitness: Result<f64, String>,
 }
 
+pub struct EvaluationLineage {
+    pub parent_id: Option<usize>,
+    pub edit: Option<String>,
+}
+
+#[derive(Default)]
+pub struct BatchEvaluation {
+    pub results: Vec<EvaluationResult>,
+    pub interruption: Option<String>,
+}
+
+impl From<Result<Vec<EvaluationResult>, String>> for BatchEvaluation {
+    fn from(result: Result<Vec<EvaluationResult>, String>) -> Self {
+        match result {
+            Ok(results) => Self {
+                results,
+                interruption: None,
+            },
+            Err(error) => Self {
+                results: Vec::new(),
+                interruption: Some(error),
+            },
+        }
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub struct EvaluationObservation {
     pub id: usize,
@@ -126,7 +152,7 @@ impl RunReport {
     fn evaluate(
         &mut self,
         graphs: Vec<(MutationProposal, Option<usize>)>,
-        evaluate: &mut impl FnMut(&[EvaluationRequest]) -> Result<Vec<EvaluationResult>, String>,
+        evaluate: &mut impl FnMut(&[EvaluationRequest], &[EvaluationLineage], usize) -> BatchEvaluation,
     ) -> Vec<usize> {
         if graphs.is_empty() {
             return Vec::new();
@@ -142,19 +168,20 @@ impl RunReport {
                         id: first_id + index,
                         graph: graph.graph,
                     },
-                    (parent, graph.edit),
+                    EvaluationLineage {
+                        parent_id: parent,
+                        edit: graph.edit,
+                    },
                 )
             })
             .unzip();
         self.counts.attempted += requests.len();
 
-        let results = match evaluate(&requests) {
-            Ok(results) => results,
-            Err(reason) => {
-                self.interruption = Some(reason);
-                Vec::new()
-            }
-        };
+        let BatchEvaluation {
+            results,
+            interruption,
+        } = evaluate(&requests, &parents, self.evolution_steps);
+        self.interruption = interruption;
         let mut outcomes = vec![None; requests.len()];
         for result in results {
             let Some(outcome) = result
@@ -176,7 +203,7 @@ impl RunReport {
         }
 
         let mut successful = Vec::new();
-        for ((request, (parent_id, edit)), outcome) in
+        for ((request, EvaluationLineage { parent_id, edit }), outcome) in
             requests.into_iter().zip(parents).zip(outcomes)
         {
             let fitness = outcome.unwrap_or_else(|| {
@@ -274,7 +301,7 @@ pub fn optimise_bounded_with_mutation(
     config: &SearchConfig,
     verify: impl Fn(&ConvertedGraph) -> bool,
     mut mutate: impl FnMut(&ConvertedGraph, &GeneticRng) -> Result<Option<MutationProposal>, String>,
-    evaluate: impl FnMut(&[EvaluationRequest]) -> Result<Vec<EvaluationResult>, String>,
+    mut evaluate: impl FnMut(&[EvaluationRequest]) -> Result<Vec<EvaluationResult>, String>,
 ) -> RunReport {
     let mut report = RunReport::default();
     let capacity = initial_graphs.len();
@@ -301,7 +328,8 @@ pub fn optimise_bounded_with_mutation(
         initial,
         capacity,
         config,
-        evaluate,
+        |requests, _, _| evaluate(requests).into(),
+        |_| Ok(()),
         |report, population, limit, rng| {
             let mut offspring = Vec::new();
             for _ in 0..capacity {
@@ -337,7 +365,27 @@ pub fn optimise_bounded_distinct(
     starters: &[usize],
     config: &SearchConfig,
     verify: impl Fn(&ConvertedGraph) -> bool,
-    evaluate: impl FnMut(&[EvaluationRequest]) -> Result<Vec<EvaluationResult>, String>,
+    mut evaluate: impl FnMut(&[EvaluationRequest]) -> Result<Vec<EvaluationResult>, String>,
+) -> Result<RunReport, String> {
+    optimise_bounded_distinct_observed(
+        space,
+        starters,
+        config,
+        verify,
+        |requests, _, _| evaluate(requests).into(),
+        |_| Ok(()),
+    )
+}
+
+/// Runs the same distinct search, exposing lineage at evaluation and reuse at inheritance.
+/// A batch may return completed results alongside an interruption to preserve a partial batch.
+pub fn optimise_bounded_distinct_observed(
+    space: &[IndexedGraph<'_>],
+    starters: &[usize],
+    config: &SearchConfig,
+    verify: impl Fn(&ConvertedGraph) -> bool,
+    evaluate: impl FnMut(&[EvaluationRequest], &[EvaluationLineage], usize) -> BatchEvaluation,
+    record_reuse: impl FnMut(usize) -> Result<(), String>,
 ) -> Result<RunReport, String> {
     if starters.iter().any(|&id| id >= space.len())
         || space
@@ -386,6 +434,7 @@ pub fn optimise_bounded_distinct(
         starters.len(),
         config,
         evaluate,
+        record_reuse,
         |report, population, limit, rng| {
             let mut offspring = Vec::new();
             while offspring.len() < limit {
@@ -463,7 +512,8 @@ fn evolve_bounded(
     initial: Vec<(MutationProposal, Option<usize>)>,
     capacity: usize,
     config: &SearchConfig,
-    mut evaluate: impl FnMut(&[EvaluationRequest]) -> Result<Vec<EvaluationResult>, String>,
+    mut evaluate: impl FnMut(&[EvaluationRequest], &[EvaluationLineage], usize) -> BatchEvaluation,
+    mut record_reuse: impl FnMut(usize) -> Result<(), String>,
     mut reproduce: impl FnMut(
         &mut RunReport,
         &[usize],
@@ -502,10 +552,15 @@ fn evolve_bounded(
         }
         population.sort_unstable_by(|&left, &right| report.compare_fitness(left, right));
         population.truncate(capacity);
-        report.counts.reused += population
+        let reused = population
             .iter()
             .filter(|&&id| id < first_offspring_id)
             .count();
+        if let Err(error) = record_reuse(reused) {
+            report.interruption = Some(error);
+            break StopReason::EvaluatorInterrupted;
+        }
+        report.counts.reused += reused;
         report.generations.push(population.clone());
     };
     report

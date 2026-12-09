@@ -1,4 +1,5 @@
 mod cv;
+mod timed;
 mod worker;
 
 use std::collections::{BTreeMap, HashSet};
@@ -831,7 +832,13 @@ fn verify_dag_batch(
             cv,
             ..Exchanges::default()
         };
-        let outcomes = exchange.evaluate(worker, &requests, manifest, Instant::now(), false)?;
+        let outcomes = exchange.evaluate(
+            worker,
+            &requests,
+            manifest,
+            Instant::now(),
+            timed::timed_profile(manifest),
+        )?;
         if outcomes.len() != requests.len()
             || outcomes.iter().any(|outcome| outcome.fitness.is_err())
         {
@@ -890,6 +897,23 @@ fn check_manifest(manifest: &Value, branching: bool, cv: bool) -> Result<(), Str
         .collect::<Result<Vec<_>, _>>()?;
     let mut combined = rows.into_iter().flatten().collect::<Vec<_>>();
     combined.sort_unstable();
+    let valid_limits = if timed::timed_profile(manifest) {
+        cv && manifest["time_budget_ns"] == timed::TIME_BUDGET_NS
+            && manifest["shutdown_tolerance_ns"] == timed::SHUTDOWN_TOLERANCE_NS
+    } else {
+        manifest["max_attempts"]
+            == if branching {
+                BRANCHING_MAX_ATTEMPTS
+            } else {
+                MAX_ATTEMPTS
+            }
+            && manifest["max_steps"]
+                == if branching {
+                    BRANCHING_MAX_STEPS
+                } else {
+                    MAX_STEPS
+                }
+    };
     if combined.iter().copied().ne(0..n_rows)
         || manifest["operation_groups"]
             != if branching {
@@ -898,25 +922,14 @@ fn check_manifest(manifest: &Value, branching: bool, cv: bool) -> Result<(), Str
                 json!(GROUPS)
             }
         || manifest["n_classes"].as_u64().is_none_or(|n| n < 3)
-        || manifest["max_attempts"]
-            != if branching {
-                BRANCHING_MAX_ATTEMPTS
-            } else {
-                MAX_ATTEMPTS
-            }
-        || manifest["max_steps"]
-            != if branching {
-                BRANCHING_MAX_STEPS
-            } else {
-                MAX_STEPS
-            }
+        || !valid_limits
     {
         return Err("FEDOT worker workload differs from the pilot".into());
     }
     Ok(())
 }
 
-fn execute(args: &Args) -> Result<Value, String> {
+fn execute(args: &Args, journal: Option<&timed::Journal>) -> Result<Value, String> {
     let project = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("workspace root");
@@ -927,9 +940,15 @@ fn execute(args: &Args) -> Result<Value, String> {
         .as_deref()
         .map(Catalogue::load)
         .transpose()?;
-    let nonce = wall_time_ns();
-    let cache =
-        std::env::temp_dir().join(format!("irongolem-fedot-{}-{nonce}", std::process::id()));
+    let cache = if journal.is_some() {
+        PathBuf::from(
+            std::env::var_os("IRONGOLEM_TIMED_CACHE").ok_or("Missing timed cache directory")?,
+        )
+        .join("rust-worker")
+    } else {
+        let nonce = wall_time_ns();
+        std::env::temp_dir().join(format!("irongolem-fedot-{}-{nonce}", std::process::id()))
+    };
     let mut command = Command::new(&args.python);
     command
         .arg("-B")
@@ -954,16 +973,27 @@ fn execute(args: &Args) -> Result<Value, String> {
     if let Some(path) = &args.cv_folds {
         command.arg("--cv-folds").arg(path);
     }
-    if args.distinct {
+    let timed_parity = args.seed.is_none()
+        && args.cv_folds.is_some()
+        && args
+            .split_manifest
+            .as_deref()
+            .and_then(|path| fs::read(path).ok())
+            .and_then(|data| serde_json::from_slice::<Value>(&data).ok())
+            .is_some_and(|manifest| timed::timed_profile(&manifest));
+    if args.distinct || timed_parity {
         command
             .arg("--distinct-rust-binary")
             .arg(std::env::current_exe().map_err(|error| error.to_string())?);
     }
-    let outcome = Worker::launch(&mut command, STARTUP_DEADLINE).and_then(|(mut worker, mut manifest)| {
+    let outcome = Worker::launch(&mut command, STARTUP_DEADLINE, journal.map(timed::Journal::cutoff)).and_then(|(mut worker, mut manifest)| {
         check_manifest(&manifest, args.dag_parity || catalogue.is_some(), args.cv_folds.is_some())?;
         let cv = args.cv_folds.as_deref().map(|path| cv::Workload::from_manifest(&manifest, path)).transpose()?;
         if args.seed.is_some() && args.distinct != manifest["policy_sha256"].is_string() {
             return Err("The chosen Rust policy differs from the prepared CV suite".into());
+        }
+        if args.seed.is_some() && timed::timed_profile(&manifest) != journal.is_some() {
+            return Err("The deadline must match the prepared suite mode".into());
         }
         manifest.as_object_mut().unwrap().extend(source.as_object().unwrap().clone());
         manifest["search_seed"] = json!(args.seed);
@@ -978,6 +1008,17 @@ fn execute(args: &Args) -> Result<Value, String> {
         if args.distinct {
             manifest["search_policy"] = json!(DISTINCT_POLICY);
             manifest["policy"] = json!("tournament over scored parents with unseen legal edits, historical fallback, submit each canonical graph at most once");
+        }
+        if let Some(journal) = journal {
+            let (Some(seed), Some(catalogue), Some(cv)) = (args.seed, catalogue.as_ref(), cv.as_ref()) else {
+                return Err("Timed search requires a seed, catalogue and CV folds".into());
+            };
+            if !args.distinct || manifest["rust_binary_sha256"].as_str().is_none_or(|digest| digest.len() != 64) {
+                return Err("Timed search requires the pinned distinct-v1 binary".into());
+            }
+            journal.event("ready", json!({"manifest": manifest}))?;
+            timed::search(journal, &mut worker, &manifest, cv, catalogue, seed)?;
+            return Ok(Value::Null);
         }
         let startup = started.elapsed().as_secs_f64();
         match args.seed {
@@ -995,6 +1036,18 @@ fn execute(args: &Args) -> Result<Value, String> {
 }
 
 fn main() -> ExitCode {
+    if std::env::args_os()
+        .skip(1)
+        .eq([OsString::from("--timed-fixture")])
+    {
+        return match timed::fixture() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("{error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let args = match Args::parse() {
         Ok(args) => args,
         Err(error) => {
@@ -1002,7 +1055,34 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let report = execute(&args).unwrap_or_else(|error| {
+    let journal = match timed::Journal::from_env() {
+        Ok(journal) => journal,
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let outcome = execute(&args, journal.as_ref());
+    if let Some(journal) = journal {
+        return match outcome {
+            Ok(_) => ExitCode::SUCCESS,
+            Err(error) => {
+                let reason = if journal.exhausted() {
+                    "deadline"
+                } else {
+                    "driver_failure"
+                };
+                if let Err(journal_error) =
+                    journal.event("end", json!({"reason": reason, "interruption": error}))
+                {
+                    eprintln!("{journal_error}");
+                }
+                eprintln!("{error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    let report = outcome.unwrap_or_else(|error| {
         let mut report = json!({
             "implementation": "rust", "stop_reason": "evaluator_startup_failed", "interruption": error,
             "counts": {"attempted": 0, "successful": 0, "failed": 0, "reused": 0},
@@ -1079,7 +1159,7 @@ mod tests {
             "fake-worker",
             &reply.to_string(),
         ]);
-        let (mut worker, _) = Worker::launch(&mut command, Duration::from_secs(2)).unwrap();
+        let (mut worker, _) = Worker::launch(&mut command, Duration::from_secs(2), None).unwrap();
         let mut exchanges = Exchanges::default();
         let initial = vec![graph("scaling", "logit"); 5];
         let factory = OptNodeFactory::new(Vec::new());

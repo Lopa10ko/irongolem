@@ -39,6 +39,20 @@ def development_rows(splits):
     return sorted(splits["train"] + splits["validation"])
 
 
+def retained_source_rows(features, source_labels, boundary=None):
+    import numpy as np
+
+    if not np.isfinite(features).all():
+        raise ValueError("Source predictors must be finite")
+    _, retained, groups = np.unique(features, axis=0, return_index=True, return_inverse=True)
+    first = retained[groups.reshape(-1)]
+    if not np.array_equal(source_labels[first], source_labels):
+        raise ValueError("Identical source predictors have conflicting original labels")
+    if boundary is not None and not np.array_equal(first < boundary, np.arange(len(features)) < boundary):
+        raise ValueError("Identical source predictors cross the official partition")
+    return np.sort(retained)
+
+
 class FrozenSplit:
     def __init__(self, path):
         self.path = Path(path)

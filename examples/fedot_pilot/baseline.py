@@ -1,13 +1,15 @@
 import argparse
 import hashlib
 import json
+import os
 import sys
 import tempfile
 import time
+from contextlib import nullcontext
 from pathlib import Path
 from random import choice
 
-from evaluator import Evaluator, MAX_ATTEMPTS, MAX_STEPS, OPERATION_GROUPS, git, initial_graphs
+from evaluator import DeadlineReached, Evaluator, MAX_ATTEMPTS, MAX_STEPS, OPERATION_GROUPS, git, initial_graphs
 from graph_catalogue import EDIT_FAMILIES, canonical_id, compact_json, parse_catalogue
 
 BRANCHING_MAX_ATTEMPTS = 60
@@ -42,7 +44,7 @@ def error_message(exc):
 
 
 def run_search(evaluator, seed, *, max_attempts=None, max_steps=None,
-               catalogue=None, catalogue_sha256=None):
+               catalogue=None, catalogue_sha256=None, journal=None, capture_graph=False):
     loading = time.perf_counter()
     from golem.core.optimisers.genetic.evaluation import SequentialDispatcher
     from golem.core.optimisers.genetic.gp_optimizer import EvoGraphOptimizer
@@ -66,13 +68,21 @@ def run_search(evaluator, seed, *, max_attempts=None, max_steps=None,
     rejected = []
     branching = catalogue is not None
     folds = evaluator.manifest.get("cv_folds")
-    if folds:
-        fit_cap = evaluator.manifest["fit_budget"] // len(folds)
-        max_attempts = min(fit_cap, max_attempts) if max_attempts is not None else fit_cap
-    if max_attempts is None:
-        max_attempts = BRANCHING_MAX_ATTEMPTS if branching else MAX_ATTEMPTS
-    if max_steps is None:
-        max_steps = BRANCHING_MAX_STEPS if branching else MAX_STEPS
+    if journal is None:
+        if folds and "fit_budget" in evaluator.manifest:
+            fit_cap = evaluator.manifest["fit_budget"] // len(folds)
+            max_attempts = min(fit_cap, max_attempts) if max_attempts is not None else fit_cap
+        if max_attempts is None:
+            max_attempts = BRANCHING_MAX_ATTEMPTS if branching else MAX_ATTEMPTS
+        if max_steps is None:
+            max_steps = BRANCHING_MAX_STEPS if branching else MAX_STEPS
+    elif not branching or not folds or evaluator.manifest.get("mode") != "fixed_time" or (
+            max_attempts is not None or max_steps is not None or capture_graph):
+        raise ValueError("Timed GOLEM requires the fixed-time CV policy without fixed-fit limits")
+    else:
+        from cv_benchmark import recorded_error, validate_evaluation
+
+    capture = {"capture_graph": True} if capture_graph else {}
 
     class GroupedNodeFactory(DefaultOptNodeFactory):
         def exchange_node(self, node):
@@ -112,7 +122,25 @@ def run_search(evaluator, seed, *, max_attempts=None, max_steps=None,
             self.dispatcher_seconds = self.worker_seconds = 0.0
             self.interruption = None
 
+        def evaluate_timed_population(self, individuals):
+            if self.interruption or not journal.before_deadline():
+                return []
+            unevaluated, scored = self.split_individuals_to_evaluate(individuals)
+            self.pending = {}
+            for individual in unevaluated:
+                if individual.uid not in self.ids:
+                    self.pending.setdefault(individual.uid, individual)
+            if scored and journal.emit("reuse", count=len(scored), only_before_deadline=True) is not None:
+                self.reused += len(scored)
+            return super().evaluate_population(list(self.pending.values()) + scored)
+
         def evaluate_population(self, individuals):
+            if journal is not None:
+                dispatch_started = time.perf_counter()
+                try:
+                    return self.evaluate_timed_population(individuals)
+                finally:
+                    self.dispatcher_seconds += time.perf_counter() - dispatch_started
             if branching and self.interruption:
                 raise RuntimeError(self.interruption)
             dispatch_started = time.perf_counter()
@@ -174,6 +202,32 @@ def run_search(evaluator, seed, *, max_attempts=None, max_steps=None,
                 self.dispatcher_seconds += time.perf_counter() - dispatch_started
 
         def evaluate_single(self, graph, uid_of_individual):
+            if journal is not None:
+                if self.interruption or not journal.before_deadline():
+                    return None
+                attempt_id = len(self.outcomes)
+                individual = self.pending[uid_of_individual]
+                graph_id = canonical_id(graph_record(graph))
+                edit = getattr(graph, "benchmark_edit", None)
+                parents = [self.ids[parent.uid] for parent in individual.parents]
+                parent_id = parents[0] if parents else None
+                if parent_id is None:
+                    valid = (evolution_steps == 0 and attempt_id < len(catalogue["starters"])
+                             and graph_id == catalogue["starters"][attempt_id] and edit is None)
+                else:
+                    parent = self.outcomes[parent_id]
+                    valid = (len(parents) == 1 and "fitness" in parent and edit in EDIT_FAMILIES
+                             and graph_id in catalogue["neighbors"][parent["graph_id"]][edit])
+                if not valid:
+                    raise ValueError("GOLEM candidate is outside the pinned catalogue lineage")
+                record = {
+                    "id": attempt_id, "graph_id": graph_id, "parent_id": parent_id, "edit": edit,
+                    "generation": evolution_steps,
+                }
+                if journal.emit("admit", **record, only_before_deadline=True) is None:
+                    return None
+                self.outcomes.append({**record, "graph": catalogue["graphs"][graph_id]})
+                self.ids[uid_of_individual] = attempt_id
             self.current_id = self.ids[uid_of_individual]
             return super().evaluate_single(graph, uid_of_individual)
 
@@ -183,7 +237,7 @@ def run_search(evaluator, seed, *, max_attempts=None, max_steps=None,
             record = self.outcomes[self.current_id]
             worker_started = time.perf_counter()
             try:
-                outcome = evaluator.evaluate(self.current_id, record["graph"])
+                outcome = evaluator.evaluate(self.current_id, record["graph"], **capture)
                 if branching:
                     reply_id = outcome.get("id")
                     if type(reply_id) is not int or reply_id != self.current_id:
@@ -195,8 +249,22 @@ def run_search(evaluator, seed, *, max_attempts=None, max_steps=None,
                     if "fitness" in outcome:
                         fitness = outcome["fitness"]
                         if type(fitness) not in (int, float) or not -1.0 <= fitness <= 0.0:
+                            if journal is not None:
+                                raise ValueError("Invalid validation fitness")
                             outcome.pop("fitness")
                             outcome["error"] = {"stage": "score", "message": "Invalid validation fitness"}
+                if journal is not None:
+                    if "error" in outcome and not recorded_error(outcome["error"]):
+                        raise ValueError("Invalid evaluator error")
+                    validate_evaluation(
+                        outcome, folds, evaluator.targets, len(record["graph"]["nodes"]),
+                        evaluator.manifest["n_classes"], f"GOLEM evaluation {self.current_id}",
+                    )
+                    published = journal.emit("outcome", id=self.current_id, result=outcome)
+                    if published > journal.deadline_ns:
+                        return None
+            except DeadlineReached:
+                return None
             except (Exception, KeyboardInterrupt) as exc:
                 self.interruption = error_message(exc)
                 return None
@@ -231,7 +299,8 @@ def run_search(evaluator, seed, *, max_attempts=None, max_steps=None,
     params.seed = seed
     requirements = GraphRequirements(
         num_of_generations=max_steps, n_jobs=1, parallelization_mode="sequential",
-        timeout=None, early_stopping_iterations=max_steps + 1,
+        timeout=None, early_stopping_iterations=None if journal is not None else max_steps + 1,
+        **({"early_stopping_timeout": None} if journal is not None else {}),
         show_progress=False, keep_history=True, history_dir=None,
     )
     if branching:
@@ -255,10 +324,26 @@ def run_search(evaluator, seed, *, max_attempts=None, max_steps=None,
     optimizer = CountedOptimizer(objective, graphs, requirements, generation_params, params)
     dispatcher._cleanup = optimizer.eval_dispatcher._cleanup
     optimizer.eval_dispatcher = dispatcher
-    optimizer.stop_optimization.add_condition(
-        lambda: len(dispatcher.ids) >= max_attempts, "Evaluation budget reached")
-    optimizer.stop_optimization.add_condition(
-        lambda: evolution_steps >= max_steps, "Evolution step limit reached")
+    if journal is None:
+        optimizer.stop_optimization.add_condition(
+            lambda: len(dispatcher.ids) >= max_attempts, "Evaluation budget reached")
+        optimizer.stop_optimization.add_condition(
+            lambda: evolution_steps >= max_steps, "Evolution step limit reached")
+    else:
+        from cv_data import GOLEM_POLICY
+
+        optimizer.stop_optimization.add_condition(lambda: not journal.before_deadline(), "Search deadline reached")
+        project = Path(__file__).resolve().parents[2]
+        ready = journal.emit("ready", only_before_deadline=True, manifest={
+            **evaluator.manifest, "build_profile": "python", "search_seed": seed,
+            "irongolem_revision": git(project, "rev-parse", "HEAD"),
+            "irongolem_dirty": bool(git(project, "status", "--porcelain")),
+            "catalogue_sha256": catalogue_sha256, "search_policy": GOLEM_POLICY,
+            "starting_graphs": starting_graphs,
+        })
+        if ready is None:
+            journal.emit("end", reason="deadline")
+            return 0
     optimizer.stop_optimization.add_condition(
         lambda: not optimizer.population or dispatcher.interruption, "No scored parents or dispatcher interrupted")
 
@@ -270,6 +355,19 @@ def run_search(evaluator, seed, *, max_attempts=None, max_steps=None,
         interruption = error_message(exc)
     search_finished = time.perf_counter()
     interruption = dispatcher.interruption or interruption
+    if journal is not None:
+        if not journal.before_deadline():
+            stop = "deadline"
+        elif interruption and stop_detail is None:
+            stop = "optimizer_error"
+        else:
+            stop = "exhausted"
+        search_seconds = search_finished - optimize_started
+        journal.emit("end", reason=stop, interruption=interruption, timings={
+            "search_seconds": search_seconds, "worker_seconds": dispatcher.worker_seconds,
+            "evolution_seconds": max(0.0, search_seconds - dispatcher.dispatcher_seconds), "exchange_seconds": 0.0,
+        })
+        return 1 if stop == "optimizer_error" else 0
     records = dispatcher.outcomes
     scored = [row for row in records if "fitness" in row]
     if interruption:
@@ -373,6 +471,10 @@ def run_search(evaluator, seed, *, max_attempts=None, max_steps=None,
 
 
 def main():
+    if sys.argv[1:] == ["--timed-fixture"]:
+        from timed import fixture_entry
+
+        return fixture_entry()
     parser = argparse.ArgumentParser()
     parser.add_argument("--fedot-root", type=Path, required=True)
     parser.add_argument("--golem-root", type=Path, required=True)
@@ -386,7 +488,14 @@ def main():
         parser.error("--branching-catalogue requires --split-manifest")
     if args.cv_folds and (not args.branching_catalogue or not 1 <= args.seed <= 10):
         parser.error("--cv-folds requires the branching catalogue and seed 1 through 10")
-    with tempfile.TemporaryDirectory(prefix="fedot-golem-pilot-") as directory:
+    from timed import Journal
+
+    journal = Journal.from_env("driver")
+    if journal is not None and not args.cv_folds:
+        parser.error("The timed driver requires --cv-folds")
+    cache = (nullcontext(os.environ["IRONGOLEM_TIMED_CACHE"]) if journal is not None else
+             tempfile.TemporaryDirectory(prefix="fedot-golem-pilot-"))
+    with cache as directory:
         started = time.perf_counter()
         try:
             catalogue = None
@@ -401,11 +510,16 @@ def main():
                         raise ValueError("CV requires the pinned graph catalogue")
                 catalogue = parse_catalogue(catalogue_bytes)
                 cv_options = {"cv_path": args.cv_folds} if args.cv_folds else {}
+                if journal is not None:
+                    cv_options["journal"] = Journal.from_env("worker")
                 evaluator = Evaluator(args.fedot_root, args.golem_root, Path(directory),
                                       args.split_manifest, branching=True, **cv_options)
             else:
                 evaluator = Evaluator(args.fedot_root, args.golem_root, Path(directory), args.split_manifest)
         except Exception as exc:
+            if journal is not None:
+                journal.emit("end", reason="evaluator_startup_failed", interruption=error_message(exc))
+                return 1
             report = {
                 "implementation": "golem", "stop_reason": "evaluator_startup_failed",
                 "interruption": error_message(exc), "evolution_steps": 0, "evaluations": [],
@@ -433,6 +547,9 @@ def main():
                     if "policy_sha256" in split:
                         report["manifest"].update(policy_sha256=split["policy_sha256"], search_policy=GOLEM_POLICY)
         else:
+            if journal is not None:
+                return run_search(evaluator, args.seed, catalogue=catalogue, catalogue_sha256=catalogue_sha256,
+                                  journal=journal)
             evaluator_startup = time.perf_counter() - started
             report = run_search(evaluator, args.seed, catalogue=catalogue, catalogue_sha256=catalogue_sha256)
             report["timings"]["startup_seconds"] += evaluator_startup

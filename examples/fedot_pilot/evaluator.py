@@ -24,6 +24,10 @@ THREAD_VARS = (
 )
 
 
+class DeadlineReached(Exception):
+    pass
+
+
 def git(root, *args):
     return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
 
@@ -55,7 +59,8 @@ def initial_graphs():
 
 
 class Evaluator:
-    def __init__(self, fedot_root, golem_root, cache_path, split_manifest=None, *, branching=False, cv_path=None):
+    def __init__(self, fedot_root, golem_root, cache_path, split_manifest=None, *, branching=False, cv_path=None,
+                 journal=None):
         fedot_root, golem_root = Path(fedot_root).resolve(), Path(golem_root).resolve()
         verify_checkout(fedot_root, FEDOT_REVISION)
         verify_checkout(golem_root, GOLEM_REVISION)
@@ -88,6 +93,7 @@ class Evaluator:
         self.metric, self.task = F1, Task(TaskTypesEnum.classification)
         self.branching = branching
         self.cv = None
+        self.journal = journal
         self.frozen = FrozenSplit(split_manifest) if split_manifest is not None else None
         if cv_path is not None and (not branching or self.frozen is None):
             raise ValueError("CV requires a frozen branching development partition")
@@ -145,12 +151,18 @@ class Evaluator:
             if any(pool["num_threads"] != 1 for pool in threadpool_info()):
                 raise ValueError("The CV evaluator requires single-thread model libraries")
             self.cv = cv_folds(self.frozen, cv_path)
-            self.manifest["fit_budget"] = FIT_BUDGET
+            if dataset.get("mode") == "fixed_time":
+                self.manifest.pop("max_attempts")
+                self.manifest.pop("max_steps")
+            else:
+                self.manifest["fit_budget"] = FIT_BUDGET
             self.manifest["cv_folds"] = [
                 {"fold": k, "fit_rows_sha256": row_hash(train), "score_rows_sha256": row_hash(score),
                  "score_rows": score}
                 for k, (train, score) in enumerate(self.cv)
             ]
+        if journal is not None and (self.cv is None or dataset.get("mode") != "fixed_time"):
+            raise ValueError("Timed evaluation requires the fixed-time CV suite")
 
     def restore(self, graph):
         from fedot.core.pipelines.adapters import PipelineAdapter
@@ -230,10 +242,15 @@ class Evaluator:
             raise ValueError(f"FEDOT returned invalid fitness {fitness}")
         return fitness
 
+    def check_deadline(self):
+        if self.journal is not None and not self.journal.before_deadline():
+            raise DeadlineReached()
+
     def evaluate(self, individual_id, graph, *, refit=False, capture_graph=False, row_fault=None):
         if self.cv is not None:
             if refit:
                 raise ValueError("CV evaluation is development-only")
+            self.check_deadline()
             return self.evaluate_cv(individual_id, graph, capture_graph, row_fault)
         train, score = self.splits["train"], self.splits["validation"]
         if refit:
@@ -254,8 +271,12 @@ class Evaluator:
                 slot.update(status="skipped", root_fit_invoked=False, node_fits=0,
                             fit_seconds=0.0, score_seconds=0.0)
                 continue
+            fold = expected["fold"]
+            if self.journal is not None and self.journal.emit(
+                    "fold_start", id=individual_id, fold=fold, only_before_deadline=True) is None:
+                raise DeadlineReached()
             part = self.evaluate_partition(individual_id, graph, train, score, capture_graph=capture_graph,
-                                           row_fault=row_fault, compact=True)
+                                           row_fault=row_fault, compact=True, fold=fold)
             part.pop("id")
             slot.update(part)
             if "error" in part:
@@ -281,7 +302,7 @@ class Evaluator:
         return result
 
     def evaluate_partition(self, individual_id, graph, train, score, *, refit=False, capture_graph=False,
-                           row_fault=None, compact=False):
+                           row_fault=None, compact=False, fold=None):
         from dag_evaluator import DagExecution
 
         result = {
@@ -296,7 +317,10 @@ class Evaluator:
                 if self.branching and refit:
                     raise ValueError("Branching evaluation is development-only")
                 pipeline = self.restore(graph)
-                execution = DagExecution(pipeline, trace=capture_graph and self.branching, row_fault=row_fault)
+                execution = DagExecution(
+                    pipeline, trace=capture_graph and self.branching, row_fault=row_fault,
+                    before_fit=self.check_deadline if self.journal is not None else None,
+                )
                 if capture_graph and not self.branching:
                     supplied = {node["name"]: node["params"] for node in graph["nodes"]}
                     result["restored_graph"] = {
@@ -337,6 +361,8 @@ class Evaluator:
                         {"row_id": row, "label": label} for row, label in zip(score, labels, strict=True)
                     ]
                 result["test_f1" if refit else "fitness"] = -fitness if refit else fitness
+        except DeadlineReached:
+            raise
         except Exception as exc:
             result["error"] = {"stage": stage, "message": f"{type(exc).__name__}: {exc}"}
         finally:
@@ -354,4 +380,8 @@ class Evaluator:
                 result.pop("score_rows")
                 result["root_fit_invoked"] = execution is not None and execution.root_fit_invoked
                 result.setdefault("node_fits", 0)
+                if self.journal is not None:
+                    self.journal.emit("fold_end", id=individual_id, fold=fold, **{
+                        key: result[key] for key in ("root_fit_invoked", "node_fits", "fit_seconds", "score_seconds")
+                    })
         return result
