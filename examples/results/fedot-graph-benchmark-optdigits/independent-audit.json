@@ -1,0 +1,55 @@
+{
+  "split_seeds": {
+    "test": null,
+    "validation": 43
+  },
+  "row_assignment_sha256": "fe67ef208302f2c43797c6bd15628ca0382b5ca2e62b6ba4132044024537a7f2",
+  "split_file_sha256": "949f0ea2a109063a333754a815343d1c8c471411b828bd815258c2e0b8e41882",
+  "selection_sha256": "b0f5433aff466a5ffa779d852408b11c109dc4c59628cdf08bdeab47e054fdd0",
+  "catalogue_sha256": "bd0afb95942f9339d20b9603f7fb3e3520710ae6890ffc6b602f54f15baf5092",
+  "test_rows": 1797,
+  "refitted_graphs": 3,
+  "starter": {
+    "fitness": -0.987462607600268,
+    "graph_id": "e9773e8dbbe415d94825ce00dc6f9267746389d14977081b85dbca5eca939786",
+    "id": 3
+  },
+  "starter_test_f1": 0.978862216439507,
+  "test_metric_max_error": 1.1102230246251565e-16,
+  "thread_pools": [
+    {
+      "api": "openblas",
+      "threads": 1
+    },
+    {
+      "api": "openblas",
+      "threads": 1
+    },
+    {
+      "api": "openmp",
+      "threads": 1
+    },
+    {
+      "api": "openmp",
+      "threads": 1
+    }
+  ],
+  "drivers": {
+    "rust": {
+      "attempted": 600,
+      "validation_metric_max_error": 2.220446049250313e-16,
+      "successful": 600,
+      "mean_validation_gain": 3.692502798968711e-06,
+      "mean_test_gain": -0.008374405297345011,
+      "mean_search_seconds": 11.3679375125
+    },
+    "golem": {
+      "attempted": 600,
+      "validation_metric_max_error": 2.220446049250313e-16,
+      "successful": 600,
+      "mean_validation_gain": 1.4770011195874844e-06,
+      "mean_test_gain": -0.0033497621189380045,
+      "mean_search_seconds": 14.985725679108873
+    }
+  }
+}

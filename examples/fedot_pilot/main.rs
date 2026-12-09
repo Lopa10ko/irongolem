@@ -9,9 +9,10 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use irongolem::golem::dag::{ConvertedGraph, ConvertedNode};
 use irongolem::golem::optimisers::genetic::{
-    optimise_bounded_with, EvaluationRequest, EvaluationResult, GraphSource, OptNodeFactory,
-    RunReport, SearchConfig, StopReason,
+    optimise_bounded_with, optimise_bounded_with_mutation, EvaluationRequest, EvaluationResult,
+    GeneticRng, GraphSource, MutationProposal, OptNodeFactory, RunReport, SearchConfig, StopReason,
 };
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 use worker::{Worker, REQUEST_DEADLINE, STARTUP_DEADLINE};
@@ -19,6 +20,95 @@ use worker::{Worker, REQUEST_DEADLINE, STARTUP_DEADLINE};
 const GROUPS: [[&str; 2]; 2] = [["scaling", "normalization"], ["logit", "knn"]];
 const MAX_ATTEMPTS: usize = 12;
 const MAX_STEPS: usize = 5;
+const BRANCHING_MAX_ATTEMPTS: usize = 60;
+const BRANCHING_MAX_STEPS: usize = 9;
+const BRANCHING_GROUPS: [&[&str]; 2] = [
+    &["scaling", "normalization", "poly_features"],
+    &["logit", "knn"],
+];
+
+#[derive(Deserialize)]
+struct Catalogue {
+    version: u8,
+    graphs: BTreeMap<String, ConvertedGraph>,
+    neighbors: BTreeMap<String, BTreeMap<String, Vec<String>>>,
+    starters: Vec<String>,
+    #[serde(skip)]
+    ids: BTreeMap<String, String>,
+}
+
+impl Catalogue {
+    fn load(path: &Path) -> Result<Self, String> {
+        let contents = fs::read(path).map_err(|error| error.to_string())?;
+        let mut catalogue: Self =
+            serde_json::from_slice(&contents).map_err(|error| error.to_string())?;
+        if catalogue.version != 1
+            || catalogue.graphs.len() != 1110
+            || catalogue.starters.len() != 6
+            || catalogue.starters.iter().collect::<HashSet<_>>().len() != 6
+            || catalogue
+                .starters
+                .iter()
+                .any(|id| !catalogue.graphs.contains_key(id))
+            || catalogue.graphs.keys().ne(catalogue.neighbors.keys())
+        {
+            return Err("Invalid branching graph catalogue".into());
+        }
+        for (id, graph) in &catalogue.graphs {
+            graph.to_dag()?;
+            if catalogue
+                .ids
+                .insert(serde_json::to_string(graph).unwrap(), id.clone())
+                .is_some()
+            {
+                return Err("Duplicate graph in branching catalogue".into());
+            }
+            let families = &catalogue.neighbors[id];
+            if families.keys().map(String::as_str).ne([
+                "branch",
+                "insertion",
+                "removal",
+                "replacement",
+            ]) || families.values().any(|items| {
+                !items.windows(2).all(|pair| pair[0] < pair[1])
+                    || items
+                        .iter()
+                        .any(|target| target == id || !catalogue.graphs.contains_key(target))
+            }) {
+                return Err(format!("Invalid edit destinations for {id}"));
+            }
+        }
+        Ok(catalogue)
+    }
+
+    fn id(&self, graph: &ConvertedGraph) -> Option<&str> {
+        let key = serde_json::to_string(graph).ok()?;
+        self.ids.get(&key).map(String::as_str)
+    }
+
+    fn mutate(
+        &self,
+        graph: &ConvertedGraph,
+        rng: &GeneticRng,
+    ) -> Result<Option<MutationProposal>, String> {
+        let id = self
+            .id(graph)
+            .ok_or("Parent is absent from the branching catalogue")?;
+        let families: Vec<_> = self.neighbors[id]
+            .iter()
+            .filter(|(_, items)| !items.is_empty())
+            .collect();
+        Ok(rng.random_choice(&families).map(|(family, items)| {
+            let destination = rng
+                .random_choice(items)
+                .expect("A mutation family has legal destinations");
+            MutationProposal {
+                graph: self.graphs[&destination].clone(),
+                edit: Some(family.clone()),
+            }
+        }))
+    }
+}
 
 struct Args {
     python: OsString,
@@ -27,6 +117,8 @@ struct Args {
     output: PathBuf,
     seed: Option<u64>,
     split_manifest: Option<PathBuf>,
+    dag_parity: bool,
+    branching_catalogue: Option<PathBuf>,
 }
 
 impl Args {
@@ -34,9 +126,14 @@ impl Args {
         let mut args = std::env::args_os().skip(1);
         let mut flags = BTreeMap::new();
         let mut verify_batch = false;
+        let mut dag_parity = false;
         while let Some(flag) = args.next() {
             if flag == "--verify-batch" && !verify_batch {
                 verify_batch = true;
+                continue;
+            }
+            if flag == "--verify-dag-batch" && !dag_parity {
+                dag_parity = true;
                 continue;
             }
             if ![
@@ -46,6 +143,7 @@ impl Args {
                 "--output",
                 "--seed",
                 "--split-manifest",
+                "--branching-catalogue",
             ]
             .iter()
             .any(|expected| flag == *expected)
@@ -68,16 +166,39 @@ impl Args {
         let fedot = required("--fedot-root")?;
         let golem = required("--golem-root")?;
         let output = required("--output")?.into();
-        let seed = match (verify_batch, flags.remove(&OsString::from("--seed"))) {
+        let branching_catalogue = flags
+            .remove(&OsString::from("--branching-catalogue"))
+            .map(PathBuf::from);
+        let split_manifest = flags
+            .remove(&OsString::from("--split-manifest"))
+            .map(PathBuf::from);
+        if verify_batch && dag_parity {
+            return Err("Supply only one parity check".into());
+        }
+        if branching_catalogue.is_some() && (verify_batch || dag_parity || split_manifest.is_none())
+        {
+            return Err(
+                "The branching catalogue requires a development split and a search seed".into(),
+            );
+        }
+        let max_seed = if branching_catalogue.is_some() { 10 } else { 3 };
+        let seed = match (
+            verify_batch || dag_parity,
+            flags.remove(&OsString::from("--seed")),
+        ) {
             (true, None) => None,
             (false, Some(seed)) => {
                 let seed = seed
                     .to_str()
                     .and_then(|s| s.parse().ok())
-                    .filter(|seed| (1..=3).contains(seed));
-                Some(seed.ok_or_else(|| "Expected search seed 1, 2, or 3".to_string())?)
+                    .filter(|seed| (1..=max_seed).contains(seed));
+                Some(seed.ok_or_else(|| format!("Expected search seed from 1 to {max_seed}"))?)
             }
-            _ => return Err("Supply exactly one of --seed and --verify-batch".into()),
+            _ => {
+                return Err(
+                    "Supply exactly one of --seed, --verify-batch and --verify-dag-batch".into(),
+                )
+            }
         };
         Ok(Self {
             python,
@@ -85,9 +206,9 @@ impl Args {
             golem,
             output,
             seed,
-            split_manifest: flags
-                .remove(&OsString::from("--split-manifest"))
-                .map(PathBuf::from),
+            dag_parity,
+            split_manifest,
+            branching_catalogue,
         })
     }
 }
@@ -338,7 +459,13 @@ fn observation_log(report: &RunReport, exchanges: &Exchanges) -> Vec<Value> {
         .collect()
 }
 
-fn run_search(worker: &mut Worker, manifest: &Value, seed: u64, startup: f64) -> Value {
+fn run_search(
+    worker: &mut Worker,
+    manifest: &Value,
+    seed: u64,
+    startup: f64,
+    catalogue: Option<&Catalogue>,
+) -> Value {
     let initial = [graph("scaling", "logit"), graph("normalization", "knn")];
     let groups = GROUPS
         .map(|group| group.map(str::to_owned).to_vec())
@@ -346,19 +473,40 @@ fn run_search(worker: &mut Worker, manifest: &Value, seed: u64, startup: f64) ->
     let factory = OptNodeFactory::from_operation_groups(groups);
     let config = SearchConfig {
         seed,
-        max_generations: MAX_STEPS,
-        max_evaluations: MAX_ATTEMPTS,
+        max_generations: catalogue.map_or(MAX_STEPS, |_| BRANCHING_MAX_STEPS),
+        max_evaluations: catalogue.map_or(MAX_ATTEMPTS, |_| BRANCHING_MAX_ATTEMPTS),
         operations: factory.get_all_available_operations(),
     };
     let mut exchanges = Exchanges::default();
     let splits = &manifest["splits"];
     let search_started_unix_ns = wall_time_ns();
     let start = Instant::now();
-    let report = optimise_bounded_with(&initial, &config, &factory, verify_graph, |batch| {
-        exchanges.evaluate(worker, batch, manifest, start, false)
-    });
+    let evaluate =
+        |batch: &[EvaluationRequest]| exchanges.evaluate(worker, batch, manifest, start, false);
+    let report = if let Some(catalogue) = catalogue {
+        let starters: Vec<_> = catalogue
+            .starters
+            .iter()
+            .map(|id| catalogue.graphs[id].clone())
+            .collect();
+        optimise_bounded_with_mutation(
+            &starters,
+            &config,
+            |graph| catalogue.id(graph).is_some(),
+            |graph, rng| catalogue.mutate(graph, rng),
+            evaluate,
+        )
+    } else {
+        optimise_bounded_with(&initial, &config, &factory, verify_graph, evaluate)
+    };
     let search_seconds = start.elapsed().as_secs_f64();
-    let entries = observation_log(&report, &exchanges);
+    let mut entries = observation_log(&report, &exchanges);
+    if let Some(catalogue) = catalogue {
+        for (entry, evaluation) in entries.iter_mut().zip(&report.evaluations) {
+            entry["graph_id"] = json!(catalogue.id(&evaluation.graph));
+            entry["edit"] = json!(evaluation.edit);
+        }
+    }
     let mut result = json!({
         "implementation": "rust", "manifest": manifest,
         "search_started_unix_ns": search_started_unix_ns, "winner_selected_unix_ns": null,
@@ -429,9 +577,20 @@ fn run_search(worker: &mut Worker, manifest: &Value, seed: u64, startup: f64) ->
     result["evaluations"] = json!(entries);
     result["batches"] = json!(exchanges.batches);
 
-    if let Some(winner) = report.best().filter(|_| report.interruption.is_none()) {
+    if let Some(winner) = report.best().filter(|_| {
+        report.interruption.is_none()
+            && (catalogue.is_none()
+                || matches!(
+                    report.stop_reason,
+                    StopReason::EvaluationLimit | StopReason::GenerationLimit
+                ))
+    }) {
         result["winner"] = json!({"id": winner.id, "graph": winner.graph, "fitness": winner.fitness.as_ref().unwrap()});
         result["winner_selected_unix_ns"] = json!(wall_time_ns());
+        if let Some(catalogue) = catalogue {
+            result["winner"]["graph_id"] = json!(catalogue.id(&winner.graph));
+            return result;
+        }
         let started = Instant::now();
         let mut final_rows: Vec<_> = splits["train"]
             .as_array()
@@ -504,6 +663,57 @@ fn verify_batch(worker: &mut Worker, manifest: &Value) -> Result<Value, String> 
     Ok(json!({"manifest": manifest, "evaluations": records}))
 }
 
+fn verify_dag_batch(worker: &mut Worker, manifest: &Value) -> Result<Value, String> {
+    let fixtures: Value = serde_json::from_str(include_str!("dag-fixtures.json"))
+        .map_err(|error| error.to_string())?;
+    let mut batch = Vec::new();
+    for name in [
+        "deep_linear",
+        "polynomial_starter",
+        "independent_branches",
+        "shared_ancestor",
+    ] {
+        for fault in [None, Some("shuffle")] {
+            batch.push(json!({"id": batch.len(), "graph": fixtures[name], "row_fault": fault}));
+        }
+    }
+    for fault in ["missing", "duplicate", "fit_targets", "score_targets"] {
+        batch.push(json!({
+            "id": batch.len(), "graph": fixtures["shared_ancestor"], "row_fault": fault,
+        }));
+    }
+    let reply = worker.exchange(
+        json!({"kind": "evaluate", "capture_graph": true, "individuals": batch}),
+        "evaluated",
+        REQUEST_DEADLINE,
+    )?;
+    let mut by_id = BTreeMap::new();
+    let splits = &manifest["splits"];
+    let classes = manifest["n_classes"]
+        .as_u64()
+        .expect("verified class count");
+    for result in reply["results"]
+        .as_array()
+        .ok_or("Missing DAG parity results")?
+    {
+        let id = json_id(result)?;
+        validate_result(
+            result,
+            "fitness",
+            &splits["train"],
+            &splits["validation"],
+            classes,
+        )?;
+        if by_id.insert(id, result).is_some() {
+            return Err("Duplicate result in DAG parity batch".into());
+        }
+    }
+    if by_id.keys().copied().ne(0..batch.len()) {
+        return Err("DAG parity batch did not return every requested ID".into());
+    }
+    Ok(json!({"manifest": manifest, "evaluations": by_id.into_values().collect::<Vec<_>>()}))
+}
+
 fn source_manifest(project: &Path) -> Result<Value, String> {
     let git = |args: &[&str]| {
         let output = Command::new("git")
@@ -524,7 +734,7 @@ fn source_manifest(project: &Path) -> Result<Value, String> {
     }))
 }
 
-fn check_manifest(manifest: &Value) -> Result<(), String> {
+fn check_manifest(manifest: &Value, branching: bool) -> Result<(), String> {
     let splits = &manifest["splits"];
     let n_rows = manifest["n_rows"]
         .as_u64()
@@ -543,10 +753,25 @@ fn check_manifest(manifest: &Value) -> Result<(), String> {
     let mut combined = rows.into_iter().flatten().collect::<Vec<_>>();
     combined.sort_unstable();
     if combined.iter().copied().ne(0..n_rows)
-        || manifest["operation_groups"] != json!(GROUPS)
+        || manifest["operation_groups"]
+            != if branching {
+                json!(BRANCHING_GROUPS)
+            } else {
+                json!(GROUPS)
+            }
         || manifest["n_classes"].as_u64().is_none_or(|n| n < 3)
-        || manifest["max_attempts"] != MAX_ATTEMPTS
-        || manifest["max_steps"] != MAX_STEPS
+        || manifest["max_attempts"]
+            != if branching {
+                BRANCHING_MAX_ATTEMPTS
+            } else {
+                MAX_ATTEMPTS
+            }
+        || manifest["max_steps"]
+            != if branching {
+                BRANCHING_MAX_STEPS
+            } else {
+                MAX_STEPS
+            }
     {
         return Err("FEDOT worker workload differs from the pilot".into());
     }
@@ -559,6 +784,11 @@ fn execute(args: &Args) -> Result<Value, String> {
         .expect("workspace root");
     let source = source_manifest(project)?;
     let started = Instant::now();
+    let catalogue = args
+        .branching_catalogue
+        .as_deref()
+        .map(Catalogue::load)
+        .transpose()?;
     let nonce = wall_time_ns();
     let cache =
         std::env::temp_dir().join(format!("irongolem-fedot-{}-{nonce}", std::process::id()));
@@ -575,14 +805,30 @@ fn execute(args: &Args) -> Result<Value, String> {
     if let Some(split_manifest) = &args.split_manifest {
         command.arg("--split-manifest").arg(split_manifest);
     }
+    if args.dag_parity {
+        command.args(["--branching", "--dag-parity"]);
+    }
+    if let Some(path) = &args.branching_catalogue {
+        command
+            .args(["--branching", "--branching-catalogue"])
+            .arg(path);
+    }
     let outcome = Worker::launch(&mut command, STARTUP_DEADLINE).and_then(|(mut worker, mut manifest)| {
-        check_manifest(&manifest)?;
+        check_manifest(&manifest, args.dag_parity || catalogue.is_some())?;
         manifest.as_object_mut().unwrap().extend(source.as_object().unwrap().clone());
         manifest["search_seed"] = json!(args.seed);
         manifest["policy"] = json!("tournament selection, single operation replacement, retain best individuals across parents and offspring");
+        if let Some(catalogue) = &catalogue {
+            if manifest["catalogue_sha256"].as_str().is_none_or(|digest| digest.len() != 64) {
+                return Err("FEDOT worker supplied no graph catalogue fingerprint".into());
+            }
+            manifest["starting_graphs"] = json!(catalogue.starters.iter().map(|id| &catalogue.graphs[id]).collect::<Vec<_>>());
+            manifest["policy"] = json!("two-way tournament sampled from the current population, uniform available family and destination, retain best individuals across parents and offspring");
+        }
         let startup = started.elapsed().as_secs_f64();
         match args.seed {
-            Some(seed) => Ok(run_search(&mut worker, &manifest, seed, startup)),
+            Some(seed) => Ok(run_search(&mut worker, &manifest, seed, startup, catalogue.as_ref())),
+            None if args.dag_parity => verify_dag_batch(&mut worker, &manifest),
             None => verify_batch(&mut worker, &manifest),
         }
     });
@@ -598,7 +844,7 @@ fn main() -> ExitCode {
     let args = match Args::parse() {
         Ok(args) => args,
         Err(error) => {
-            eprintln!("{error}\nUsage: fedot_pilot --python PATH --fedot-root PATH --golem-root PATH (--seed N | --verify-batch) --output PATH [--split-manifest PATH]");
+            eprintln!("{error}\nUsage: fedot_pilot --python PATH --fedot-root PATH --golem-root PATH (--seed N | --verify-batch | --verify-dag-batch) --output PATH [--split-manifest PATH] [--branching-catalogue PATH]");
             return ExitCode::FAILURE;
         }
     };

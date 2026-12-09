@@ -30,9 +30,15 @@ pub struct EvaluationResult {
 pub struct EvaluationObservation {
     pub id: usize,
     pub parent_id: Option<usize>,
+    pub edit: Option<String>,
     pub generation: usize,
     pub graph: ConvertedGraph,
     pub fitness: Result<f64, String>,
+}
+
+pub struct MutationProposal {
+    pub graph: ConvertedGraph,
+    pub edit: Option<String>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -111,7 +117,7 @@ impl RunReport {
 
     fn evaluate(
         &mut self,
-        graphs: Vec<(ConvertedGraph, Option<usize>)>,
+        graphs: Vec<(MutationProposal, Option<usize>)>,
         evaluate: &mut impl FnMut(&[EvaluationRequest]) -> Result<Vec<EvaluationResult>, String>,
     ) -> Vec<usize> {
         if graphs.is_empty() {
@@ -126,9 +132,9 @@ impl RunReport {
                 (
                     EvaluationRequest {
                         id: first_id + index,
-                        graph,
+                        graph: graph.graph,
                     },
-                    parent,
+                    (parent, graph.edit),
                 )
             })
             .unzip();
@@ -162,7 +168,9 @@ impl RunReport {
         }
 
         let mut successful = Vec::new();
-        for ((request, parent_id), outcome) in requests.into_iter().zip(parents).zip(outcomes) {
+        for ((request, (parent_id, edit)), outcome) in
+            requests.into_iter().zip(parents).zip(outcomes)
+        {
             let fitness = outcome.unwrap_or_else(|| {
                 Err(self
                     .interruption
@@ -178,6 +186,7 @@ impl RunReport {
             self.evaluations.push(EvaluationObservation {
                 id: request.id,
                 parent_id,
+                edit,
                 generation: self.evolution_steps,
                 graph: request.graph,
                 fitness,
@@ -231,6 +240,32 @@ pub fn optimise_bounded_with(
     config: &SearchConfig,
     factory: &OptNodeFactory,
     verify: impl Fn(&ConvertedGraph) -> bool,
+    evaluate: impl FnMut(&[EvaluationRequest]) -> Result<Vec<EvaluationResult>, String>,
+) -> RunReport {
+    optimise_bounded_with_mutation(
+        initial_graphs,
+        config,
+        verify,
+        |parent, rng| {
+            let mut graph = parent.to_dag()?;
+            if !change_node_operation(&mut graph, factory, rng) {
+                return Ok(None);
+            }
+            Ok(Some(MutationProposal {
+                graph: ConvertedGraph::from_graph(&graph)?,
+                edit: None,
+            }))
+        },
+        evaluate,
+    )
+}
+
+/// Runs the same bounded search with the caller's mutation and optional edit label.
+pub fn optimise_bounded_with_mutation(
+    initial_graphs: &[ConvertedGraph],
+    config: &SearchConfig,
+    verify: impl Fn(&ConvertedGraph) -> bool,
+    mut mutate: impl FnMut(&ConvertedGraph, &GeneticRng) -> Result<Option<MutationProposal>, String>,
     mut evaluate: impl FnMut(&[EvaluationRequest]) -> Result<Vec<EvaluationResult>, String>,
 ) -> RunReport {
     let mut report = RunReport::default();
@@ -238,7 +273,13 @@ pub fn optimise_bounded_with(
     let mut initial = Vec::new();
     for (index, graph) in initial_graphs.iter().enumerate() {
         match verify_graph(graph, &verify) {
-            Ok(()) if initial.len() < config.max_evaluations => initial.push((graph.clone(), None)),
+            Ok(()) if initial.len() < config.max_evaluations => initial.push((
+                MutationProposal {
+                    graph: graph.clone(),
+                    edit: None,
+                },
+                None,
+            )),
             Ok(()) => {}
             Err(reason) => report.reject_graph(GraphSource::Initial(index), reason),
         }
@@ -278,18 +319,15 @@ pub fn optimise_bounded_with(
                     report.compare_fitness(right, left)
                 })
                 .expect("A tournament has a scored parent population");
-            let mut graph = report.evaluations[parent_id]
-                .graph
-                .to_dag()
-                .expect("A scored individual's graph has passed validation");
-            if !change_node_operation(&mut graph, factory, &rng) {
-                continue;
-            }
-            match ConvertedGraph::from_graph(&graph).and_then(|graph| {
-                verify_graph(&graph, &verify)?;
-                Ok(graph)
+            let parent = &report.evaluations[parent_id].graph;
+            match mutate(parent, &rng).and_then(|proposal| {
+                if let Some(proposal) = &proposal {
+                    verify_graph(&proposal.graph, &verify)?;
+                }
+                Ok(proposal)
             }) {
-                Ok(graph) => offspring.push((graph, Some(parent_id))),
+                Ok(Some(proposal)) => offspring.push((proposal, Some(parent_id))),
+                Ok(None) => {}
                 Err(reason) => report.reject_graph(GraphSource::Offspring(parent_id), reason),
             }
         }

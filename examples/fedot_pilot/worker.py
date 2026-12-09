@@ -6,11 +6,12 @@ import time
 from pathlib import Path
 
 from evaluator import Evaluator, MAX_ATTEMPTS
+from frozen_data import digest
 
 MAX_FRAME = 1 << 20
 
 
-def serve(evaluator, reply):
+def serve(evaluator, reply, *, parity=False):
     reply({"kind": "ready", "version": 1, "manifest": evaluator.manifest})
     scored_graphs = {}
     next_request = 0
@@ -26,13 +27,20 @@ def serve(evaluator, reply):
         if request["kind"] == "evaluate":
             started = time.perf_counter()
             individuals = request["individuals"]
-            if not 0 < len(individuals) <= MAX_ATTEMPTS:
+            maximum = MAX_ATTEMPTS if parity else (6 if evaluator.branching else MAX_ATTEMPTS)
+            if not 0 < len(individuals) <= maximum:
                 raise ValueError("Invalid batch size")
             results = []
             for individual in individuals:
                 graph = individual["graph"]
+                fault = individual.get("row_fault")
+                if fault is not None and (not parity or fault not in (
+                    "shuffle", "missing", "duplicate", "fit_targets", "score_targets",
+                )):
+                    raise ValueError("Row fault injection is available only in the parity check")
                 result = evaluator.evaluate(
                     individual["id"], graph, capture_graph=request.get("capture_graph", False),
+                    row_fault=fault,
                 )
                 if "fitness" in result:
                     scored_graphs[result["id"]] = graph
@@ -42,6 +50,8 @@ def serve(evaluator, reply):
                 "worker_seconds": time.perf_counter() - started,
             })
         elif request["kind"] == "refit_selected":
+            if evaluator.branching:
+                raise ValueError("Branching evaluation is development-only")
             individual_id, graph = request["id"], request["graph"]
             if scored_graphs.get(individual_id) != graph:
                 raise ValueError("The selected graph must match a scored individual")
@@ -58,6 +68,9 @@ if __name__ == "__main__":
     parser.add_argument("--golem-root", type=Path, required=True)
     parser.add_argument("--cache-path", type=Path, required=True)
     parser.add_argument("--split-manifest", type=Path)
+    parser.add_argument("--branching", action="store_true")
+    parser.add_argument("--dag-parity", action="store_true")
+    parser.add_argument("--branching-catalogue", type=Path)
     args = parser.parse_args()
     with os.fdopen(os.dup(sys.stdout.fileno()), "wb") as protocol:
         os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
@@ -70,7 +83,13 @@ if __name__ == "__main__":
             protocol.flush()
 
         try:
-            serve(Evaluator(args.fedot_root, args.golem_root, args.cache_path, args.split_manifest), reply)
+            if args.branching and args.split_manifest is None:
+                raise ValueError("Branching evaluation requires a development manifest")
+            evaluator = Evaluator(args.fedot_root, args.golem_root, args.cache_path, args.split_manifest,
+                                  branching=args.branching)
+            if args.branching_catalogue:
+                evaluator.manifest["catalogue_sha256"] = digest(args.branching_catalogue)
+            serve(evaluator, reply, parity=args.dag_parity)
         except Exception as exc:
             reply({"kind": "error", "message": f"{type(exc).__name__}: {exc}"})
             raise

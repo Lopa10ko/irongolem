@@ -5,13 +5,70 @@ use irongolem::golem::dag::{
     ConvertedGraph, ConvertedNode, Graph, GraphDelegate, LinkedGraphNode, ReconnectType,
 };
 use irongolem::golem::optimisers::genetic::{
-    evaluate_sequential, optimise_bounded, optimise_bounded_with, EvaluationCounts,
-    EvaluationResult, GraphSource, OptNodeFactory, RunReport, SearchConfig, StopReason,
+    evaluate_sequential, optimise_bounded, optimise_bounded_with, optimise_bounded_with_mutation,
+    EvaluationCounts, EvaluationResult, GraphSource, MutationProposal, OptNodeFactory, RunReport,
+    SearchConfig, StopReason,
 };
 use serde_json::Value;
 
 fn fixture() -> Value {
     serde_json::from_str(include_str!("../../data/core_graph_search.json")).unwrap()
+}
+
+#[test]
+fn structural_mutation_preserves_lineage_and_truncates_the_final_batch() {
+    let fixture = fixture();
+    let chain = starting_graph(&fixture, "chain");
+    let branch = starting_graph(&fixture, "shared-parent");
+    let starting: Vec<_> = (0..6)
+        .map(|id| {
+            let mut graph = chain.clone();
+            graph.nodes[0].name = format!("starter-{id}");
+            graph
+        })
+        .collect();
+    let config = SearchConfig {
+        seed: 1,
+        max_generations: 9,
+        max_evaluations: 7,
+        operations: Vec::new(),
+    };
+    let mut batch_sizes = Vec::new();
+    let mut nominated_parent = None;
+    let report = optimise_bounded_with_mutation(
+        &starting,
+        &config,
+        |_| true,
+        |parent, _| {
+            assert!(starting.contains(parent));
+            nominated_parent = Some(parent.clone());
+            Ok(Some(MutationProposal {
+                graph: branch.clone(),
+                edit: Some("branch".into()),
+            }))
+        },
+        |batch| {
+            batch_sizes.push(batch.len());
+            Ok(evaluate_sequential(batch, |graph| {
+                Ok(if graph == &branch { 0.0 } else { 1.0 })
+            }))
+        },
+    );
+    assert_eq!(batch_sizes, [6, 1]);
+    assert_eq!(report.counts.attempted, 7);
+    assert_eq!(report.evolution_steps, 1);
+    assert_eq!(report.stop_reason, StopReason::EvaluationLimit);
+    assert!(report.evaluations[..6].iter().all(|row| row.edit.is_none()));
+    let winner = report.best().unwrap();
+    assert_eq!(winner.id, 6);
+    let parent_id = winner.parent_id.unwrap();
+    assert!(parent_id < starting.len());
+    assert_eq!(
+        nominated_parent.as_ref(),
+        Some(&report.evaluations[parent_id].graph)
+    );
+    assert_eq!(winner.edit.as_deref(), Some("branch"));
+    assert_eq!(winner.graph, branch);
 }
 
 fn starting_graph(fixture: &Value, label: &str) -> ConvertedGraph {
