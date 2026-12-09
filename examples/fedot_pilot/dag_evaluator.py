@@ -69,7 +69,7 @@ def merge_parents(outputs, inputs, fitting):
 
 
 class DagExecution:
-    def __init__(self, pipeline, *, trace=False, row_fault=None):
+    def __init__(self, pipeline, *, trace=False, row_fault=None, before_fit=None):
         self.root = pipeline.root_node
         self.fitted = {}
         self.node_fits = 0
@@ -79,6 +79,7 @@ class DagExecution:
         self.shuffled_inputs = 0
         self.trace = trace
         self.row_fault = row_fault
+        self.before_fit = before_fit
 
     def execute(self, inputs, *, fitting):
         if (inputs.target is None) == fitting:
@@ -104,6 +105,8 @@ class DagExecution:
                     "sha256": hashlib.sha256(features.tobytes()).hexdigest(),
                 }
             if fitting:
+                if self.before_fit is not None:
+                    self.before_fit()
                 self.node_fits += 1
                 if node is self.root:
                     self.root_fit_invoked = True

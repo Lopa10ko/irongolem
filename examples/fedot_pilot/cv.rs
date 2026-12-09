@@ -63,7 +63,7 @@ impl Workload {
         if manifest["profile"] != "branching_cv"
             || manifest["dataset_id"] != assignment.dataset
             || manifest["splits"]["test"] != json!(assignment.test)
-            || manifest["fit_budget"] != FIT_BUDGET
+            || (!crate::timed::timed_profile(manifest) && manifest["fit_budget"] != FIT_BUDGET)
             || manifest["catalogue_sha256"] != CATALOGUE_SHA256
             || manifest["folds_sha256"]
                 .as_str()
@@ -167,14 +167,14 @@ pub fn add_work_counts(counts: &mut Value, entries: &[Value]) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use irongolem::golem::optimisers::genetic::{
         optimise_bounded_with_mutation, EvaluationResult, MutationProposal, SearchConfig,
         StopReason,
     };
 
-    fn workload() -> Workload {
+    pub(crate) fn workload() -> Workload {
         Workload {
             classes: 3,
             folds: (0..FOLD_COUNT)
@@ -188,7 +188,7 @@ mod tests {
         }
     }
 
-    fn result(workload: &Workload) -> Value {
+    pub(crate) fn result(workload: &Workload) -> Value {
         let folds: Vec<_> = workload
             .folds
             .iter()

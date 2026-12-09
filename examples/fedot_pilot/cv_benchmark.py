@@ -2,11 +2,12 @@ import argparse
 import io
 import json
 import math
+import re
 import tempfile
 import time
 from collections import Counter
 from pathlib import Path
-from statistics import mean
+from statistics import mean, median
 
 from branching_benchmark import (
     CHECKPOINTS, DRIVERS, SEEDS, TOLERANCE, fmt, gain_kind, open_holdout, read_record, require,
@@ -14,7 +15,7 @@ from branching_benchmark import (
 )
 from cv_data import (
     CATALOGUE_SHA256, CV_PROFILE, DATASETS, DISTINCT_DATASETS, DISTINCT_POLICY, FIT_BUDGET,
-    FOLD_COUNT, GOLEM_POLICY, PIN_DIR, cv_folds, load_pins, prepare_suite, read_policy, row_hash, sha,
+    FOLD_COUNT, GOLEM_POLICY, PIN_DIR, TIMED_DATASETS, cv_folds, load_pins, prepare_suite, read_policy, row_hash, sha,
 )
 from evaluator import Evaluator, FEDOT_REVISION, FIT_SEED, GOLEM_REVISION, THREAD_VARS
 from frozen_data import FrozenSplit, digest
@@ -28,6 +29,10 @@ PREDICTIONS = "test-predictions.json"
 SCORES = "test-results.json"
 STARTER_CONTRASTS = {driver: (driver, "starter") for driver in DRIVERS}
 DISTINCT_CONTRASTS = {"Rust vs GOLEM": ("rust", "golem"), "Rust vs starter": ("rust", "starter")}
+TIMED_CONTRASTS = DISTINCT_CONTRASTS | {"GOLEM vs starter": ("golem", "starter")}
+TIMED_CHECKPOINTS = (15, 30, 45, 60)
+STARTER = "starter.json"
+PARITY = "cv-parity.json"
 
 
 def load_suite(suite, pins):
@@ -143,13 +148,8 @@ def validate_run(run, driver, seed, manifest, expected_folds, catalogue, targets
     expected = {key: manifest[key] for key in ("dataset_id", "frozen_split_sha256", "folds_sha256", "profile")}
     expected.update(search_seed=seed, catalogue_sha256=CATALOGUE_SHA256, fit_budget=FIT_BUDGET)
     if not startup_failure:
-        expected.update(manifest, fedot_revision=FEDOT_REVISION, golem_revision=GOLEM_REVISION,
-                        max_attempts=FIT_BUDGET // FOLD_COUNT, max_steps=9, fit_seed=FIT_SEED,
-                        backend="cpu", workers=1, threads=dict.fromkeys(THREAD_VARS, 1) |
-                        {"torch": 1, "torch_interop": 1}, cv_folds=expected_folds,
-                        operation_groups=[["scaling", "normalization", "poly_features"], ["logit", "knn"]],
-                        starting_graphs=[catalogue["graphs"][gid] for gid in catalogue["starters"]],
-                        model_settings="pinned operation defaults")
+        expected.update(cv_workload(manifest, expected_folds, catalogue), max_attempts=FIT_BUDGET // FOLD_COUNT,
+                        max_steps=9)
     distinct = policy is not None and driver == "rust"
     if policy is not None:
         expected.update(policy_sha256=manifest["policy_sha256"],
@@ -262,10 +262,188 @@ def choice(row):
     return {key: row[key] for key in ("id", "graph_id", "fitness")} if row is not None else None
 
 
+def timed_environment(manifest, tag):
+    environment = {key: manifest.get(key) for key in ENVIRONMENT}
+    dependencies = environment["dependencies"]
+    require(all(isinstance(value, str) and value for key, value in environment.items() if key != "dependencies")
+            and environment["python"].split(maxsplit=1)[:1] == ["3.10.18"]
+            and isinstance(dependencies, list) and all(isinstance(dep, str) for dep in dependencies)
+            and {"scikit-learn==1.6.1", "numpy==1.26.4"} <= set(map(str.lower, dependencies)),
+            f"{tag} has a different pinned Python environment")
+    return environment
+
+
+def cv_workload(manifest, folds, catalogue):
+    return dict(manifest, catalogue_sha256=CATALOGUE_SHA256, fedot_revision=FEDOT_REVISION,
+                golem_revision=GOLEM_REVISION, fit_seed=FIT_SEED, backend="cpu", workers=1,
+                threads=dict.fromkeys(THREAD_VARS, 1) | {"torch": 1, "torch_interop": 1}, cv_folds=folds,
+                starting_graphs=[catalogue["graphs"][gid] for gid in catalogue["starters"]],
+                operation_groups=[["scaling", "normalization", "poly_features"], ["logit", "knn"]],
+                model_settings="pinned operation defaults")
+
+
+def starter_choice(suite, manifest, expected, catalogue, targets, starter_bytes, parity_bytes):
+    dataset = manifest["dataset_id"]
+    starter, report = json.loads(starter_bytes), json.loads(parity_bytes)
+    runtime = report["manifest"]
+    policy, policy_digest = read_policy(suite)
+    pins = {key: manifest[key] for key in ("dataset_id", "policy_sha256", "frozen_split_sha256", "folds_sha256")}
+    require(all(starter.get(key) == value for key, value in pins.items())
+            and starter.get("version") == 1 and starter.get("parity_sha256") == sha(parity_bytes)
+            and starter.get("catalogue_sha256") == CATALOGUE_SHA256 and starter.get("manifest") == runtime,
+            f"{dataset} starter evidence differs from its parity report or pinned inputs")
+    require(policy_digest == manifest["policy_sha256"]
+            and runtime.get("rust_binary_sha256") == policy["rust_binary_sha256"]
+            and all(runtime.get(key) == value for key, value in cv_workload(manifest, expected, catalogue).items()),
+            f"{dataset} has a different benchmark manifest for live parity")
+    environment = timed_environment(runtime, f"{dataset} live parity")
+    require(starter.get("native_environment") == environment, f"{dataset} parity drivers used different runtimes")
+    classes = manifest["n_classes"]
+    results = []
+    for index, (gid, rust, golem) in enumerate(zip(catalogue["starters"], report["starters"], starter["golem"], strict=True)):
+        tag = f"{dataset} parity starter {index}"
+        require(rust.get("id") == golem.get("id") == index and golem.get("graph_id") == gid
+                and canonical_id(golem["graph"]) == gid,
+                f"{tag} has a different graph or starter order")
+        for row in (rust, golem):
+            require(known_fitness(row.get("fitness")) and "error" not in row, f"{tag} is missing a scored outcome")
+            validate_evaluation(row, expected, targets, len(catalogue["graphs"][gid]["nodes"]), classes, tag)
+        for left, right in zip(rust["folds"], golem["folds"], strict=True):
+            matrices = left.get("root_matrices")
+            require(abs(left["fitness"] - right["fitness"]) <= TOLERANCE and left["labels"] == right["labels"]
+                    and isinstance(matrices, dict) and matrices.keys() == {"fit", "predict"}
+                    and matrices == right.get("root_matrices")
+                    and all(re.fullmatch(r"[0-9a-f]{64}", matrix["sha256"]) for matrix in matrices.values()),
+                    f"{tag} has different row-aligned predictions, fold F1 or root matrix digests")
+        require(abs(rust["fitness"] - golem["fitness"]) <= TOLERANCE, f"{tag} has different pooled F1")
+        results.append({"id": index, "graph_id": gid, "fitness": rust["fitness"]})
+    winner = choice(winner_of(results))
+    require(starter["winner"] == winner and choice(winner_of(starter["golem"]))["graph_id"] == winner["graph_id"],
+            f"{dataset} starter choice disagrees with the six live parity results")
+    return {"sha256": sha(starter_bytes), "parity_sha256": sha(parity_bytes), "winner": winner}, environment
+
+
+def validate_starter(suite, manifest, expected, catalogue, targets):
+    work = suite / manifest["dataset_id"]
+    return starter_choice(suite, manifest, expected, catalogue, targets,
+                          (work / STARTER).read_bytes(), (work / PARITY).read_bytes())
+
+
+def verify_parity(args):
+    from frozen_data import json_bytes
+    from test_cv_evaluator import verify_live
+
+    split = FrozenSplit(args.development / "split.json")
+    manifest = split.manifest
+    if manifest["dataset_id"] not in TIMED_DATASETS:
+        verify_live(args)
+        return
+    work = args.development.resolve().parent
+    suite = work.parent
+    require(all(not (suite / dataset / "sealed").exists() for dataset in TIMED_DATASETS),
+            "Move both sealed holdouts outside the suite before timed parity")
+    require(not (work / STARTER).exists(), "A timed starter receipt already exists")
+    report, native = verify_live(args)
+    import numpy as np
+
+    parity_bytes = args.report.read_bytes()
+    require(json.loads(parity_bytes) == report, "Rust parity report changed during live verification")
+    payload = (suite / "graph-catalogue.json").read_bytes()
+    require(sha(payload) == CATALOGUE_SHA256, "CV requires the pinned graph catalogue")
+    catalogue = parse_catalogue(payload)
+    expected = fold_manifest(cv_folds(split, args.development / "folds.json"))
+    targets = np.full(manifest["n_rows"], -1, dtype=int)
+    targets[manifest["splits"]["development"]] = split.partition("development")[1]
+    winner = winner_of(report["starters"])
+    receipt = {key: manifest[key] for key in ("dataset_id", "policy_sha256", "frozen_split_sha256", "folds_sha256")}
+    receipt.update(version=1, parity_sha256=sha(parity_bytes), catalogue_sha256=CATALOGUE_SHA256,
+                   manifest=report["manifest"], golem=native["evaluations"],
+                   native_environment=timed_environment(native["manifest"], "Native GOLEM live parity"),
+                   winner={"id": winner["id"], "graph_id": catalogue["starters"][winner["id"]],
+                           "fitness": winner["fitness"]})
+    starter_bytes = json_bytes(receipt) + b"\n"
+    starter_choice(suite, manifest, expected, catalogue, targets, starter_bytes, parity_bytes)
+    parity_path = work / PARITY
+    if parity_path != args.report.resolve():
+        with parity_path.open("xb") as file:
+            file.write(parity_bytes)
+    write_record(work / STARTER, receipt)
+
+
+def timed_checkpoints(rows, origin):
+    record = {}
+    for seconds in TIMED_CHECKPOINTS:
+        complete = [row for row in rows if "fitness" in row and row["completed_ns"] <= origin + seconds * 10**9]
+        vectors = {tuple(tuple(slot["labels"]) for slot in row["folds"]) for row in complete}
+        best = winner_of(complete)
+        record[str(seconds)] = {"completed": len(complete), "distinct_graphs": len({row["graph_id"] for row in complete}),
+                                "distinct_predictions": len(vectors), "best_f1": -best["fitness"] if best else None}
+    return record
+
+
+def validate_timed_run(suite, run, driver, seed, manifest, expected_folds, catalogue, targets, policy, environment):
+    from timed import verify_record
+
+    dataset = manifest["dataset_id"]
+    tag = f"{dataset} {driver} seed {seed}"
+    timing, runtime = run["timed"], run["manifest"]
+    expected = {key: manifest[key] for key in ("dataset_id", "frozen_split_sha256", "folds_sha256", "profile",
+                                               "policy_sha256")}
+    expected.update(search_seed=seed, catalogue_sha256=CATALOGUE_SHA256,
+                    search_policy=DISTINCT_POLICY if driver == "rust" else GOLEM_POLICY)
+    if driver == "rust":
+        expected["rust_binary_sha256"] = policy["rust_binary_sha256"]
+    if timing["ready"]:
+        expected.update(cv_workload(manifest, expected_folds, catalogue), **environment)
+    rows = run["evaluations"]
+    require(run["implementation"] == driver and all(runtime.get(key) == value for key, value in expected.items())
+            and runtime.keys().isdisjoint(("fit_budget", "max_attempts", "max_steps"))
+            and (timing["ready"] or not rows) and run["refit"] is None,
+            f"{tag} has a different benchmark manifest or premature holdout refit")
+    require(verify_record(suite, dataset, driver, seed, run, catalogue) == run,
+            f"{tag} has a timed record that disagrees with replay")
+    counts = run["counts"]
+    successful = [row for row in rows if "fitness" in row]
+    require(timing["deadline_ns"] - timing["origin_ns"] == policy["time_budget_ns"]
+            and all(type(counts.get(key)) is int and counts[key] >= 0 for key in (
+                "attempted", "successful", "distinct_graphs", "reused", "failed", "incomplete", "late",
+                "root_fit_invocations", "unknown_root_fits",
+            )) and counts["successful"] == len(successful) and counts["failed"] == len(rows) - len(successful)
+            and counts["distinct_graphs"] == len({row["graph_id"] for row in successful}),
+            f"{tag} has inconsistent timed accounting")
+    row_ids = set()
+    for row in rows:
+        gid, ident = row["graph_id"], row["id"]
+        require(type(ident) is int and ident >= 0 and ident not in row_ids and gid in catalogue["graphs"]
+                and canonical_id(row["graph"]) == gid and "holdout_opened_unix_ns" not in row
+                and ("error" in row) != ("fitness" in row)
+                and (recorded_error(row.get("error")) if "error" in row else known_fitness(row.get("fitness")))
+                and timing["origin_ns"] <= row["completed_ns"] <= timing["deadline_ns"],
+                f"{tag} has an invalid completion for individual {ident}")
+        row_ids.add(ident)
+        validate_evaluation(row, expected_folds, targets, len(row["graph"]["nodes"]), manifest["n_classes"],
+                            f"{tag} submission {ident}")
+    best = winner_of(successful) if timing["valid"] else None
+    winner = {**choice(best), "graph": best["graph"]} if best is not None else None
+    require(run["winner"] == winner and timing["checkpoints"] == timed_checkpoints(rows, timing["origin_ns"]),
+            f"{tag} winner or checkpoints disagree with on-time evaluations")
+    return best
+
+
+def suite_policy(suite, splits, inputs):
+    policy, policy_digest = read_policy(suite) if tuple(splits) in (DISTINCT_DATASETS, TIMED_DATASETS) else (None, None)
+    require(all(record.get("policy_sha256") == policy_digest for record in inputs.values()),
+            "The suite policy differs from its development manifests")
+    require((tuple(splits) == TIMED_DATASETS) == (policy is not None and policy.get("mode") == "fixed_time"),
+            "The suite mixes timed and fixed-fit data or policies")
+    return policy, policy_digest
+
+
 def validated_datasets(suite, splits, folds, catalogue, inputs, policy, *, frozen_datasets=None):
     import numpy as np
 
     datasets, runs, environment = {}, {}, None
+    timed = policy is not None and policy.get("mode") == "fixed_time"
     for dataset, split in splits.items():
         development = split.manifest["splits"]["development"]
         classes = split.manifest["n_classes"]
@@ -279,6 +457,11 @@ def validated_datasets(suite, splits, folds, catalogue, inputs, policy, *, froze
         runs[dataset] = {}
         starter = minimum_fitness = maximum_fitness = None
         starter_count = len(catalogue["starters"])
+        if timed:
+            starter_evidence, current = validate_starter(suite, split.manifest, expected, catalogue, targets)
+            environment = current if environment is None else environment
+            require(current == environment, f"{dataset} live parity has a different runtime")
+            starter = starter_evidence["winner"]
         for name, path in scheduled_paths(suite, dataset).items():
             payload = path.read_bytes()
             run_sha256 = sha(payload)
@@ -286,6 +469,12 @@ def validated_datasets(suite, splits, folds, catalogue, inputs, policy, *, froze
                 require(run_sha256 == frozen_datasets[dataset]["runs"][name]["sha256"],
                         f"Frozen run {dataset}/{name} changed")
             run = runs[dataset][name] = json.loads(payload)
+            if timed:
+                best = validate_timed_run(suite, run, *SCHEDULE[name], split.manifest, expected, catalogue, targets,
+                                          policy, environment)
+                records[name] = {"sha256": run_sha256, "winner": choice(best), "stop_reason": run["stop_reason"],
+                                 "valid_timing": run["timed"]["valid"]}
+                continue
             best = validate_run(run, *SCHEDULE[name], split.manifest, expected, catalogue, targets, policy=policy)
             if run["stop_reason"] != "evaluator_startup_failed":
                 current = {key: run["manifest"][key] for key in ENVIRONMENT}
@@ -323,6 +512,8 @@ def validated_datasets(suite, splits, folds, catalogue, inputs, policy, *, froze
             "inputs": inputs[dataset], "runs": records, "starter": starter if not issues else None,
             "starter_unavailable": ", ".join(issues) if issues else None,
         }
+        if timed:
+            datasets[dataset].update(starter_evidence=starter_evidence, runtime=environment)
     return datasets, runs
 
 
@@ -331,9 +522,7 @@ def freeze(args):
     selection_path, receipt_path = suite / "selection.json", suite / "selection.sha256"
     require(not selection_path.exists() and not receipt_path.exists(), "A selection or receipt already exists")
     splits, folds, catalogue, inputs = load_suite(suite, args.pins)
-    policy, policy_digest = read_policy(suite) if tuple(splits) == DISTINCT_DATASETS else (None, None)
-    require(all(record.get("policy_sha256") == policy_digest for record in inputs.values()),
-            "The suite policy differs from its development manifests")
+    policy, policy_digest = suite_policy(suite, splits, inputs)
     datasets, _ = validated_datasets(suite, splits, folds, catalogue, inputs, policy)
     selection = {"version": 1, "frozen_at_unix_ns": time.time_ns(), "catalogue_sha256": CATALOGUE_SHA256,
                  "datasets": datasets}
@@ -352,7 +541,7 @@ def verified_suite(suite, pins):
     require((suite / "selection.sha256").read_text().strip() == receipt, "Selection fingerprint changed")
     selection = json.loads(payload)
     splits, folds, catalogue, inputs = load_suite(suite, pins)
-    policy, policy_digest = read_policy(suite) if tuple(splits) == DISTINCT_DATASETS else (None, None)
+    policy, policy_digest = suite_policy(suite, splits, inputs)
     require(selection["version"] == 1 and selection["catalogue_sha256"] == CATALOGUE_SHA256
             and selection["datasets"].keys() == inputs.keys()
             and selection.get("policy_sha256") == policy_digest, "Frozen suite changed")
@@ -408,6 +597,9 @@ def score(args):
             evaluator = evaluators[dataset] = Evaluator(args.fedot_root, args.golem_root, cache, split.path,
                                                         branching=True)
             require(evaluator.frozen.manifest == split.manifest, f"{dataset} split changed during scorer startup")
+            if dataset in TIMED_DATASETS:
+                require(timed_environment(evaluator.manifest, f"{dataset} scorer") == selection["datasets"][dataset]["runtime"],
+                        f"{dataset} scorer differs from the pinned runtime")
             from dag_evaluator import DagExecution
             pools = [{"api": pool["internal_api"], "threads": pool["num_threads"]} for pool in threadpool_info()]
             require(all(pool["threads"] == 1 for pool in pools), "A model library is using more than one thread")
@@ -553,7 +745,7 @@ def verified_scores(suite, selection, receipt, splits):
 
 
 def paired_bounds(targets, predictions, starter, paired, *, groups=None, replicates=10000,
-                  contrasts=STARTER_CONTRASTS):
+                  contrasts=STARTER_CONTRASTS, two_sided=False):
     import numpy as np
 
     labels = np.asarray(targets)
@@ -586,8 +778,12 @@ def paired_bounds(targets, predictions, starter, paired, *, groups=None, replica
     for driver in DRIVERS:
         sampled_graphs = np.asarray([axes[pair[driver]] for pair in paired])[seed_indices]
         sampled[driver] = np.take_along_axis(scores, sampled_graphs, axis=1)
-    return {name: float(np.quantile((sampled[left] - sampled[right]).mean(axis=1), 0.0125, method="linear"))
-            for name, (left, right) in contrasts.items()}
+    effects = {name: (sampled[left] - sampled[right]).mean(axis=1) for name, (left, right) in contrasts.items()}
+    if two_sided:
+        tail = 0.05 / (2 * 6)
+        return {name: tuple(np.quantile(effect, (tail, 1 - tail), method="linear").tolist())
+                for name, effect in effects.items()}
+    return {name: float(np.quantile(effect, 0.0125, method="linear")) for name, effect in effects.items()}
 
 
 def checkpoint(run, charged):
@@ -655,10 +851,159 @@ def paired_checkpoints(lines, runs):
                              f"{fmt(ratio if driver == 'rust' else None)} |")
 
 
+def interval_direction(interval):
+    if interval is not None:
+        if interval[0] > 0:
+            return "positive"
+        if interval[1] < 0:
+            return "negative"
+    return "unestablished"
+
+
+def report_timed_checkpoints(lines, runs):
+    lines.extend(["", "### Wall-clock checkpoints", "",
+                  "Observed coverage includes timed records flagged invalid. Paired differences and summaries require "
+                  "valid timing on both records. Coverage is completed evaluations / distinct graphs / distinct OOF vectors.",
+                  "", "| Seed | Seconds | Rust coverage | GOLEM coverage | Δ completed / distinct | Rust best OOF F1 | "
+                  "GOLEM best OOF F1 |", "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |"])
+    totals = {second: [] for second in TIMED_CHECKPOINTS}
+    fields = ("completed", "distinct_graphs", "distinct_predictions")
+    for seed in SEEDS:
+        rust, golem = [runs[f"{driver}-{seed}.json"]["timed"] for driver in DRIVERS]
+        eligible = rust["valid"] and golem["valid"]
+        for second in TIMED_CHECKPOINTS:
+            left, right = (run["checkpoints"][str(second)] for run in (rust, golem))
+            values = [tuple(run[key] for key in fields) for run in (left, right)]
+            delta = tuple(a - b for a, b in zip(*values, strict=True))[:2] if eligible else None
+            if delta is not None:
+                totals[second].append((*values[0][:2], *values[1][:2], *delta))
+            coverage = [" / ".join(map(str, row)) for row in values]
+            difference = f"{delta[0]:+d} / {delta[1]:+d}" if delta is not None else "—"
+            lines.append(f"| {seed} | {second} | {coverage[0]} | {coverage[1]} | {difference} | "
+                         f"{fmt(left['best_f1'])} | {fmt(right['best_f1'])} |")
+    lines.extend(["", "### Paired throughput summary", "",
+                  "| Seconds | Pairs | Rust completed / distinct mean | GOLEM completed / distinct mean | "
+                  "Δ mean completed / distinct | Rust completed / distinct median | GOLEM completed / distinct median | "
+                  "Δ median completed / distinct |", "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"])
+    for second, pairs in totals.items():
+        columns = list(zip(*pairs, strict=True))
+        summary = [f"{fmt(stat(columns[i]), delta=i == 4)} / {fmt(stat(columns[i + 1]), delta=i == 4)}"
+                   for stat in (mean, median) for i in (0, 2, 4)] if pairs else ["—"] * 6
+        lines.append(f"| {second} | {len(pairs)}/{len(SEEDS)} | {' | '.join(summary)} |")
+
+
+def report_timed(selection, receipt, splits, runs, scores, predictions):
+    lines = ["# FEDOT fixed-time Rust and GOLEM benchmark", "", f"Selection SHA-256 `{receipt}`.",
+             f"Policy SHA-256 `{selection['policy_sha256']}`.", "",
+             "Each driver had 60 seconds from launch. All F1 values are weighted and use the 0–1 scale."]
+    bounds = {}
+    for dataset, split in splits.items():
+        frozen, heldout = selection["datasets"][dataset], scores[dataset]
+        starter = frozen["starter"]
+        starter_id = starter["graph_id"]
+        test_scores = {gid: score.get("independent_test_f1") for gid, score in heldout["graphs"].items()}
+        starter_test = test_scores[starter_id]
+        parts = split.manifest["splits"]
+        lines.extend(["", f"## {split.manifest['dataset']}", "",
+                      f"{len(parts['development']):,} development rows and {len(parts['test']):,} test rows.",
+                      f"Best starter `{starter_id}` (starter {starter['id'] + 1}) had development F1 "
+                      f"**{fmt(-starter['fitness'])}** and test F1 **{fmt(starter_test)}**.", "", "### Terminal work", "",
+                      "| Seed | Driver | Admitted / completed / distinct | Reused | Failed / incomplete / late | "
+                      "Confirmed / unknown root fits | Elapsed / startup / cleanup s | Fit / score s in completed folds | "
+                      "Evolution / exchange s | Winner ID / graph | OOF F1 | Test F1 | Stop and timing status |",
+                      "| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | --- |"])
+        paired, pair_lines = [], []
+        effects = {contrast: [] for contrast in TIMED_CONTRASTS}
+        for seed in SEEDS:
+            pair = {}
+            why = [] if starter_test is not None else ["starter test F1 unavailable"]
+            for driver in DRIVERS:
+                name = f"{driver}-{seed}.json"
+                run, winner = runs[dataset][name], frozen["runs"][name]["winner"]
+                timing, counts = run["timed"], run["counts"]
+                pair[driver] = winner["graph_id"] if winner is not None else None
+                test = test_scores.get(pair[driver])
+                if not timing["valid"]:
+                    why.append(f"{driver} invalid timing")
+                if test is None:
+                    why.append(f"{driver} winner test F1 unavailable")
+                status = run["stop_reason"]
+                if run["interruption"]:
+                    status += " (see terminal interruption)"
+                if not timing["valid"]:
+                    status += f". Invalid timing ({', '.join(timing['violations'])})"
+                attempted, completed, distinct, reused, failed, incomplete, late, confirmed, unknown = (
+                    counts[key] for key in ("attempted", "successful", "distinct_graphs", "reused", "failed", "incomplete",
+                                            "late", "root_fit_invocations", "unknown_root_fits")
+                )
+                elapsed = " / ".join(fmt(timing[key] / 10**9 if timing.get(key) is not None else None)
+                                     for key in ("elapsed_ns", "startup_ns", "cleanup_ns"))
+                slots = [slot for row in run["evaluations"] for slot in row["folds"]]
+                fit, score = (sum(slot.get(key, 0.0) for slot in slots) for key in ("fit_seconds", "score_seconds"))
+                phases = run.get("timings", {})
+                evolution, exchange = (fmt(phases.get(key)) for key in ("evolution_seconds", "exchange_seconds"))
+                winner_text = f"{winner['id']} / `{pair[driver]}`" if winner is not None else "—"
+                lines.append(f"| {seed} | {driver} | {attempted} / {completed} / {distinct} | {reused} | "
+                             f"{failed} / {incomplete} / {late} | {confirmed} / {unknown} | {elapsed} | "
+                             f"{fmt(fit)} / {fmt(score)} | {evolution} / {exchange} | {winner_text} | "
+                             f"{fmt(-winner['fitness'] if winner else None)} | {fmt(test)} | {status} |")
+            values = {driver: test_scores.get(gid) for driver, gid in pair.items()} | {"starter": starter_test}
+            differences = []
+            for contrast, (left, right) in TIMED_CONTRASTS.items():
+                delta = values[left] - values[right] if not why else None
+                effects[contrast].append(delta)
+                differences.append(fmt(delta, delta=True))
+            if not why:
+                paired.append(pair)
+            endpoint = ", ".join(why) if why else "eligible"
+            pair_lines.append(f"| {seed} | {' | '.join(differences)} | {endpoint} |")
+        report_timed_checkpoints(lines, runs[dataset])
+        lines.extend(["", "### Paired held-out F1 differences", "",
+                      "| Seed | Rust vs GOLEM | Rust vs starter | GOLEM vs starter | Paired endpoint |",
+                      "| ---: | ---: | ---: | ---: | --- |", *pair_lines, "",
+                      f"Eligible pairs **{len(paired)}/{len(SEEDS)}**.", ""])
+        for gid, score in heldout["graphs"].items():
+            if "error" in score:
+                error = score["error"]
+                message = error["message"].replace("\n", " ")
+                lines.append(f"- Held-out graph `{gid}` failed at {error['stage']} ({message}).")
+        bounds[dataset] = paired_bounds(
+            heldout["targets"], {gid: row["labels"] for gid, row in predictions[dataset]["graphs"].items()
+                                 if "labels" in row},
+            starter_id, paired, groups=heldout["groups"], contrasts=TIMED_CONTRASTS, two_sided=True,
+        ) if len(paired) == len(SEEDS) else {}
+        for contrast, values in effects.items():
+            tally = Counter(map(gain_kind, values))
+            available = [value for value in values if value is not None]
+            delta = fmt(mean(available), delta=True) if available else "—"
+            interval = bounds[dataset].get(contrast)
+            interval_text = f"[{interval[0]:+.10f}, {interval[1]:+.10f}]" if interval else "unavailable"
+            lines.append(f"- {contrast} shows {tally['win']} wins, {tally['tie']} ties, {tally['loss']} losses and "
+                         f"{tally['unavailable']} unavailable. Mean difference **{delta}**. "
+                         f"Adjusted interval **{interval_text}** ({interval_direction(interval)}).")
+    lines.extend(["", "## Reliability decision", "",
+                  "Each dataset uses 10,000 bootstrap replicates with seed 104729 and shared paired-seed and stratified "
+                  "test-row draws across contrasts. Intervals use linear percentiles at 0.05 / (2 × 6) and its "
+                  "complement for a 5% family error rate across six comparisons.", "",
+                  "A suite-level direction requires ten eligible pairs per dataset and intervals strictly on the same "
+                  "side of zero on both datasets.", ""])
+    for contrast in TIMED_CONTRASTS:
+        directions = {interval_direction(bounds[dataset].get(contrast)) for dataset in splits}
+        direction = directions.pop() if len(directions) == 1 else "unestablished"
+        lines.append(f"- {contrast} **{direction}**.")
+    return lines
+
+
 def compare(args):
     suite = args.suite
     selection, receipt, splits, _, runs = verified_suite(suite, args.pins)
     scores, predictions = verified_scores(suite, selection, receipt, splits)
+    if tuple(splits) == TIMED_DATASETS:
+        output = suite / "comparison.md"
+        output.write_text("\n".join(report_timed(selection, receipt, splits, runs, scores, predictions)) + "\n",
+                          encoding="utf-8")
+        print(output)
+        return
     policy_digest = selection.get("policy_sha256")
     contrasts = DISTINCT_CONTRASTS if policy_digest else STARTER_CONTRASTS
     score_key = "independent_test_f1" if policy_digest else "test_f1"
@@ -857,9 +1202,7 @@ def main():
     if args.command == "prepare":
         prepare_suite(args.source_dir, args.pins, args.suite, args.rust_binary)
     elif args.command == "verify-parity":
-        from test_cv_evaluator import verify_live
-
-        verify_live(args)
+        verify_parity(args)
     else:
         {"freeze": freeze, "score": score, "compare": compare}[args.command](args)
 

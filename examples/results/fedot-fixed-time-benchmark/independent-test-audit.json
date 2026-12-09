@@ -1,0 +1,493 @@
+{
+  "selection_sha256": "60ca625969b5bc39828d63843f198d7ec3bb9161f51b30924425dcafa6a13dc8",
+  "test_results_sha256": "988d4c5bfb209b1dfa2e69fd5aa721c1743eeb58d4ad6e2b037a0a78330efdee",
+  "bootstrap": {
+    "replicates": 10000,
+    "seed": 104729,
+    "tail": 0.004166666666666667,
+    "method": "linear",
+    "units": "paired seeds and test rows within class, shared across contrasts"
+  },
+  "datasets": {
+    "ann-thyroid": {
+      "drivers": {
+        "rust": {
+          "total": {
+            "attempted": 1662,
+            "successful": 1652,
+            "failed": 0,
+            "incomplete": 10,
+            "distinct_graphs": 1652,
+            "late": 0,
+            "reused": 1362,
+            "unknown_root_fits": 10,
+            "root_fit_invocations": 8283,
+            "node_fits": 41765,
+            "valid_timing": 10,
+            "selected_starter": 0
+          },
+          "successful": {
+            "mean": 165.2,
+            "median": 165.0,
+            "by_seed": [
+              164,
+              169,
+              163,
+              160,
+              166,
+              168,
+              167,
+              171,
+              164,
+              160
+            ]
+          },
+          "distinct_graphs": {
+            "mean": 165.2,
+            "median": 165.0,
+            "by_seed": [
+              164,
+              169,
+              163,
+              160,
+              166,
+              168,
+              167,
+              171,
+              164,
+              160
+            ]
+          }
+        },
+        "golem": {
+          "total": {
+            "attempted": 1427,
+            "successful": 1421,
+            "failed": 0,
+            "incomplete": 6,
+            "distinct_graphs": 794,
+            "late": 0,
+            "reused": 0,
+            "unknown_root_fits": 6,
+            "root_fit_invocations": 7117,
+            "node_fits": 25444,
+            "valid_timing": 10,
+            "selected_starter": 0
+          },
+          "successful": {
+            "mean": 142.1,
+            "median": 143.0,
+            "by_seed": [
+              144,
+              148,
+              150,
+              138,
+              142,
+              140,
+              149,
+              147,
+              134,
+              129
+            ]
+          },
+          "distinct_graphs": {
+            "mean": 79.4,
+            "median": 80.0,
+            "by_seed": [
+              73,
+              81,
+              65,
+              79,
+              79,
+              84,
+              91,
+              87,
+              74,
+              81
+            ]
+          }
+        }
+      },
+      "starter_graph_id": "295fcc8136e964ca15c1327bf7ca29172c0f4d641ce03774ee4dae3789d86bef",
+      "starter_f1": 0.9451345650541364,
+      "refits": 10,
+      "scored_graphs": 10,
+      "maximum_test_f1_absolute_error": 1.1102230246251565e-16,
+      "eligible_pairs": 10,
+      "pairs": [
+        {
+          "seed": 1,
+          "eligible": true,
+          "differences": {
+            "Rust vs GOLEM": -0.0001409309667358416,
+            "Rust vs starter": 0.0030523614038117097,
+            "GOLEM vs starter": 0.0031932923705475513
+          }
+        },
+        {
+          "seed": 2,
+          "eligible": true,
+          "differences": {
+            "Rust vs GOLEM": 0.0,
+            "Rust vs starter": 0.00787626499435401,
+            "GOLEM vs starter": 0.00787626499435401
+          }
+        },
+        {
+          "seed": 3,
+          "eligible": true,
+          "differences": {
+            "Rust vs GOLEM": -0.0048239035905423,
+            "Rust vs starter": 0.0030523614038117097,
+            "GOLEM vs starter": 0.00787626499435401
+          }
+        },
+        {
+          "seed": 4,
+          "eligible": true,
+          "differences": {
+            "Rust vs GOLEM": -0.003596845457385034,
+            "Rust vs starter": 0.004279419536968976,
+            "GOLEM vs starter": 0.00787626499435401
+          }
+        },
+        {
+          "seed": 5,
+          "eligible": true,
+          "differences": {
+            "Rust vs GOLEM": -0.003480967451559902,
+            "Rust vs starter": 0.004279419536968976,
+            "GOLEM vs starter": 0.007760386988528878
+          }
+        },
+        {
+          "seed": 6,
+          "eligible": true,
+          "differences": {
+            "Rust vs GOLEM": -0.0048239035905423,
+            "Rust vs starter": 0.0030523614038117097,
+            "GOLEM vs starter": 0.00787626499435401
+          }
+        },
+        {
+          "seed": 7,
+          "eligible": true,
+          "differences": {
+            "Rust vs GOLEM": -0.003480967451559902,
+            "Rust vs starter": 0.004279419536968976,
+            "GOLEM vs starter": 0.007760386988528878
+          }
+        },
+        {
+          "seed": 8,
+          "eligible": true,
+          "differences": {
+            "Rust vs GOLEM": -0.0001409309667358416,
+            "Rust vs starter": 0.0030523614038117097,
+            "GOLEM vs starter": 0.0031932923705475513
+          }
+        },
+        {
+          "seed": 9,
+          "eligible": true,
+          "differences": {
+            "Rust vs GOLEM": -0.003480967451559902,
+            "Rust vs starter": 0.004279419536968976,
+            "GOLEM vs starter": 0.007760386988528878
+          }
+        },
+        {
+          "seed": 10,
+          "eligible": true,
+          "differences": {
+            "Rust vs GOLEM": 0.0,
+            "Rust vs starter": 0.007760386988528878,
+            "GOLEM vs starter": 0.007760386988528878
+          }
+        }
+      ],
+      "contrasts": {
+        "Rust vs GOLEM": {
+          "mean": -0.0023969416926621022,
+          "wins": 0,
+          "ties": 2,
+          "losses": 8,
+          "unavailable": 0,
+          "interval": [
+            -0.007919555367106828,
+            0.0020758470884993754
+          ],
+          "direction": "unestablished"
+        },
+        "Rust vs starter": {
+          "mean": 0.004496377574600563,
+          "wins": 10,
+          "ties": 0,
+          "losses": 0,
+          "unavailable": 0,
+          "interval": [
+            0.001349905639273223,
+            0.008676629478432533
+          ],
+          "direction": "positive"
+        },
+        "GOLEM vs starter": {
+          "mean": 0.006893319267262665,
+          "wins": 10,
+          "ties": 0,
+          "losses": 0,
+          "unavailable": 0,
+          "interval": [
+            0.0008543959306415608,
+            0.01398367573384608
+          ],
+          "direction": "positive"
+        }
+      }
+    },
+    "wine-quality-white": {
+      "drivers": {
+        "rust": {
+          "total": {
+            "attempted": 1333,
+            "successful": 1323,
+            "failed": 0,
+            "incomplete": 10,
+            "distinct_graphs": 1323,
+            "late": 0,
+            "reused": 1015,
+            "unknown_root_fits": 10,
+            "root_fit_invocations": 6628,
+            "node_fits": 32066,
+            "valid_timing": 10,
+            "selected_starter": 0
+          },
+          "successful": {
+            "mean": 132.3,
+            "median": 130.0,
+            "by_seed": [
+              130,
+              143,
+              130,
+              128,
+              141,
+              129,
+              131,
+              129,
+              130,
+              132
+            ]
+          },
+          "distinct_graphs": {
+            "mean": 132.3,
+            "median": 130.0,
+            "by_seed": [
+              130,
+              143,
+              130,
+              128,
+              141,
+              129,
+              131,
+              129,
+              130,
+              132
+            ]
+          }
+        },
+        "golem": {
+          "total": {
+            "attempted": 1212,
+            "successful": 1202,
+            "failed": 0,
+            "incomplete": 10,
+            "distinct_graphs": 681,
+            "late": 0,
+            "reused": 0,
+            "unknown_root_fits": 10,
+            "root_fit_invocations": 6033,
+            "node_fits": 21171,
+            "valid_timing": 10,
+            "selected_starter": 0
+          },
+          "successful": {
+            "mean": 120.2,
+            "median": 122.0,
+            "by_seed": [
+              123,
+              125,
+              126,
+              114,
+              117,
+              123,
+              121,
+              125,
+              121,
+              107
+            ]
+          },
+          "distinct_graphs": {
+            "mean": 68.1,
+            "median": 68.0,
+            "by_seed": [
+              62,
+              69,
+              56,
+              65,
+              67,
+              70,
+              75,
+              79,
+              71,
+              67
+            ]
+          }
+        }
+      },
+      "starter_graph_id": "295fcc8136e964ca15c1327bf7ca29172c0f4d641ce03774ee4dae3789d86bef",
+      "starter_f1": 0.5702547231638212,
+      "refits": 12,
+      "scored_graphs": 12,
+      "maximum_test_f1_absolute_error": 1.1102230246251565e-16,
+      "eligible_pairs": 10,
+      "pairs": [
+        {
+          "seed": 1,
+          "eligible": true,
+          "differences": {
+            "Rust vs GOLEM": 0.0,
+            "Rust vs starter": -0.003698134900131156,
+            "GOLEM vs starter": -0.003698134900131156
+          }
+        },
+        {
+          "seed": 2,
+          "eligible": true,
+          "differences": {
+            "Rust vs GOLEM": -0.004925517336911711,
+            "Rust vs starter": -0.003698134900131156,
+            "GOLEM vs starter": 0.0012273824367805553
+          }
+        },
+        {
+          "seed": 3,
+          "eligible": true,
+          "differences": {
+            "Rust vs GOLEM": -0.004925517336911711,
+            "Rust vs starter": -0.003698134900131156,
+            "GOLEM vs starter": 0.0012273824367805553
+          }
+        },
+        {
+          "seed": 4,
+          "eligible": true,
+          "differences": {
+            "Rust vs GOLEM": -0.003698134900131156,
+            "Rust vs starter": -0.003698134900131156,
+            "GOLEM vs starter": 0.0
+          }
+        },
+        {
+          "seed": 5,
+          "eligible": true,
+          "differences": {
+            "Rust vs GOLEM": -0.003698134900131156,
+            "Rust vs starter": -0.003698134900131156,
+            "GOLEM vs starter": 0.0
+          }
+        },
+        {
+          "seed": 6,
+          "eligible": true,
+          "differences": {
+            "Rust vs GOLEM": -0.004925517336911711,
+            "Rust vs starter": -0.003698134900131156,
+            "GOLEM vs starter": 0.0012273824367805553
+          }
+        },
+        {
+          "seed": 7,
+          "eligible": true,
+          "differences": {
+            "Rust vs GOLEM": 0.0002941134431074799,
+            "Rust vs starter": -0.003698134900131156,
+            "GOLEM vs starter": -0.003992248343238636
+          }
+        },
+        {
+          "seed": 8,
+          "eligible": true,
+          "differences": {
+            "Rust vs GOLEM": 0.0,
+            "Rust vs starter": -0.003698134900131156,
+            "GOLEM vs starter": -0.003698134900131156
+          }
+        },
+        {
+          "seed": 9,
+          "eligible": true,
+          "differences": {
+            "Rust vs GOLEM": -0.003698134900131156,
+            "Rust vs starter": -0.003698134900131156,
+            "GOLEM vs starter": 0.0
+          }
+        },
+        {
+          "seed": 10,
+          "eligible": true,
+          "differences": {
+            "Rust vs GOLEM": -0.004925517336911711,
+            "Rust vs starter": -0.003698134900131156,
+            "GOLEM vs starter": 0.0012273824367805553
+          }
+        }
+      ],
+      "contrasts": {
+        "Rust vs GOLEM": {
+          "mean": -0.003050236060493283,
+          "wins": 1,
+          "ties": 2,
+          "losses": 7,
+          "unavailable": 0,
+          "interval": [
+            -0.032079027593524594,
+            0.023938041796297896
+          ],
+          "direction": "unestablished"
+        },
+        "Rust vs starter": {
+          "mean": -0.003698134900131156,
+          "wins": 0,
+          "ties": 0,
+          "losses": 10,
+          "unavailable": 0,
+          "interval": [
+            -0.04031584481669795,
+            0.03178320395914653
+          ],
+          "direction": "unestablished"
+        },
+        "GOLEM vs starter": {
+          "mean": -0.0006478988396378726,
+          "wins": 4,
+          "ties": 3,
+          "losses": 3,
+          "unavailable": 0,
+          "interval": [
+            -0.014221571544664247,
+            0.012229706752702723
+          ],
+          "direction": "unestablished"
+        }
+      }
+    }
+  },
+  "suite_direction": {
+    "Rust vs GOLEM": "unestablished",
+    "Rust vs starter": "unestablished",
+    "GOLEM vs starter": "unestablished"
+  },
+  "phase_order_verified": true,
+  "terminal_records": 40,
+  "journal_digests_verified": true
+}

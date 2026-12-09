@@ -9,8 +9,9 @@ pub mod rng;
 pub mod structure;
 
 pub use bounded::{
-    evaluate_sequential, optimise_bounded, optimise_bounded_distinct, optimise_bounded_with,
-    optimise_bounded_with_mutation, EvaluationCounts, EvaluationObservation, EvaluationRequest,
+    evaluate_sequential, optimise_bounded, optimise_bounded_distinct,
+    optimise_bounded_distinct_observed, optimise_bounded_with, optimise_bounded_with_mutation,
+    BatchEvaluation, EvaluationCounts, EvaluationLineage, EvaluationObservation, EvaluationRequest,
     EvaluationResult, GraphRejection, GraphSource, IndexedGraph, MutationProposal, RunReport,
     SearchConfig, StopReason,
 };

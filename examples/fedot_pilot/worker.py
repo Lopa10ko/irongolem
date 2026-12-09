@@ -5,7 +5,7 @@ import sys
 import time
 from pathlib import Path
 
-from evaluator import Evaluator, MAX_ATTEMPTS
+from evaluator import DeadlineReached, Evaluator, MAX_ATTEMPTS
 from frozen_data import digest
 
 MAX_FRAME = 1 << 20
@@ -27,7 +27,9 @@ def serve(evaluator, reply, *, parity=False):
         if request["kind"] == "evaluate":
             started = time.perf_counter()
             individuals = request["individuals"]
-            maximum = MAX_ATTEMPTS if parity else (6 if evaluator.branching else MAX_ATTEMPTS)
+            maximum = 1 if evaluator.journal is not None else (
+                MAX_ATTEMPTS if parity else (6 if evaluator.branching else MAX_ATTEMPTS)
+            )
             if not 0 < len(individuals) <= maximum:
                 raise ValueError("Invalid batch size")
             results = []
@@ -85,10 +87,15 @@ if __name__ == "__main__":
             protocol.flush()
 
         try:
+            from timed import Journal
+
+            journal = Journal.from_env("worker")
+            if journal is not None and args.dag_parity:
+                raise ValueError("Parity must run outside the timed process")
             if args.branching and args.split_manifest is None:
                 raise ValueError("Branching evaluation requires a development manifest")
             evaluator = Evaluator(args.fedot_root, args.golem_root, args.cache_path, args.split_manifest,
-                                  branching=args.branching, cv_path=args.cv_folds)
+                                  branching=args.branching, cv_path=args.cv_folds, journal=journal)
             if args.distinct_rust_binary:
                 from cv_data import read_policy
 
@@ -101,6 +108,8 @@ if __name__ == "__main__":
             if args.branching_catalogue:
                 evaluator.manifest["catalogue_sha256"] = digest(args.branching_catalogue)
             serve(evaluator, reply, parity=args.dag_parity)
+        except DeadlineReached:
+            pass
         except Exception as exc:
             reply({"kind": "error", "message": f"{type(exc).__name__}: {exc}"})
             raise

@@ -1,0 +1,89 @@
+{
+  "policy_sha256": "141ea6bfdd4da5a26bc4430a9fe21d4ab3b90510c05ff64f165ddc4fc6148c2e",
+  "runs": [
+    {
+      "counts": {
+        "attempted": 165,
+        "distinct_graphs": 164,
+        "failed": 0,
+        "incomplete": 1,
+        "late": 0,
+        "node_fits": 4149,
+        "reused": 137,
+        "root_fit_invocations": 824,
+        "successful": 164,
+        "unknown_root_fits": 1
+      },
+      "dataset": "ann-thyroid",
+      "driver": "rust",
+      "finished_ns": 7888187172722000,
+      "origin_ns": 7888127152762000,
+      "seed": 1,
+      "sha256": "540476d550c5fc8afd40efb20fb3c8fe48bea1cdef0290afed57dc58c59fcd1c",
+      "valid": true
+    },
+    {
+      "counts": {
+        "attempted": 144,
+        "distinct_graphs": 73,
+        "failed": 0,
+        "incomplete": 0,
+        "late": 0,
+        "node_fits": 2460,
+        "reused": 0,
+        "root_fit_invocations": 720,
+        "successful": 144,
+        "unknown_root_fits": 0
+      },
+      "dataset": "ann-thyroid",
+      "driver": "golem",
+      "finished_ns": 7888247810647000,
+      "origin_ns": 7888187797809000,
+      "seed": 1,
+      "sha256": "bf33f71727877a7c8e844c2c83d750cf88a79d3cddb16866d60ec449b49e10ea",
+      "valid": true
+    },
+    {
+      "counts": {
+        "attempted": 131,
+        "distinct_graphs": 130,
+        "failed": 0,
+        "incomplete": 1,
+        "late": 0,
+        "node_fits": 3070,
+        "reused": 100,
+        "root_fit_invocations": 650,
+        "successful": 130,
+        "unknown_root_fits": 1
+      },
+      "dataset": "wine-quality-white",
+      "driver": "rust",
+      "finished_ns": 7888308454748000,
+      "origin_ns": 7888248430909000,
+      "seed": 1,
+      "sha256": "70181480343a3a2166bd8316ce4e131c05c0cb6935015eeecf0e844021d3000d",
+      "valid": true
+    },
+    {
+      "counts": {
+        "attempted": 124,
+        "distinct_graphs": 62,
+        "failed": 0,
+        "incomplete": 1,
+        "late": 0,
+        "node_fits": 2065,
+        "reused": 0,
+        "root_fit_invocations": 618,
+        "successful": 123,
+        "unknown_root_fits": 1
+      },
+      "dataset": "wine-quality-white",
+      "driver": "golem",
+      "finished_ns": 7888369098701000,
+      "origin_ns": 7888309079479000,
+      "seed": 1,
+      "sha256": "cffcd10487619d172e0fe6986e1ebd0ffdf59060d09294ebb070a825d2aeb072",
+      "valid": true
+    }
+  ]
+}
