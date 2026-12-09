@@ -55,7 +55,7 @@ def initial_graphs():
 
 
 class Evaluator:
-    def __init__(self, fedot_root, golem_root, cache_path, split_manifest=None, *, branching=False):
+    def __init__(self, fedot_root, golem_root, cache_path, split_manifest=None, *, branching=False, cv_path=None):
         fedot_root, golem_root = Path(fedot_root).resolve(), Path(golem_root).resolve()
         verify_checkout(fedot_root, FEDOT_REVISION)
         verify_checkout(golem_root, GOLEM_REVISION)
@@ -81,12 +81,16 @@ class Evaluator:
         if sklearn.__version__ != "1.6.1":
             raise ValueError(f"Expected scikit-learn 1.6.1, got {sklearn.__version__}")
         torch.set_num_threads(1)
-        torch.set_num_interop_threads(1)
+        if torch.get_num_interop_threads() != 1:
+            torch.set_num_interop_threads(1)
         Backend().set("cpu")
         self.np, self.torch = np, torch
         self.metric, self.task = F1, Task(TaskTypesEnum.classification)
         self.branching = branching
+        self.cv = None
         self.frozen = FrozenSplit(split_manifest) if split_manifest is not None else None
+        if cv_path is not None and (not branching or self.frozen is None):
+            raise ValueError("CV requires a frozen branching development partition")
         if self.frozen is None:
             self.features, self.targets = load_wine(return_X_y=True)
             pool, test = train_test_split(
@@ -134,6 +138,19 @@ class Evaluator:
             "max_attempts": 60 if branching else MAX_ATTEMPTS,
             "max_steps": 9 if branching else MAX_STEPS,
         }
+        if cv_path is not None:
+            from cv_data import FIT_BUDGET, cv_folds, row_hash
+            from threadpoolctl import threadpool_info
+
+            if any(pool["num_threads"] != 1 for pool in threadpool_info()):
+                raise ValueError("The CV evaluator requires single-thread model libraries")
+            self.cv = cv_folds(self.frozen, cv_path)
+            self.manifest["fit_budget"] = FIT_BUDGET
+            self.manifest["cv_folds"] = [
+                {"fold": k, "fit_rows_sha256": row_hash(train), "score_rows_sha256": row_hash(score),
+                 "score_rows": score}
+                for k, (train, score) in enumerate(self.cv)
+            ]
 
     def restore(self, graph):
         from fedot.core.pipelines.adapters import PipelineAdapter
@@ -214,12 +231,59 @@ class Evaluator:
         return fitness
 
     def evaluate(self, individual_id, graph, *, refit=False, capture_graph=False, row_fault=None):
-        from dag_evaluator import DagExecution
-
+        if self.cv is not None:
+            if refit:
+                raise ValueError("CV evaluation is development-only")
+            return self.evaluate_cv(individual_id, graph, capture_graph, row_fault)
         train, score = self.splits["train"], self.splits["validation"]
         if refit:
             train = sorted(train + score)
             score = self.splits["test"]
+        return self.evaluate_partition(individual_id, graph, train, score, refit=refit,
+                                       capture_graph=capture_graph, row_fault=row_fault)
+
+    def evaluate_cv(self, individual_id, graph, capture_graph, row_fault):
+        labels = self.np.empty(len(self.targets), dtype=int)
+        slots = []
+        result = {"id": individual_id, "charged_slots": len(self.cv), "folds": slots}
+        started = time.perf_counter()
+        for expected, (train, score) in zip(self.manifest["cv_folds"], self.cv, strict=True):
+            slot = {key: value for key, value in expected.items() if key != "score_rows"}
+            slots.append(slot)
+            if "error" in result:
+                slot.update(status="skipped", root_fit_invoked=False, node_fits=0,
+                            fit_seconds=0.0, score_seconds=0.0)
+                continue
+            part = self.evaluate_partition(individual_id, graph, train, score, capture_graph=capture_graph,
+                                           row_fault=row_fault, compact=True)
+            part.pop("id")
+            slot.update(part)
+            if "error" in part:
+                slot["status"] = "failed"
+                result["error"] = part["error"]
+            else:
+                slot["status"] = "scored"
+                labels[score] = part["labels"]
+        if "error" not in result:
+            dev = self.splits["development"]
+            try:
+                pooled = self.measure(self.inputs(dev, False), self.targets[dev], labels[dev])
+                if not -1.0 <= pooled <= 0.0:
+                    raise ValueError("Non-finite or out-of-range pooled fitness")
+                result["fitness"] = pooled
+            except Exception as exc:
+                result["error"] = {"stage": "score", "message": f"{type(exc).__name__}: {exc}"}
+        for key in ("fit_seconds", "score_seconds", "node_fits"):
+            result[key] = sum(slot[key] for slot in slots)
+        result["evaluation_other_seconds"] = max(
+            0.0, time.perf_counter() - started - result["fit_seconds"] - result["score_seconds"]
+        )
+        return result
+
+    def evaluate_partition(self, individual_id, graph, train, score, *, refit=False, capture_graph=False,
+                           row_fault=None, compact=False):
+        from dag_evaluator import DagExecution
+
         result = {
             "id": individual_id, "fit_started": False, "fit_completed": False,
             "fit_rows": [], "score_rows": [], "fit_seconds": 0.0, "score_seconds": 0.0,
@@ -256,13 +320,22 @@ class Evaluator:
                 else:
                     prediction_data = self.inputs(score, False)
                 output = execution.execute(prediction_data, fitting=False)
-                labels = [int(label) for label in output.predict.reshape(-1)]
+                raw_labels = output.predict.reshape(-1)
+                if compact and (len(raw_labels) != len(score)
+                                or not self.np.isin(raw_labels, self.np.arange(self.manifest["n_classes"])).all()):
+                    raise ValueError("Invalid CV prediction labels")
+                labels = [int(label) for label in raw_labels]
                 fitness = self.measure(
                     prediction_data, self.targets[score] if holdout_targets is None else holdout_targets, labels,
                 )
-                result["predictions"] = [
-                    {"row_id": row, "label": label} for row, label in zip(score, labels, strict=True)
-                ]
+                if compact:
+                    if not -1.0 <= fitness <= 0.0:
+                        raise ValueError("Non-finite or out-of-range fold fitness")
+                    result["labels"] = labels
+                else:
+                    result["predictions"] = [
+                        {"row_id": row, "label": label} for row, label in zip(score, labels, strict=True)
+                    ]
                 result["test_f1" if refit else "fitness"] = -fitness if refit else fitness
         except Exception as exc:
             result["error"] = {"stage": stage, "message": f"{type(exc).__name__}: {exc}"}
@@ -276,4 +349,9 @@ class Evaluator:
                 result.update(node_fits=execution.node_fits, node_predictions=execution.node_predictions)
                 if self.branching and capture_graph:
                     result.update(root_matrices=execution.root_matrices, shuffled_inputs=execution.shuffled_inputs)
+            if compact:
+                result.pop("fit_rows")
+                result.pop("score_rows")
+                result["root_fit_invoked"] = execution is not None and execution.root_fit_invoked
+                result.setdefault("node_fits", 0)
         return result

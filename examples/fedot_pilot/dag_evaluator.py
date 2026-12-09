@@ -73,6 +73,7 @@ class DagExecution:
         self.root = pipeline.root_node
         self.fitted = {}
         self.node_fits = 0
+        self.root_fit_invoked = False
         self.node_predictions = 0
         self.root_matrices = {}
         self.shuffled_inputs = 0
@@ -104,6 +105,8 @@ class DagExecution:
                 }
             if fitting:
                 self.node_fits += 1
+                if node is self.root:
+                    self.root_fit_invoked = True
                 self.fitted[key], output = node.operation.fit(node.parameters, data)
             else:
                 self.node_predictions += 1

@@ -1,0 +1,29 @@
+{
+  "selection_sha256": "2e999abf238330bbb6fc67864f17f27dfcfa43868e966be411d3753efb89a650",
+  "datasets": {
+    "har": {
+      "test_rows": 2947,
+      "scored_graphs": 10,
+      "fit_graphs": 10,
+      "test_groups": 9,
+      "max_independent_f1_error": 1.1102230246251565e-16,
+      "starter_graph_id": "295fcc8136e964ca15c1327bf7ca29172c0f4d641ce03774ee4dae3789d86bef",
+      "starter_oof": 0.8343151241024006,
+      "starter_test": 0.8029307551987712,
+      "rust_observed_mean_test_gain": -0.0002597874027519542,
+      "golem_observed_mean_test_gain": -0.0026899639481222314
+    },
+    "students": {
+      "test_rows": 885,
+      "scored_graphs": 9,
+      "fit_graphs": 9,
+      "test_groups": null,
+      "max_independent_f1_error": 1.1102230246251565e-16,
+      "starter_graph_id": "295fcc8136e964ca15c1327bf7ca29172c0f4d641ce03774ee4dae3789d86bef",
+      "starter_oof": 0.5201718769511787,
+      "starter_test": 0.509488390209294,
+      "rust_observed_mean_test_gain": 0.0033520399083428742,
+      "golem_observed_mean_test_gain": 0.0034409368141931963
+    }
+  }
+}

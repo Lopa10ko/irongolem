@@ -98,6 +98,25 @@ class BranchingTests(unittest.TestCase):
     def setUpClass(cls):
         cls.catalogue = build_catalogue()
 
+    def test_native_cv_charges_whole_individuals(self):
+        class CvEvaluator(StubEvaluator):
+            def evaluate(self, attempt_id, graph, *, refit=False):
+                result = super().evaluate(attempt_id, graph, refit=refit)
+                result.update(charged_slots=5, folds=[
+                    {"fold": k, "status": "scored", "root_fit_invoked": True} for k in range(5)
+                ])
+                return result
+
+        for budget, invoked in ((300, 300), (299, 295)):
+            with self.subTest(budget=budget):
+                evaluator = CvEvaluator()
+                evaluator.manifest = {"fit_budget": budget, "cv_folds": [{"fold": k} for k in range(5)]}
+                report = run_search(evaluator, seed=1, catalogue=self.catalogue)
+                self.assertEqual(report["counts"]["charged_slots"], invoked)
+                self.assertEqual(report["counts"]["root_fit_invocations"], invoked)
+                self.assertEqual(report["counts"]["unknown_root_fits"], 0)
+                self.assertEqual(report["evolution_steps"], 9)
+
     def test_native_branching_budget_and_lineage(self):
         evaluator = StubEvaluator()
         report = run_search(evaluator, seed=1, catalogue=self.catalogue)
