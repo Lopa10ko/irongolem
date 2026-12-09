@@ -1,3 +1,4 @@
+mod bounded;
 pub mod constants;
 pub mod gp_operators;
 pub mod gp_optimizer;
@@ -7,6 +8,11 @@ pub mod params;
 pub mod rng;
 pub mod structure;
 
+pub use bounded::{
+    evaluate_sequential, optimise_bounded, EvaluationCounts, EvaluationObservation,
+    EvaluationRequest, EvaluationResult, GraphRejection, GraphSource, RunReport, SearchConfig,
+    StopReason,
+};
 pub use constants::*;
 pub use gp_operators::*;
 pub use gp_optimizer::*;

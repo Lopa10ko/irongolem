@@ -15,6 +15,9 @@ mod dag;
 #[path = "unit/optimizers/mod.rs"]
 mod optimizers;
 
+#[path = "unit/optimizers/bounded_search.rs"]
+mod bounded_search;
+
 #[path = "unit/serialization/mod.rs"]
 mod serialization;
 

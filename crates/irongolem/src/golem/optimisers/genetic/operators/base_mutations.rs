@@ -307,17 +307,26 @@ pub fn single_change_mutation(
     _parameters: &GPAlgorithmParameters,
     rng: &GeneticRng,
 ) -> GraphDelegate {
+    change_node_operation(&mut graph, &graph_gen_params.node_factory, rng);
+    graph
+}
+
+pub(crate) fn change_node_operation(
+    graph: &mut GraphDelegate,
+    factory: &OptNodeFactory,
+    rng: &GeneticRng,
+) -> bool {
     let mut indices: Vec<usize> = (0..graph.length()).collect();
     rng.shuffle(&mut indices);
     let nodes = graph.nodes();
     for idx in indices {
         let node = &nodes[idx];
-        if let Some(new_node) = graph_gen_params.node_factory.exchange_node(node) {
+        if let Some(new_node) = factory.exchange_node(node) {
             graph.update_node(node, &new_node);
-            break;
+            return true;
         }
     }
-    graph
+    false
 }
 
 pub fn single_drop_mutation(

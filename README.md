@@ -4,6 +4,12 @@ Graph Optimiser for Learning and Evolution of Models
 
 Rust reimplementation of evolutionary graph optimization (spec derived from [GOLEM](https://github.com/aimclub/GOLEM)).
 
+## Rewrite project
+
+- [GOLEM glossary](docs/GOLEM-GLOSSARY.md)
+- [Program scope and performance goals](docs/IRONGOLEM-SCOPE.md)
+- [Development and agent workflow](docs/DEVELOPMENT-WORKFLOW.md)
+- [Core graph search specification](specs/001-core-graph-search/spec.md)
 
 ## Layout
 

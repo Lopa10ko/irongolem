@@ -61,12 +61,7 @@ pub struct LinkedGraph {
 
 impl Clone for LinkedGraph {
     fn clone(&self) -> Self {
-        let mut graph = Self {
-            nodes: self.nodes.clone(),
-            children_index: HashMap::new(),
-        };
-        graph.rebuild_children_index();
-        graph
+        Self::from_linked_nodes(self.nodes.clone())
     }
 }
 
@@ -91,6 +86,15 @@ impl LinkedGraph {
             g.add_node(r);
         }
         g
+    }
+
+    pub(super) fn from_linked_nodes(nodes: Vec<Arc<RwLock<LinkedGraphNode>>>) -> Self {
+        let mut graph = Self {
+            nodes,
+            children_index: HashMap::new(),
+        };
+        graph.rebuild_children_index();
+        graph
     }
 
     fn extend_parents_unique(
@@ -234,12 +238,7 @@ impl LinkedGraph {
             .iter()
             .map(|n| cache.get(&node_ptr(n)).unwrap().clone())
             .collect();
-        let mut graph = Self {
-            nodes,
-            children_index: HashMap::new(),
-        };
-        graph.rebuild_children_index();
-        graph
+        Self::from_linked_nodes(nodes)
     }
 }
 
