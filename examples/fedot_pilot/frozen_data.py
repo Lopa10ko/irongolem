@@ -3,18 +3,42 @@ import hashlib
 import io
 import json
 import time
+from importlib.metadata import version
 from pathlib import Path
 from zipfile import ZipFile
+
+STEEL_DATASET = "UCI Steel Plates Faults"
+STEEL_DATA_SHA256 = "08994f5b0185a8e6cc22afe9910fd36834990fb1ca30852ed79012a832fbff55"
+STEEL_SPLITS = {
+    1: ({"test": 42, "validation": 43}, "3a2b074a48033af17a56167f8aaf1f9dcab4ab53536ae4d3a8d3a058d53ba8fc"),
+    2: ({"test": 44, "validation": 45}, "f35cf0edc71157ad153cb940aabe997e5b0cbbff02ea19d3bc8e1c3156f5d58e"),
+}
+STEEL_SOURCE = "https://doi.org/10.24432/C5J88N"
+OPTDIGITS_DATASET = "UCI Optical Recognition of Handwritten Digits"
+OPTDIGITS_DATA_SHA256 = "ff5bdca1a597fde4361854eeec741dc671a97633a1de46f1ac23fc173f95306b"
+OPTDIGITS_SPLIT_SEEDS = {"test": None, "validation": 43}
+OPTDIGITS_SPLIT_SHA256 = "fe67ef208302f2c43797c6bd15628ca0382b5ca2e62b6ba4132044024537a7f2"
+
+BRANCHING_DATASETS = {
+    STEEL_DATASET: (STEEL_DATA_SHA256, tuple(STEEL_SPLITS.values())),
+    OPTDIGITS_DATASET: (OPTDIGITS_DATA_SHA256, ((OPTDIGITS_SPLIT_SEEDS, OPTDIGITS_SPLIT_SHA256),)),
+}
+
+
+def json_bytes(record):
+    return json.dumps(record, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+
+
+def digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 class FrozenSplit:
     def __init__(self, path):
-        from sklearn import __version__
-
         self.path = Path(path)
         payload = self.path.read_bytes()
         self.manifest = json.loads(payload)
-        if self.manifest["scikit_learn"] != __version__:
+        if self.manifest["scikit_learn"] != version("scikit-learn"):
             raise ValueError("Frozen split and current scikit-learn versions differ")
         self.manifest["frozen_split_sha256"] = hashlib.sha256(payload).hexdigest()
 
@@ -108,6 +132,114 @@ def freeze_dry_bean(archive_path, destination):
     }
     manifest_path = destination / "split.json"
     manifest_path.write_text(json.dumps(manifest, separators=(",", ":")) + "\n")
+    return manifest_path
+
+
+def freeze_steel(archive_path, destination, *, split_number=1):
+    import numpy as np
+    from sklearn import __version__
+    from sklearn.model_selection import train_test_split
+
+    if __version__ != "1.6.1":
+        raise ValueError(f"Expected scikit-learn 1.6.1, got {__version__}")
+    with ZipFile(archive_path) as archive:
+        raw = archive.read("Faults.NNA")
+    if hashlib.sha256(raw).hexdigest() != STEEL_DATA_SHA256:
+        raise ValueError("Steel Plates source fingerprint differs from the specification")
+    data = np.loadtxt(io.BytesIO(raw))
+    features, flags = data[:, :27], data[:, 27:]
+    if (data.shape != (1941, 34) or not np.isfinite(data).all()
+            or not np.isin(flags, (0, 1)).all() or not (flags.sum(axis=1) == 1).all()
+            or len(np.unique(features, axis=0)) != len(data)):
+        raise ValueError("Unexpected Steel Plates schema or duplicate features")
+    labels = flags.argmax(axis=1)
+    seeds, expected_split_hash = STEEL_SPLITS[split_number]
+    pool, test = train_test_split(np.arange(len(data)), test_size=0.2, random_state=seeds["test"], stratify=labels)
+    train, validation = train_test_split(pool, test_size=0.25, random_state=seeds["validation"], stratify=labels[pool])
+    splits = {key: sorted(rows.tolist()) for key, rows in zip(("train", "validation", "test"),
+                                                           (train, validation, test), strict=True)}
+    split_hash = hashlib.sha256(json_bytes(splits)).hexdigest()
+    if split_hash != expected_split_hash:
+        raise ValueError("Steel Plates row assignments differ from the specification")
+    return write_sealed_split(destination, features, labels, splits, {
+        "dataset": STEEL_DATASET, "source": STEEL_SOURCE,
+        "source_credit": "M Buscema, S Terzi and W Tastle, UCI Machine Learning Repository",
+        "license": "CC BY 4.0", "source_archive_sha256": digest(archive_path),
+        "dataset_sha256": STEEL_DATA_SHA256, "split_sha256": split_hash,
+        "scikit_learn": __version__, "n_rows": 1941, "n_features": 27, "n_classes": 7,
+        "classes": ["Pastry", "Z_Scratch", "K_Scatch", "Stains", "Dirtiness", "Bumps", "Other_Faults"],
+        "split_seeds": seeds,
+    })
+
+
+def freeze_optdigits(archive_path, destination):
+    import numpy as np
+    from sklearn import __version__
+    from sklearn.model_selection import train_test_split
+
+    if __version__ != "1.6.1":
+        raise ValueError(f"Expected scikit-learn 1.6.1, got {__version__}")
+    with ZipFile(archive_path) as archive:
+        train_raw, test_raw = (archive.read(name) for name in ("optdigits.tra", "optdigits.tes"))
+    if hashlib.sha256(train_raw + test_raw).hexdigest() != OPTDIGITS_DATA_SHA256:
+        raise ValueError("Optical Digits source fingerprint differs from the specification")
+    train_data, test_data = (np.loadtxt(io.BytesIO(raw), delimiter=",", dtype=np.int64)
+                             for raw in (train_raw, test_raw))
+    if train_data.shape != (3823, 65) or test_data.shape != (1797, 65):
+        raise ValueError("Unexpected Optical Digits input dimensions")
+    data = np.vstack((train_data, test_data))
+    features, labels = data[:, :-1], data[:, -1]
+    if (not ((features >= 0) & (features <= 16)).all() or set(labels) != set(range(10))
+            or len(np.unique(features, axis=0)) != len(data)):
+        raise ValueError("Unexpected Optical Digits feature ranges, classes or duplicate features")
+    train, validation = train_test_split(
+        np.arange(len(train_data)), test_size=0.25, random_state=OPTDIGITS_SPLIT_SEEDS["validation"],
+        stratify=train_data[:, -1],
+    )
+    splits = {"train": sorted(train.tolist()), "validation": sorted(validation.tolist()),
+              "test": list(range(len(train_data), len(data)))}
+    split_hash = hashlib.sha256(json_bytes(splits)).hexdigest()
+    if split_hash != OPTDIGITS_SPLIT_SHA256:
+        raise ValueError("Optical Digits row assignments differ from the specification")
+    return write_sealed_split(destination, features, labels, splits, {
+        "dataset": OPTDIGITS_DATASET, "source": "https://doi.org/10.24432/C50P49",
+        "source_credit": "E. Alpaydin and C. Kaynak, UCI Machine Learning Repository",
+        "license": "CC BY 4.0", "source_archive_sha256": digest(archive_path),
+        "dataset_sha256": OPTDIGITS_DATA_SHA256, "split_sha256": split_hash,
+        "scikit_learn": __version__, "n_rows": len(data), "n_features": 64, "n_classes": 10,
+        "classes": list(range(10)), "split_seeds": OPTDIGITS_SPLIT_SEEDS,
+    })
+
+
+def write_sealed_split(destination, features, labels, splits, metadata):
+    import numpy as np
+
+    n_classes = metadata["n_classes"]
+    for rows in splits.values():
+        if set(labels[rows]) != set(range(n_classes)):
+            raise ValueError("A frozen partition has missing classes")
+
+    development, sealed = destination / "development", destination / "sealed"
+    if development.exists() or sealed.exists():
+        raise ValueError("Choose a fresh output directory for the frozen split")
+    development.mkdir(parents=True)
+    sealed.mkdir()
+    dev_ids = sorted(splits["train"] + splits["validation"])
+    test_ids = splits["test"]
+    dev_path = development / "development.npz"
+    feature_path, label_path = sealed / "test-features.npz", sealed / "test-labels.npz"
+    np.savez_compressed(dev_path, rows=np.asarray(dev_ids), features=features[dev_ids], targets=labels[dev_ids])
+    np.savez_compressed(feature_path, rows=np.asarray(test_ids), features=features[test_ids])
+    np.savez_compressed(label_path, rows=np.asarray(test_ids), targets=labels[test_ids])
+    manifest_path = development / "split.json"
+    manifest_path.write_bytes(json_bytes({
+        **metadata,
+        "partition_sha256": {"development": digest(dev_path), "test_features": digest(feature_path),
+                             "test_labels": digest(label_path)},
+        "splits": splits,
+        "class_counts": {key: np.bincount(labels[rows], minlength=n_classes).tolist() for key, rows in splits.items()},
+        "frozen_at_unix_ns": time.time_ns(),
+    }) + b"\n")
     return manifest_path
 
 

@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import json
 import sys
 import tempfile
@@ -7,6 +8,10 @@ from pathlib import Path
 from random import choice
 
 from evaluator import Evaluator, MAX_ATTEMPTS, MAX_STEPS, OPERATION_GROUPS, git, initial_graphs
+from graph_catalogue import EDIT_FAMILIES, canonical_id, compact_json, parse_catalogue
+
+BRANCHING_MAX_ATTEMPTS = 60
+BRANCHING_MAX_STEPS = 9
 
 
 def graph_record(graph):
@@ -23,11 +28,21 @@ def graph_record(graph):
     }
 
 
+def opt_graph(record):
+    from golem.core.optimisers.graph import OptGraph, OptNode
+
+    nodes = [OptNode({"name": node["name"], "params": dict(node["params"])}) for node in record["nodes"]]
+    for parent, child in record["edges"]:
+        nodes[child].nodes_from.append(nodes[parent])
+    return OptGraph(nodes)
+
+
 def error_message(exc):
     return f"{type(exc).__name__}: {exc}"
 
 
-def run_search(evaluator, seed, *, max_attempts=MAX_ATTEMPTS, max_steps=MAX_STEPS):
+def run_search(evaluator, seed, *, max_attempts=None, max_steps=None,
+               catalogue=None, catalogue_sha256=None):
     loading = time.perf_counter()
     from golem.core.optimisers.genetic.evaluation import SequentialDispatcher
     from golem.core.optimisers.genetic.gp_optimizer import EvoGraphOptimizer
@@ -35,7 +50,9 @@ def run_search(evaluator, seed, *, max_attempts=MAX_ATTEMPTS, max_steps=MAX_STEP
     from golem.core.optimisers.genetic.operators.base_mutations import MutationTypesEnum
     from golem.core.optimisers.genetic.operators.crossover import CrossoverTypesEnum
     from golem.core.optimisers.genetic.operators.elitism import ElitismTypesEnum
-    from golem.core.optimisers.graph import OptGraph, OptNode
+    from golem.core.optimisers.genetic.operators.inheritance import GeneticSchemeTypesEnum
+    from golem.core.optimisers.genetic.operators.selection import SelectionTypesEnum
+    from golem.core.optimisers.graph import OptNode
     from golem.core.optimisers.objective import Objective
     from golem.core.optimisers.opt_node_factory import DefaultOptNodeFactory
     from golem.core.optimisers.optimization_parameters import GraphRequirements
@@ -47,6 +64,11 @@ def run_search(evaluator, seed, *, max_attempts=MAX_ATTEMPTS, max_steps=MAX_STEP
     evolution_steps = 0
     stop_detail = None
     rejected = []
+    branching = catalogue is not None
+    if max_attempts is None:
+        max_attempts = BRANCHING_MAX_ATTEMPTS if branching else MAX_ATTEMPTS
+    if max_steps is None:
+        max_steps = BRANCHING_MAX_STEPS if branching else MAX_STEPS
 
     class GroupedNodeFactory(DefaultOptNodeFactory):
         def exchange_node(self, node):
@@ -82,10 +104,13 @@ def run_search(evaluator, seed, *, max_attempts=MAX_ATTEMPTS, max_steps=MAX_STEP
             self.outcomes = []
             self.batches = []
             self.reused = 0
+            self.unknown_result_ids = []
             self.dispatcher_seconds = self.worker_seconds = 0.0
             self.interruption = None
 
         def evaluate_population(self, individuals):
+            if branching and self.interruption:
+                raise RuntimeError(self.interruption)
             dispatch_started = time.perf_counter()
             worker_before = self.worker_seconds
             unevaluated, scored = self.split_individuals_to_evaluate(individuals)
@@ -96,13 +121,21 @@ def run_search(evaluator, seed, *, max_attempts=MAX_ATTEMPTS, max_steps=MAX_STEP
                     break
                 if individual.uid not in self.ids:
                     attempt_id = len(self.ids)
-                    self.outcomes.append({"id": attempt_id, "graph": graph_record(individual.graph)})
+                    graph = graph_record(individual.graph)
+                    record = {"id": attempt_id, "graph": graph}
+                    if branching:
+                        graph_id = canonical_id(graph)
+                        record.update(
+                            graph_id=graph_id, graph=catalogue["graphs"][graph_id],
+                            edit=getattr(individual.graph, "benchmark_edit", None),
+                        )
+                    self.outcomes.append(record)
                     self.ids[individual.uid] = attempt_id
                     pending.append(individual)
             self.reused += len(scored)
             try:
                 return super().evaluate_population(pending + scored)
-            except Exception as exc:
+            except (Exception, KeyboardInterrupt) as exc:
                 self.interruption = error_message(exc)
                 raise
             finally:
@@ -142,7 +175,20 @@ def run_search(evaluator, seed, *, max_attempts=MAX_ATTEMPTS, max_steps=MAX_STEP
             worker_started = time.perf_counter()
             try:
                 outcome = evaluator.evaluate(self.current_id, record["graph"])
-            except Exception as exc:
+                if branching:
+                    reply_id = outcome.get("id")
+                    if type(reply_id) is not int or reply_id != self.current_id:
+                        if type(reply_id) is int:
+                            self.unknown_result_ids.append(reply_id)
+                        raise ValueError(f"Unexpected result ID {reply_id} for {self.current_id}")
+                    if ("fitness" in outcome) == ("error" in outcome):
+                        raise ValueError("Evaluator must return exactly one outcome")
+                    if "fitness" in outcome:
+                        fitness = outcome["fitness"]
+                        if type(fitness) not in (int, float) or not -1.0 <= fitness <= 0.0:
+                            outcome.pop("fitness")
+                            outcome["error"] = {"stage": "score", "message": "Invalid validation fitness"}
+            except (Exception, KeyboardInterrupt) as exc:
                 self.interruption = error_message(exc)
                 return None
             finally:
@@ -150,18 +196,28 @@ def run_search(evaluator, seed, *, max_attempts=MAX_ATTEMPTS, max_steps=MAX_STEP
             record.update(outcome)
             return outcome.get("fitness")
 
-    graphs = []
-    for graph in initial_graphs():
-        nodes = [OptNode(node) for node in graph["nodes"]]
-        for parent, child in graph["edges"]:
-            nodes[child].nodes_from.append(nodes[parent])
-        graphs.append(OptGraph(nodes))
+    def catalogue_mutation(graph, **_):
+        neighbors = catalogue["neighbors"][canonical_id(graph_record(graph))]
+        family = choice([family for family in EDIT_FAMILIES if neighbors[family]])
+        destination = opt_graph(catalogue["graphs"][choice(neighbors[family])])
+        destination.benchmark_edit = family
+        return destination
+
+    if branching:
+        starting_graphs = [catalogue["graphs"][graph_id] for graph_id in catalogue["starters"]]
+        if catalogue_sha256 is None:
+            catalogue_sha256 = hashlib.sha256((compact_json(catalogue) + "\n").encode()).hexdigest()
+    else:
+        starting_graphs = initial_graphs()
+    graphs = [opt_graph(record) for record in starting_graphs]
     params = GPAlgorithmParameters(
         pop_size=len(graphs), max_pop_size=len(graphs),
-        mutation_types=(MutationTypesEnum.single_change,), mutation_prob=1.0,
+        mutation_types=(catalogue_mutation if branching else MutationTypesEnum.single_change,), mutation_prob=1.0,
         crossover_types=(CrossoverTypesEnum.none,), crossover_prob=0.0,
         elitism_type=ElitismTypesEnum.none, variable_mutation_num=False,
         structural_diversity_frequency_check=-1,
+        selection_types=(SelectionTypesEnum.tournament,),
+        genetic_scheme_type=GeneticSchemeTypesEnum.generational,
     )
     params.seed = seed
     requirements = GraphRequirements(
@@ -169,6 +225,9 @@ def run_search(evaluator, seed, *, max_attempts=MAX_ATTEMPTS, max_steps=MAX_STEP
         timeout=None, early_stopping_iterations=max_steps + 1,
         show_progress=False, keep_history=True, history_dir=None,
     )
+    if branching:
+        requirements.start_depth = requirements.max_depth = 5
+        requirements.max_arity = 2
     generation_params = GraphGenerationParams(
         node_factory=GroupedNodeFactory(name for group in OPERATION_GROUPS for name in group),
     )
@@ -198,7 +257,7 @@ def run_search(evaluator, seed, *, max_attempts=MAX_ATTEMPTS, max_steps=MAX_STEP
     interruption = None
     try:
         optimizer.optimise(objective)
-    except Exception as exc:
+    except (Exception, KeyboardInterrupt) as exc:
         interruption = error_message(exc)
     search_finished = time.perf_counter()
     interruption = dispatcher.interruption or interruption
@@ -210,7 +269,7 @@ def run_search(evaluator, seed, *, max_attempts=MAX_ATTEMPTS, max_steps=MAX_STEP
         stop = "evaluation_limit"
     elif not scored:
         stop = "no_scored_parents"
-    elif evolution_steps == max_steps:
+    elif evolution_steps == max_steps and (not branching or stop_detail is None):
         stop = "generation_limit"
     else:
         stop = "optimizer_stopped"
@@ -230,10 +289,13 @@ def run_search(evaluator, seed, *, max_attempts=MAX_ATTEMPTS, max_steps=MAX_STEP
         "search_other_seconds": optimize_started - started,
         "final_refit_seconds": None, "final_score_seconds": None, "final_wall_seconds": None,
     }
-    if scored and not interruption:
+    if scored and not interruption and (not branching or stop in ("evaluation_limit", "generation_limit")):
         best = min(scored, key=lambda row: (row["fitness"], row["id"]))
         winner = {key: best[key] for key in ("id", "graph", "fitness")}
         winner_selected_unix_ns = time.time_ns()
+        if branching:
+            winner["graph_id"] = best["graph_id"]
+    if winner is not None and not branching:
         refit_started = time.perf_counter()
         try:
             refit = evaluator.evaluate(winner["id"], winner["graph"], refit=True)
@@ -253,6 +315,21 @@ def run_search(evaluator, seed, *, max_attempts=MAX_ATTEMPTS, max_steps=MAX_STEP
         curve.append({"attempt": row["id"] + 1, "best_validation_f1": best_f1,
                       "elapsed_search_seconds": row["elapsed_search_seconds"]})
     project = Path(__file__).resolve().parents[2]
+    policy = {
+        "policy": "native GOLEM tournament selection, single operation replacement, generational inheritance, "
+                  "no crossover or elitism, deduplication by individual UID, sequential cleanup and GC",
+    }
+    if branching:
+        policy = {
+            "catalogue_sha256": catalogue_sha256,
+            "starting_graphs": starting_graphs,
+            "policy": "native GOLEM tournament selection (passes through when all parents are requested), "
+                      "uniform available family and destination, fixed mutation probability 1, "
+                      "generational replacement, no crossover or elitism, deduplication by individual UID, "
+                      "sequential cleanup and GC",
+            "reproduction": "native GOLEM proportional controller retries toward 90% valid offspring, "
+                            "with a population limit of six",
+        }
     return {
         "implementation": "golem", "search_started_unix_ns": search_started_unix_ns,
         "winner_selected_unix_ns": winner_selected_unix_ns,
@@ -261,8 +338,7 @@ def run_search(evaluator, seed, *, max_attempts=MAX_ATTEMPTS, max_steps=MAX_STEP
             "irongolem_revision": git(project, "rev-parse", "HEAD"),
             "irongolem_dirty": bool(git(project, "status", "--porcelain")),
             "max_attempts": max_attempts, "max_steps": max_steps,
-            "policy": "native GOLEM tournament selection, single operation replacement, generational inheritance, "
-                      "no crossover or elitism, deduplication by individual UID, sequential cleanup and GC",
+            **policy,
         },
         "counts": {"attempted": len(records), "failed": len(records) - len(scored),
                    "successful": len(scored), "reused": dispatcher.reused},
@@ -270,7 +346,7 @@ def run_search(evaluator, seed, *, max_attempts=MAX_ATTEMPTS, max_steps=MAX_STEP
         "stop_detail": stop_detail, "evaluations": records, "winner": winner, "refit": refit,
         "generations": [[dispatcher.ids[ind.uid] for ind in generation]
                         for generation in optimizer.history.generations if generation.label != "final_choices"],
-        "rejected_graphs": rejected, "unknown_result_ids": [],
+        "rejected_graphs": rejected, "unknown_result_ids": dispatcher.unknown_result_ids,
         "batches": dispatcher.batches, "curve": curve, "timings": timings,
         "timing_notes": "Batch round trips measure in-process dispatcher wall time. Dispatcher overhead includes "
                         "native graph cleanup and garbage collection, outside shared FEDOT evaluation time.",
@@ -284,11 +360,23 @@ def main():
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--split-manifest", type=Path)
+    parser.add_argument("--branching-catalogue", type=Path)
     args = parser.parse_args()
+    if args.branching_catalogue and not args.split_manifest:
+        parser.error("--branching-catalogue requires --split-manifest")
     with tempfile.TemporaryDirectory(prefix="fedot-golem-pilot-") as directory:
         started = time.perf_counter()
         try:
-            evaluator = Evaluator(args.fedot_root, args.golem_root, Path(directory), args.split_manifest)
+            catalogue = None
+            catalogue_sha256 = None
+            if args.branching_catalogue:
+                catalogue_bytes = args.branching_catalogue.read_bytes()
+                catalogue_sha256 = hashlib.sha256(catalogue_bytes).hexdigest()
+                catalogue = parse_catalogue(catalogue_bytes)
+                evaluator = Evaluator(args.fedot_root, args.golem_root, Path(directory),
+                                      args.split_manifest, branching=True)
+            else:
+                evaluator = Evaluator(args.fedot_root, args.golem_root, Path(directory), args.split_manifest)
         except Exception as exc:
             report = {
                 "implementation": "golem", "stop_reason": "evaluator_startup_failed",
@@ -296,12 +384,17 @@ def main():
                 "counts": dict.fromkeys(("attempted", "successful", "failed", "reused"), 0),
                 "winner": None, "refit": None,
             }
+            if args.branching_catalogue:
+                report["manifest"] = {
+                    "search_seed": args.seed, "catalogue_sha256": catalogue_sha256,
+                    "max_attempts": BRANCHING_MAX_ATTEMPTS, "max_steps": BRANCHING_MAX_STEPS,
+                }
         else:
             evaluator_startup = time.perf_counter() - started
-            report = run_search(evaluator, args.seed)
+            report = run_search(evaluator, args.seed, catalogue=catalogue, catalogue_sha256=catalogue_sha256)
             report["timings"]["startup_seconds"] += evaluator_startup
     args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
-    if report["winner"] is None or "error" in report["refit"]:
+    if report["winner"] is None or (report["refit"] is not None and "error" in report["refit"]):
         print(f"FEDOT pilot recorded a failed run in {args.output}", file=sys.stderr)
         return 1
     print(args.output)

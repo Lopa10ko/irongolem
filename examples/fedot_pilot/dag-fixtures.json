@@ -1,0 +1,134 @@
+{
+  "deep_linear": {
+    "nodes": [
+      {
+        "name": "scaling",
+        "params": {}
+      },
+      {
+        "name": "poly_features",
+        "params": {}
+      },
+      {
+        "name": "normalization",
+        "params": {}
+      },
+      {
+        "name": "scaling",
+        "params": {}
+      },
+      {
+        "name": "logit",
+        "params": {}
+      }
+    ],
+    "edges": [
+      [
+        0,
+        1
+      ],
+      [
+        1,
+        2
+      ],
+      [
+        2,
+        3
+      ],
+      [
+        3,
+        4
+      ]
+    ]
+  },
+  "polynomial_starter": {
+    "nodes": [
+      {
+        "name": "scaling",
+        "params": {}
+      },
+      {
+        "name": "poly_features",
+        "params": {}
+      },
+      {
+        "name": "logit",
+        "params": {}
+      }
+    ],
+    "edges": [
+      [
+        0,
+        1
+      ],
+      [
+        1,
+        2
+      ]
+    ]
+  },
+  "independent_branches": {
+    "nodes": [
+      {
+        "name": "scaling",
+        "params": {}
+      },
+      {
+        "name": "normalization",
+        "params": {}
+      },
+      {
+        "name": "knn",
+        "params": {}
+      }
+    ],
+    "edges": [
+      [
+        0,
+        2
+      ],
+      [
+        1,
+        2
+      ]
+    ]
+  },
+  "shared_ancestor": {
+    "nodes": [
+      {
+        "name": "scaling",
+        "params": {}
+      },
+      {
+        "name": "poly_features",
+        "params": {}
+      },
+      {
+        "name": "normalization",
+        "params": {}
+      },
+      {
+        "name": "logit",
+        "params": {}
+      }
+    ],
+    "edges": [
+      [
+        0,
+        1
+      ],
+      [
+        0,
+        2
+      ],
+      [
+        1,
+        3
+      ],
+      [
+        2,
+        3
+      ]
+    ]
+  }
+}

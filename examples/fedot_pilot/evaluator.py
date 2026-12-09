@@ -6,6 +6,7 @@ import random
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from importlib.metadata import distributions
 from pathlib import Path
 
@@ -54,14 +55,14 @@ def initial_graphs():
 
 
 class Evaluator:
-    def __init__(self, fedot_root, golem_root, cache_path, split_manifest=None):
+    def __init__(self, fedot_root, golem_root, cache_path, split_manifest=None, *, branching=False):
         fedot_root, golem_root = Path(fedot_root).resolve(), Path(golem_root).resolve()
         verify_checkout(fedot_root, FEDOT_REVISION)
         verify_checkout(golem_root, GOLEM_REVISION)
         for key in THREAD_VARS:
             os.environ[key] = "1"
         os.environ["CACHE_PATH"] = str(Path(cache_path).resolve())
-        os.environ["MPLCONFIGDIR"] = str(Path(cache_path).resolve() / "matplotlib")
+        os.environ.setdefault("MPLCONFIGDIR", str(Path(cache_path).resolve() / "matplotlib"))
         sys.dont_write_bytecode = True
         sys.path[:0] = [str(fedot_root), str(golem_root)]
         golem_source = verify_import("golem", golem_root)
@@ -84,6 +85,7 @@ class Evaluator:
         Backend().set("cpu")
         self.np, self.torch = np, torch
         self.metric, self.task = F1, Task(TaskTypesEnum.classification)
+        self.branching = branching
         self.frozen = FrozenSplit(split_manifest) if split_manifest is not None else None
         if self.frozen is None:
             self.features, self.targets = load_wine(return_X_y=True)
@@ -121,15 +123,16 @@ class Evaluator:
             "python": sys.version,
             "python_executable": sys.executable,
             "dependencies": sorted({f"{dist.metadata['Name']}=={dist.version}" for dist in distributions()}),
-            "operation_groups": OPERATION_GROUPS,
+            "operation_groups": (("scaling", "normalization", "poly_features"), OPERATION_GROUPS[1])
+            if branching else OPERATION_GROUPS,
             "starting_graphs": initial_graphs(),
             "model_settings": "pinned operation defaults",
             "fit_seed": FIT_SEED,
             "backend": "cpu",
             "workers": 1,
             "threads": dict.fromkeys(THREAD_VARS, 1) | {"torch": 1, "torch_interop": 1},
-            "max_attempts": MAX_ATTEMPTS,
-            "max_steps": MAX_STEPS,
+            "max_attempts": 60 if branching else MAX_ATTEMPTS,
+            "max_steps": 9 if branching else MAX_STEPS,
         }
 
     def restore(self, graph):
@@ -138,16 +141,22 @@ class Evaluator:
         from golem.core.optimisers.graph import OptGraph, OptNode
 
         nodes, edges = graph["nodes"], graph["edges"]
-        if len(nodes) != 2 or len(edges) != 1 or sorted(edges[0]) != [0, 1]:
+        if self.branching:
+            from dag_evaluator import verify_branching_shape
+
+            verify_branching_shape(nodes, edges)
+        elif len(nodes) != 2 or len(edges) != 1 or sorted(edges[0]) != [0, 1]:
             raise ValueError("Expected two pipeline nodes and one parent-to-child edge")
         opt_nodes = [OptNode({"name": node["name"], "params": dict(node["params"])}) for node in nodes]
-        parent, child = edges[0]
-        opt_nodes[child].nodes_from.append(opt_nodes[parent])
+        for parent, child in edges:
+            opt_nodes[child].nodes_from.append(opt_nodes[parent])
         pipeline = PipelineAdapter().restore(OptGraph(opt_nodes))
         if not verify_pipeline(pipeline, task_type=self.task.task_type, raise_on_failure=True):
             raise ValueError("FEDOT rejected the pipeline")
-        if (pipeline.root_node.nodes_from[0].name not in OPERATION_GROUPS[0]
-                or pipeline.root_node.name not in OPERATION_GROUPS[1]):
+        if not self.branching and (
+            pipeline.root_node.nodes_from[0].name not in OPERATION_GROUPS[0]
+            or pipeline.root_node.name not in OPERATION_GROUPS[1]
+        ):
             raise ValueError("Pipeline operation is outside the pilot search space")
         pipeline.replace_n_jobs_in_nodes(1)
         return pipeline
@@ -168,15 +177,46 @@ class Evaluator:
             task=self.task, data_type=DataTypesEnum.table,
         )
 
-    def evaluate(self, individual_id, graph, *, refit=False, capture_graph=False):
+    @contextmanager
+    def fit_rng(self):
+        from golem.utilities.random import RandomStateHandler
+
+        rng = random.getstate(), self.np.random.get_state(), self.torch.random.get_rng_state()
+        model_seed = RandomStateHandler.MODEL_FITTING_SEED
+        try:
+            RandomStateHandler.MODEL_FITTING_SEED = FIT_SEED
+            random.seed(FIT_SEED)
+            self.np.random.seed(FIT_SEED)
+            self.torch.random.default_generator.manual_seed(FIT_SEED)
+            yield
+        finally:
+            RandomStateHandler.MODEL_FITTING_SEED = model_seed
+            random.setstate(rng[0])
+            self.np.random.set_state(rng[1])
+            self.torch.random.set_rng_state(rng[2])
+
+    def measure(self, data, targets, labels):
         from dataclasses import replace
 
-        from fedot.core.data.merge.data_merger import DataMerger
         from fedot.core.data.tensor_data.tensor_data import TensorData
         from fedot.core.repository.dataset_types import DataTypesEnum
 
-        train = self.splits["train"]
-        score = self.splits["validation"]
+        reference = TensorData(
+            features=self.torch.as_tensor(data.features),
+            target=self.torch.as_tensor(targets),
+            idx=data.idx, task=self.task, data_type=DataTypesEnum.tabular,
+        )
+        fitness = float(self.metric.metric(reference, replace(
+            reference, target=None, predict=self.torch.as_tensor(labels)
+        )))
+        if not -1.0 <= fitness <= 0.0:
+            raise ValueError(f"FEDOT returned invalid fitness {fitness}")
+        return fitness
+
+    def evaluate(self, individual_id, graph, *, refit=False, capture_graph=False, row_fault=None):
+        from dag_evaluator import DagExecution
+
+        train, score = self.splits["train"], self.splits["validation"]
         if refit:
             train = sorted(train + score)
             score = self.splits["test"]
@@ -186,76 +226,54 @@ class Evaluator:
         }
         started = time.perf_counter()
         stage, phase_started = "validation", started
-        rng = random.getstate(), self.np.random.get_state(), self.torch.random.get_rng_state()
+        execution = None
         try:
-            random.seed(FIT_SEED)
-            self.np.random.seed(FIT_SEED)
-            self.torch.random.default_generator.manual_seed(FIT_SEED)
-            pipeline = self.restore(graph)
-            classifier = pipeline.root_node
-            preprocessor = classifier.nodes_from[0]
-            if capture_graph:
-                supplied = {node["name"]: node["params"] for node in graph["nodes"]}
-                result["restored_graph"] = {
-                    "nodes": [{"name": node.name, "params": {
-                        key: node.parameters[key] for key in supplied[node.name]
-                    }} for node in (preprocessor, classifier)],
-                    "edges": [[0, 1]],
-                }
-            training = self.inputs(train, True)
-            stage, phase_started = "fit", time.perf_counter()
-            result.update(fit_started=True, fit_rows=train)
-            # shortcut: the refactor's legacy operations take InputData. Use Pipeline.fit when they accept TensorData.
-            fitted_preprocessor, trained_output = preprocessor.operation.fit(preprocessor.parameters, training)
-            fitted_classifier, _ = classifier.operation.fit(
-                classifier.parameters, DataMerger.get([trained_output]).merge()
-            )
-            result.update(fit_completed=True, fit_seconds=time.perf_counter() - phase_started)
-            stage, phase_started = "score", time.perf_counter()
-            result["score_rows"] = score
-            holdout_targets = None
-            if refit and self.frozen is not None:
-                result["holdout_opened_unix_ns"] = time.time_ns()
-                holdout_features, holdout_targets = self.frozen.partition("test")
-                prediction_data = self.input_data(score, holdout_features, None)
-            else:
-                prediction_data = self.inputs(score, False)
-            transformed = preprocessor.operation.predict(
-                fitted_preprocessor, prediction_data, params=preprocessor.parameters,
-            )
-            output = classifier.operation.predict(
-                fitted_classifier, DataMerger.get([transformed]).merge(),
-                params=classifier.parameters, output_mode=self.metric.output_mode,
-            )
-            labels = dict(zip(output.idx.tolist(), output.predict.reshape(-1).tolist(), strict=True))
-            if len(output.idx) != len(score) or set(labels) != set(score):
-                raise ValueError("FEDOT predictions do not match the requested row IDs")
-            ordered_labels = [int(labels[row]) for row in score]
-            reference = TensorData(
-                features=self.torch.as_tensor(prediction_data.features),
-                target=self.torch.as_tensor(
-                    self.targets[score] if holdout_targets is None else holdout_targets
-                ),
-                idx=self.np.asarray(score), task=self.task, data_type=DataTypesEnum.tabular,
-            )
-            fitness = float(self.metric.metric(reference, replace(
-                reference, target=None, predict=self.torch.as_tensor(ordered_labels)
-            )))
-            if not -1.0 <= fitness <= 0.0:
-                raise ValueError(f"FEDOT returned invalid fitness {fitness}")
-            result["predictions"] = [
-                {"row_id": row, "label": label} for row, label in zip(score, ordered_labels)
-            ]
-            result["test_f1" if refit else "fitness"] = -fitness if refit else fitness
+            with self.fit_rng():
+                if self.branching and refit:
+                    raise ValueError("Branching evaluation is development-only")
+                pipeline = self.restore(graph)
+                execution = DagExecution(pipeline, trace=capture_graph and self.branching, row_fault=row_fault)
+                if capture_graph and not self.branching:
+                    supplied = {node["name"]: node["params"] for node in graph["nodes"]}
+                    result["restored_graph"] = {
+                        "nodes": [{"name": node.name, "params": {
+                            key: node.parameters[key] for key in supplied[node.name]
+                        }} for node in (pipeline.root_node.nodes_from[0], pipeline.root_node)],
+                        "edges": [[0, 1]],
+                    }
+                training = self.inputs(train, True)
+                stage, phase_started = "fit", time.perf_counter()
+                result.update(fit_started=True, fit_rows=train)
+                execution.execute(training, fitting=True)
+                result.update(fit_completed=True, fit_seconds=time.perf_counter() - phase_started)
+                stage, phase_started = "score", time.perf_counter()
+                result["score_rows"] = score
+                holdout_targets = None
+                if refit and self.frozen is not None:
+                    result["holdout_opened_unix_ns"] = time.time_ns()
+                    holdout_features, holdout_targets = self.frozen.partition("test")
+                    prediction_data = self.input_data(score, holdout_features, None)
+                else:
+                    prediction_data = self.inputs(score, False)
+                output = execution.execute(prediction_data, fitting=False)
+                labels = [int(label) for label in output.predict.reshape(-1)]
+                fitness = self.measure(
+                    prediction_data, self.targets[score] if holdout_targets is None else holdout_targets, labels,
+                )
+                result["predictions"] = [
+                    {"row_id": row, "label": label} for row, label in zip(score, labels, strict=True)
+                ]
+                result["test_f1" if refit else "fitness"] = -fitness if refit else fitness
         except Exception as exc:
             result["error"] = {"stage": stage, "message": f"{type(exc).__name__}: {exc}"}
         finally:
             if stage != "validation":
                 result[f"{stage}_seconds"] = time.perf_counter() - phase_started
-            random.setstate(rng[0])
-            self.np.random.set_state(rng[1])
-            self.torch.random.set_rng_state(rng[2])
             result["evaluation_other_seconds"] = max(
                 0.0, time.perf_counter() - started - result["fit_seconds"] - result["score_seconds"]
             )
+            if execution is not None:
+                result.update(node_fits=execution.node_fits, node_predictions=execution.node_predictions)
+                if self.branching and capture_graph:
+                    result.update(root_matrices=execution.root_matrices, shuffled_inputs=execution.shuffled_inputs)
         return result
