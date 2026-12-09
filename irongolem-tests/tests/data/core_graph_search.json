@@ -1,0 +1,111 @@
+{
+  "reference": {
+    "revision": "ae07c3046c6d1c320382fb160b1be80429938f39",
+    "verification": "golem/core/dag/verification_rules.py:DEFAULT_DAG_RULES",
+    "update_node": "golem/core/dag/linked_graph.py:LinkedGraph.update_node",
+    "delete_node": "golem/core/dag/linked_graph.py:LinkedGraph.delete_node",
+    "fitness": "golem/core/optimisers/objective/objective.py:Objective"
+  },
+  "operations": ["A", "B"],
+  "target_operation": "A",
+  "starting_graphs": [
+    {
+      "label": "shared-parent",
+      "nodes": [
+        {"name": "A", "params": {"window": [3, 5], "with_mean": true}},
+        {"name": "B", "params": {}},
+        {"name": "B", "params": {}},
+        {"name": "B", "params": {}}
+      ],
+      "edges": [[0, 1], [0, 2], [1, 3], [2, 3]],
+      "fitness": 3
+    },
+    {
+      "label": "chain",
+      "nodes": [
+        {"name": "B", "params": {"depth": 2}},
+        {"name": "B", "params": {}},
+        {"name": "A", "params": {}}
+      ],
+      "edges": [[0, 1], [1, 2]],
+      "fitness": 2
+    },
+    {
+      "label": "two-roots",
+      "nodes": [
+        {"name": "B", "params": {}},
+        {"name": "B", "params": {}},
+        {"name": "A", "params": {}},
+        {"name": "B", "params": {}}
+      ],
+      "edges": [[0, 1], [1, 2], [1, 3]],
+      "fitness": 3
+    },
+    {
+      "label": "fork",
+      "nodes": [
+        {"name": "A", "params": {}},
+        {"name": "B", "params": {}},
+        {"name": "B", "params": {}}
+      ],
+      "edges": [[0, 1], [0, 2]],
+      "fitness": 2
+    },
+    {
+      "label": "single-node",
+      "nodes": [{"name": "B", "params": {}}],
+      "edges": [],
+      "fitness": 1
+    }
+  ],
+  "edits": [
+    {
+      "label": "replace-single-node",
+      "input": "single-node",
+      "operation": "update_node",
+      "node": 0,
+      "replacement": {"name": "A", "params": {}},
+      "expected": {
+        "nodes": [{"name": "A", "params": {}}],
+        "edges": [],
+        "fitness": 0,
+        "valid": true
+      }
+    },
+    {
+      "label": "reconnect-single-child",
+      "input": "chain",
+      "operation": "delete_node",
+      "node": 1,
+      "reconnect": "single",
+      "expected": {
+        "nodes": [
+          {"name": "B", "params": {"depth": 2}},
+          {"name": "A", "params": {}}
+        ],
+        "edges": [[0, 1]],
+        "fitness": 1,
+        "valid": true
+      }
+    },
+    {
+      "label": "leave-multiple-children-disconnected",
+      "input": "two-roots",
+      "operation": "delete_node",
+      "node": 1,
+      "reconnect": "single",
+      "expected": {
+        "nodes": [
+          {"name": "B", "params": {}},
+          {"name": "A", "params": {}},
+          {"name": "B", "params": {}}
+        ],
+        "edges": [],
+        "fitness": 2,
+        "valid": false
+      }
+    }
+  ],
+  "expected_initial_best": {"label": "single-node", "fitness": 1},
+  "expected_trace_best": {"label": "replace-single-node", "fitness": 0}
+}

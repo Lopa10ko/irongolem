@@ -20,6 +20,8 @@ use irongolem::golem::optimisers::objective::ObjectiveEvaluate;
 use serde::{Deserialize, Serialize};
 use test_support::fixtures::{custom_initial_graphs, custom_objective, CustomDirectAdapter};
 
+mod bench_core;
+
 const SCHEMA: &str = "irongolem.bench.custom.v1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -66,7 +68,9 @@ struct BenchReport {
 
 struct Cli {
     trials: usize,
+    mode: String,
     generations: usize,
+    max_evaluations: usize,
     pop_size: usize,
     n_jobs: i32,
     timeout_seconds: Option<f64>,
@@ -84,12 +88,14 @@ impl Cli {
         }
 
         let mut trials = 5usize;
+        let mut mode = String::from("custom");
         let mut generations = 10usize;
+        let mut max_evaluations = 80usize;
         let mut pop_size = 5usize;
         let mut n_jobs = 1i32;
         let mut timeout_seconds = None;
         let mut seed_start = 1u64;
-        let mut output = PathBuf::from("examples/results/rust_custom.json");
+        let mut output = None;
         let mut compare = None;
 
         let mut i = 0;
@@ -98,8 +104,17 @@ impl Cli {
                 "--trials" => {
                     trials = parse_next(&args, &mut i, "--trials")?;
                 }
+                "--mode" => {
+                    mode = require_next(&args, &mut i, "--mode")?.to_owned();
+                    if !matches!(mode.as_str(), "custom" | "core-trace" | "core-search") {
+                        return Err(format!("Unknown benchmark mode {mode}"));
+                    }
+                }
                 "--generations" => {
                     generations = parse_next(&args, &mut i, "--generations")?;
+                }
+                "--max-evaluations" => {
+                    max_evaluations = parse_next(&args, &mut i, "--max-evaluations")?;
                 }
                 "--pop-size" => {
                     pop_size = parse_next(&args, &mut i, "--pop-size")?;
@@ -115,7 +130,7 @@ impl Cli {
                     seed_start = parse_next(&args, &mut i, "--seed-start")?;
                 }
                 "--output" => {
-                    output = PathBuf::from(require_next(&args, &mut i, "--output")?);
+                    output = Some(PathBuf::from(require_next(&args, &mut i, "--output")?));
                 }
                 "--compare" => {
                     let a = require_next(&args, &mut i, "--compare")?;
@@ -131,9 +146,18 @@ impl Cli {
             i += 1;
         }
 
+        let output = output.unwrap_or_else(|| {
+            if mode == "custom" {
+                PathBuf::from("examples/results/rust_custom.json")
+            } else {
+                PathBuf::from(format!("examples/results/{mode}-rust.json"))
+            }
+        });
         Ok(Self {
             trials,
+            mode,
             generations,
+            max_evaluations,
             pop_size,
             n_jobs,
             timeout_seconds,
@@ -168,8 +192,10 @@ Usage:
   cargo run -p irongolem-bench --release -- --compare a.json b.json
 
 Options:
+  --mode MODE            custom, core-trace, or core-search (default: custom)
   --trials N             number of independent seeds (default: 5)
   --generations N        evolution generations (default: 10)
+  --max-evaluations N    evaluation attempt cap in core-search mode (default: 80)
   --pop-size N           population size (default: 5)
   --n-jobs N             1 = sequential, -1 = all cores (default: 1)
   --timeout-seconds S    wall-clock cap; 0 disables (default: disabled)
@@ -319,15 +345,18 @@ fn fmt_opt(v: Option<f64>) -> String {
 }
 
 fn compare_reports(left_path: &Path, right_path: &Path) -> Result<(), String> {
-    let left: BenchReport = serde_json::from_str(
-        &fs::read_to_string(left_path).map_err(|e| format!("read {}: {e}", left_path.display()))?,
-    )
-    .map_err(|e| format!("parse {}: {e}", left_path.display()))?;
-    let right: BenchReport = serde_json::from_str(
-        &fs::read_to_string(right_path)
-            .map_err(|e| format!("read {}: {e}", right_path.display()))?,
-    )
-    .map_err(|e| format!("parse {}: {e}", right_path.display()))?;
+    let read = |path: &Path| -> Result<serde_json::Value, String> {
+        let contents =
+            fs::read_to_string(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        serde_json::from_str(&contents).map_err(|e| format!("parse {}: {e}", path.display()))
+    };
+    let left = read(left_path)?;
+    let right = read(right_path)?;
+    if left["schema"] == bench_core::SCHEMA || right["schema"] == bench_core::SCHEMA {
+        return bench_core::compare(left, right);
+    }
+    let left: BenchReport = serde_json::from_value(left).map_err(|e| e.to_string())?;
+    let right: BenchReport = serde_json::from_value(right).map_err(|e| e.to_string())?;
 
     println!(
         "{:<22} {:>16} {:>16}",
@@ -397,6 +426,9 @@ fn main() -> Result<(), String> {
     if let Some((a, b)) = cli.compare {
         return compare_reports(&a, &b);
     }
+    if cli.mode != "custom" {
+        return write_report(&cli.output, &bench_core::run(&cli)?);
+    }
 
     let params = BenchParams {
         pop_size: cli.pop_size,
@@ -431,13 +463,17 @@ fn main() -> Result<(), String> {
         trials,
     };
 
-    if let Some(parent) = cli.output.parent() {
+    write_report(&cli.output, &report)
+}
+
+fn write_report(path: &Path, report: &impl Serialize) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent).map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
         }
     }
-    let json = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
-    fs::write(&cli.output, json).map_err(|e| format!("write {}: {e}", cli.output.display()))?;
-    eprintln!("wrote {}", cli.output.display());
+    let json = serde_json::to_string_pretty(report).map_err(|e| e.to_string())?;
+    fs::write(path, json).map_err(|e| format!("write {}: {e}", path.display()))?;
+    eprintln!("wrote {}", path.display());
     Ok(())
 }

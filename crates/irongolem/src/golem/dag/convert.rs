@@ -1,53 +1,146 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::linked_graph::Graph;
+use super::graph_delegate::GraphDelegate;
+use super::linked_graph::{Graph, LinkedGraph};
+use super::linked_graph_node::{LinkedGraphNode, NodeContent};
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ConvertedNode {
     pub name: String,
     pub params: BTreeMap<String, Value>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ConvertedGraph {
     pub nodes: Vec<ConvertedNode>,
     pub edges: Vec<(usize, usize)>,
 }
 
-pub fn graph_structure_as_digraph<G: Graph + ?Sized>(graph: &G) -> ConvertedGraph {
-    let nodes = graph.nodes();
-    let ptr_to_idx: HashMap<usize, usize> = nodes
-        .iter()
-        .enumerate()
-        .map(|(i, n)| (Arc::as_ptr(n) as usize, i))
-        .collect();
+impl ConvertedGraph {
+    /// Copies operation data and edges in the graph's node order.
+    pub fn from_graph<G: Graph + ?Sized>(graph: &G) -> Result<Self, String> {
+        let nodes = graph.nodes();
+        let ptr_to_idx: HashMap<_, _> = nodes
+            .iter()
+            .enumerate()
+            .map(|(i, node)| (Arc::as_ptr(node), i))
+            .collect();
+        let mut converted_nodes = Vec::with_capacity(nodes.len());
+        let mut edges = Vec::new();
 
-    let converted_nodes: Vec<ConvertedNode> = nodes
-        .iter()
-        .map(|n| {
-            let n = n.read().unwrap();
-            ConvertedNode {
-                name: n.content.name.clone(),
-                params: n.content.params.clone(),
+        for (child, node) in nodes.iter().enumerate() {
+            let node = node
+                .read()
+                .map_err(|_| format!("Cannot read graph node {child}"))?;
+            converted_nodes.push(ConvertedNode {
+                name: node.content.name.clone(),
+                params: node.content.params.clone(),
+            });
+            for parent in &node.nodes_from {
+                let &parent = ptr_to_idx
+                    .get(&Arc::as_ptr(parent))
+                    .ok_or_else(|| format!("Graph node {child} has a parent outside the graph"))?;
+                edges.push((parent, child));
             }
-        })
-        .collect();
-
-    let mut edges = Vec::new();
-    for (child_idx, node) in nodes.iter().enumerate() {
-        for parent in node.read().unwrap().nodes_from.iter() {
-            let parent_idx = ptr_to_idx[&(Arc::as_ptr(parent) as usize)];
-            edges.push((parent_idx, child_idx));
         }
+
+        Ok(Self {
+            nodes: converted_nodes,
+            edges,
+        })
     }
 
-    ConvertedGraph {
-        nodes: converted_nodes,
-        edges,
+    /// Builds a private linked graph after checking the indexed DAG.
+    pub fn to_dag(&self) -> Result<GraphDelegate, String> {
+        let parents = self.dag_parents()?;
+        let nodes: Vec<_> = self
+            .nodes
+            .iter()
+            .map(|node| {
+                LinkedGraphNode::new(NodeContent::with_params(
+                    node.name.clone(),
+                    node.params.clone(),
+                ))
+            })
+            .collect();
+        for (node, parent_indices) in nodes.iter().zip(parents) {
+            node.write().unwrap().nodes_from = parent_indices
+                .iter()
+                .map(|&parent| nodes[parent].clone())
+                .collect();
+        }
+
+        let mut graph = GraphDelegate::empty();
+        *graph.operator_mut() = LinkedGraph::from_linked_nodes(nodes);
+        Ok(graph)
     }
+
+    pub(crate) fn validate_dag(&self) -> Result<(), String> {
+        self.dag_parents().map(drop)
+    }
+
+    fn dag_parents(&self) -> Result<Vec<Vec<usize>>, String> {
+        let count = self.nodes.len();
+        if count == 0 {
+            return Err("Graph has no nodes".into());
+        }
+
+        let mut parents = vec![Vec::new(); count];
+        let mut children = vec![Vec::new(); count];
+        let mut edges = HashSet::with_capacity(self.edges.len());
+        for &(parent, child) in &self.edges {
+            if parent >= count || child >= count {
+                return Err(format!(
+                    "Graph edge ({parent}, {child}) has an invalid endpoint"
+                ));
+            }
+            if !edges.insert((parent, child)) {
+                return Err(format!("Graph has duplicate edge ({parent}, {child})"));
+            }
+            parents[child].push(parent);
+            children[parent].push(child);
+        }
+
+        let mut incoming: Vec<_> = parents.iter().map(Vec::len).collect();
+        let mut ready: Vec<_> = (0..count).filter(|&node| incoming[node] == 0).collect();
+        let mut visited = 0;
+        while let Some(node) = ready.pop() {
+            visited += 1;
+            for &child in &children[node] {
+                incoming[child] -= 1;
+                if incoming[child] == 0 {
+                    ready.push(child);
+                }
+            }
+        }
+        if visited != count {
+            return Err("Graph has a cycle".into());
+        }
+
+        let mut reachable = vec![false; count];
+        reachable[0] = true;
+        let mut pending = vec![0];
+        while let Some(node) = pending.pop() {
+            for &neighbour in parents[node].iter().chain(&children[node]) {
+                if !reachable[neighbour] {
+                    reachable[neighbour] = true;
+                    pending.push(neighbour);
+                }
+            }
+        }
+        if reachable.contains(&false) {
+            return Err("Graph has disconnected nodes".into());
+        }
+        Ok(parents)
+    }
+}
+
+pub fn graph_structure_as_digraph<G: Graph + ?Sized>(graph: &G) -> ConvertedGraph {
+    ConvertedGraph::from_graph(graph).expect("Could not read the graph structure")
 }
 
 fn nodes_match(a: &ConvertedNode, b: &ConvertedNode) -> bool {

@@ -1,0 +1,429 @@
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use irongolem::golem::dag::{
+    ConvertedGraph, ConvertedNode, Graph, GraphDelegate, LinkedGraphNode, ReconnectType,
+};
+use irongolem::golem::optimisers::genetic::{
+    evaluate_sequential, optimise_bounded, EvaluationCounts, EvaluationResult, GraphSource,
+    RunReport, SearchConfig, StopReason,
+};
+use serde_json::Value;
+
+fn fixture() -> Value {
+    serde_json::from_str(include_str!("../../data/core_graph_search.json")).unwrap()
+}
+
+fn starting_graph(fixture: &Value, label: &str) -> ConvertedGraph {
+    let graph = fixture["starting_graphs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|graph| graph["label"] == label)
+        .unwrap();
+    serde_json::from_value(graph.clone()).unwrap()
+}
+
+#[test]
+fn graph_round_trip_preserves_parameters_edges_and_shared_parents() {
+    let fixture = fixture();
+    for case in fixture["starting_graphs"].as_array().unwrap() {
+        let expected: ConvertedGraph = serde_json::from_value(case.clone()).unwrap();
+        let graph = expected.to_dag().unwrap();
+        assert_eq!(ConvertedGraph::from_graph(&graph).unwrap(), expected);
+    }
+
+    let graph = starting_graph(&fixture, "shared-parent").to_dag().unwrap();
+    let nodes = graph.nodes();
+    assert!(Arc::ptr_eq(
+        &nodes[1].read().unwrap().nodes_from[0],
+        &nodes[0]
+    ));
+    assert!(Arc::ptr_eq(
+        &nodes[2].read().unwrap().nodes_from[0],
+        &nodes[0]
+    ));
+    assert_eq!(
+        starting_graph(&fixture, "two-roots")
+            .to_dag()
+            .unwrap()
+            .root_nodes()
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn checked_import_rejects_malformed_or_invalid_dags() {
+    let fixture = fixture();
+    let graph = starting_graph(&fixture, "chain");
+    for edges in [
+        vec![(3, 0)],
+        vec![(0, 3)],
+        vec![(0, 0), (0, 1), (1, 2)],
+        vec![(0, 1), (1, 0), (1, 2)],
+        vec![(0, 1), (0, 1), (1, 2)],
+        vec![(0, 1)],
+    ] {
+        let invalid = ConvertedGraph {
+            nodes: graph.nodes.clone(),
+            edges,
+        };
+        assert!(invalid.to_dag().is_err(), "{invalid:?}");
+    }
+    let empty = ConvertedGraph {
+        nodes: Vec::new(),
+        edges: Vec::new(),
+    };
+    assert!(empty.to_dag().is_err());
+}
+
+#[test]
+fn checked_export_rejects_a_parent_outside_the_graph() {
+    let node = LinkedGraphNode::from_name("B");
+    let graph = GraphDelegate::new(node.clone());
+    node.write()
+        .unwrap()
+        .nodes_from
+        .push(LinkedGraphNode::from_name("A"));
+    assert!(ConvertedGraph::from_graph(&graph).is_err());
+}
+
+#[test]
+fn delete_with_single_reconnects_only_the_single_child_case() {
+    let fixture = fixture();
+    for edit in fixture["edits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|edit| edit["operation"] == "delete_node")
+    {
+        let input = starting_graph(&fixture, edit["input"].as_str().unwrap());
+        let mut graph = input.to_dag().unwrap();
+        let untouched = input.to_dag().unwrap();
+        let index = edit["node"].as_u64().unwrap() as usize;
+        graph.delete_node(&graph.nodes()[index], ReconnectType::Single);
+
+        let expected: ConvertedGraph = serde_json::from_value(edit["expected"].clone()).unwrap();
+        let actual = ConvertedGraph::from_graph(&graph).unwrap();
+        assert_eq!(actual, expected, "{}", edit["label"]);
+        assert_eq!(
+            actual.to_dag().is_ok(),
+            edit["expected"]["valid"].as_bool().unwrap()
+        );
+        assert_eq!(ConvertedGraph::from_graph(&untouched).unwrap(), input);
+    }
+}
+
+fn config(max_generations: usize, max_evaluations: usize) -> SearchConfig {
+    SearchConfig {
+        seed: 1,
+        max_generations,
+        max_evaluations,
+        operations: vec!["A".into(), "B".into()],
+    }
+}
+
+fn score(graph: &ConvertedGraph) -> f64 {
+    graph.nodes.iter().filter(|node| node.name != "A").count() as f64
+}
+
+fn run_reference(initial: &[ConvertedGraph], config: &SearchConfig) -> RunReport {
+    optimise_bounded(
+        initial,
+        config,
+        |_| true,
+        |batch| evaluate_sequential(batch, |graph| Ok(score(graph))),
+    )
+}
+
+#[test]
+fn two_generations_find_the_known_winner_without_mutating_the_input() {
+    let fixture = fixture();
+    let initial = [starting_graph(&fixture, "single-node")];
+    let report = run_reference(&initial, &config(2, 5));
+
+    assert_eq!(report.stop_reason, StopReason::GenerationLimit);
+    assert_eq!(report.evolution_steps, 2);
+    assert_eq!(report.generations, [vec![0], vec![1], vec![1]]);
+    assert_eq!(
+        report.counts,
+        EvaluationCounts {
+            attempted: 3,
+            successful: 3,
+            failed: 0,
+            reused: 1,
+        }
+    );
+    let best = report.best().unwrap();
+    assert_eq!(best.fitness, Ok(0.0));
+    assert_eq!(best.parent_id, Some(0));
+    assert_eq!(best.graph.nodes[0].name, "A");
+    assert_eq!(report.evaluations[2].parent_id, Some(best.id));
+    assert_eq!(report.evaluations[2].fitness, Ok(1.0));
+    assert_eq!(initial[0], starting_graph(&fixture, "single-node"));
+}
+
+#[test]
+fn seeded_runs_reproduce_the_full_history_with_multiple_parents() {
+    let fixture = fixture();
+    let initial: Vec<ConvertedGraph> = fixture["starting_graphs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|case| serde_json::from_value(case.clone()).unwrap())
+        .collect();
+    let expected_input = initial.clone();
+
+    let first = run_reference(&initial, &config(2, 30));
+    let second = run_reference(&initial, &config(2, 30));
+
+    assert_eq!(first, second);
+    assert_eq!(first.evolution_steps, 2);
+    assert_eq!(first.counts.attempted, 15);
+    assert!(first.best().unwrap().fitness.as_ref().unwrap() <= &1.0);
+    assert_eq!(initial, expected_input);
+}
+
+#[test]
+fn evaluation_limit_truncates_a_batch_and_takes_priority() {
+    let fixture = fixture();
+    let graph = starting_graph(&fixture, "single-node");
+    let initial = [graph.clone(), graph.clone(), graph];
+    let mut batch_sizes = Vec::new();
+    let report = optimise_bounded(
+        &initial,
+        &config(1, 4),
+        |_| true,
+        |batch| {
+            batch_sizes.push(batch.len());
+            evaluate_sequential(batch, |graph| Ok(score(graph)))
+        },
+    );
+
+    assert_eq!(batch_sizes, [3, 1]);
+    assert_eq!(report.counts.attempted, 4);
+    assert_eq!(report.stop_reason, StopReason::EvaluationLimit);
+    assert_eq!(report.evolution_steps, 1);
+    assert_eq!(report.best().unwrap().fitness, Ok(0.0));
+}
+
+#[test]
+fn zero_limits_allow_no_attempts_or_initial_evaluation_only() {
+    let initial = [starting_graph(&fixture(), "single-node")];
+    let no_attempts = optimise_bounded(
+        &initial,
+        &config(0, 0),
+        |_| true,
+        |_| panic!("The evaluator must not run with a zero attempt budget"),
+    );
+    assert_eq!(no_attempts.stop_reason, StopReason::EvaluationLimit);
+    assert_eq!(no_attempts.counts, EvaluationCounts::default());
+    assert!(no_attempts.best().is_none());
+
+    let initial_only = run_reference(&initial, &config(0, 3));
+    assert_eq!(initial_only.stop_reason, StopReason::GenerationLimit);
+    assert_eq!(initial_only.evolution_steps, 0);
+    assert_eq!(initial_only.counts.attempted, 1);
+    assert_eq!(initial_only.best().unwrap().fitness, Ok(1.0));
+}
+
+#[test]
+fn reconciles_reordered_results_and_rejects_bad_scores() {
+    let initial = vec![starting_graph(&fixture(), "single-node"); 8];
+    let report = optimise_bounded(
+        &initial,
+        &config(0, 8),
+        |_| true,
+        |_| {
+            [
+                (6, Ok(-0.0)),
+                (1, Err("scorer failed".into())),
+                (2, Ok(-500.0)),
+                (2, Ok(-600.0)),
+                (2, Ok(-700.0)),
+                (4, Ok(f64::NAN)),
+                (5, Ok(f64::INFINITY)),
+                (7, Ok(f64::NEG_INFINITY)),
+                (0, Ok(0.0)),
+                (usize::MAX, Ok(-999.0)),
+            ]
+            .into_iter()
+            .map(|(id, fitness)| EvaluationResult { id, fitness })
+            .collect()
+        },
+    );
+
+    assert_eq!(
+        report.counts,
+        EvaluationCounts {
+            attempted: 8,
+            successful: 2,
+            failed: 6,
+            reused: 0,
+        }
+    );
+    assert_eq!(report.generations, [vec![0, 6]]);
+    assert_eq!(report.best().unwrap().id, 0);
+    assert!(report.evaluations[6]
+        .fitness
+        .as_ref()
+        .unwrap()
+        .is_sign_negative());
+    assert_eq!(report.unknown_result_ids, [usize::MAX]);
+    assert_eq!(
+        report.evaluations[1].fitness.as_ref().unwrap_err(),
+        "scorer failed"
+    );
+    for (id, reason) in [
+        (2, "duplicate"),
+        (3, "missing"),
+        (4, "finite"),
+        (5, "finite"),
+        (7, "finite"),
+    ] {
+        assert!(report.evaluations[id]
+            .fitness
+            .as_ref()
+            .unwrap_err()
+            .contains(reason));
+    }
+}
+
+#[test]
+fn invalid_input_and_caller_rules_are_applied_before_evaluation() {
+    struct DomainGraph {
+        operations: Vec<(String, BTreeMap<String, Value>)>,
+        dependencies: Vec<(usize, usize)>,
+    }
+
+    let fixture = fixture();
+    let allowed = starting_graph(&fixture, "shared-parent");
+    let mut malformed = allowed.clone();
+    malformed.edges.push((99, 0));
+    let rejected = starting_graph(&fixture, "two-roots");
+    let mut seen = Vec::new();
+    let report = optimise_bounded(
+        &[malformed, allowed.clone(), rejected],
+        &config(0, 3),
+        |graph| graph.edges.contains(&(2, 3)),
+        |batch| {
+            evaluate_sequential(batch, |graph| {
+                let pipeline = DomainGraph {
+                    operations: graph
+                        .nodes
+                        .iter()
+                        .map(|node| (node.name.clone(), node.params.clone()))
+                        .collect(),
+                    dependencies: graph.edges.clone(),
+                };
+                let restored = ConvertedGraph {
+                    nodes: pipeline
+                        .operations
+                        .into_iter()
+                        .map(|(name, params)| ConvertedNode { name, params })
+                        .collect(),
+                    edges: pipeline.dependencies,
+                };
+                seen.push(restored.clone());
+                Ok(score(&restored))
+            })
+        },
+    );
+
+    assert_eq!(seen, [allowed]);
+    assert_eq!(report.counts.attempted, 1);
+    assert_eq!(report.counts.successful, 1);
+    assert_eq!(report.counts.failed, 0);
+    assert_eq!(report.rejected_graphs.len(), 2);
+    assert_eq!(report.rejected_graphs[0].source, GraphSource::Initial(0));
+    assert_eq!(report.rejected_graphs[1].source, GraphSource::Initial(2));
+}
+
+#[test]
+fn rejected_initial_graphs_never_reach_the_evaluator() {
+    let initial = [starting_graph(&fixture(), "single-node")];
+    let report = optimise_bounded(
+        &initial,
+        &config(3, 10),
+        |_| false,
+        |_| panic!("The evaluator must not run without an admissible graph"),
+    );
+
+    assert_eq!(report.stop_reason, StopReason::NoValidInitialGraph);
+    assert_eq!(report.counts, EvaluationCounts::default());
+    assert!(report.best().is_none());
+    assert_eq!(report.rejected_graphs.len(), 1);
+}
+
+#[test]
+fn all_failed_initial_evaluations_leave_no_scored_parents() {
+    let initial = [starting_graph(&fixture(), "single-node")];
+    for (limit, expected_stop) in [
+        (10, StopReason::NoScoredParents),
+        (1, StopReason::EvaluationLimit),
+    ] {
+        let report = optimise_bounded(
+            &initial,
+            &config(3, limit),
+            |_| true,
+            |batch| evaluate_sequential(batch, |_| Err("scorer failed".into())),
+        );
+
+        assert_eq!(report.stop_reason, expected_stop);
+        assert!(report.best().is_none());
+        assert_eq!(report.evolution_steps, 0);
+        assert_eq!(report.counts.attempted, 1);
+        assert_eq!(report.counts.failed, 1);
+    }
+}
+
+#[test]
+fn failed_offspring_can_leave_scored_parents_for_a_later_step() {
+    let initial = [starting_graph(&fixture(), "single-node")];
+    let report = optimise_bounded(
+        &initial,
+        &config(2, 5),
+        |_| true,
+        |batch| {
+            batch
+                .iter()
+                .map(|request| EvaluationResult {
+                    id: request.id,
+                    fitness: if request.id == 1 {
+                        Err("temporary failure".into())
+                    } else {
+                        Ok(score(&request.graph))
+                    },
+                })
+                .collect()
+        },
+    );
+
+    assert_eq!(report.generations, [vec![0], vec![0], vec![2]]);
+    assert_eq!(report.counts.attempted, 3);
+    assert_eq!(report.counts.successful, 2);
+    assert_eq!(report.counts.failed, 1);
+    assert_eq!(report.counts.reused, 1);
+    assert_eq!(report.best().unwrap().fitness, Ok(0.0));
+}
+
+#[test]
+fn rejects_offspring_before_dispatch_and_stops_without_a_new_generation() {
+    let initial = [starting_graph(&fixture(), "single-node")];
+    let report = optimise_bounded(
+        &initial,
+        &config(2, 5),
+        |graph| graph.nodes[0].name == "B",
+        |batch| evaluate_sequential(batch, |graph| Ok(score(graph))),
+    );
+
+    assert_eq!(report.stop_reason, StopReason::NoValidOffspring);
+    assert_eq!(report.evolution_steps, 1);
+    assert_eq!(report.generations, [vec![0]]);
+    assert_eq!(report.best().unwrap().fitness, Ok(1.0));
+    assert_eq!(report.counts.attempted, 1);
+    assert_eq!(report.counts.failed, 0);
+    assert_eq!(report.rejected_graphs.len(), 1);
+    assert_eq!(report.rejected_graphs[0].source, GraphSource::Offspring(0));
+}

@@ -7,7 +7,7 @@ mod linked_graph_node;
 mod reconnect;
 mod verification;
 
-pub use convert::graph_structure_as_digraph;
+pub use convert::{graph_structure_as_digraph, ConvertedGraph, ConvertedNode};
 pub use graph_delegate::GraphDelegate;
 pub use graph_node::{descriptive_id, descriptive_id_recursive_nodes, GraphNode};
 pub use graph_utils::{

@@ -47,6 +47,18 @@ fn dedupe_by_uid(population: PopulationT) -> PopulationT {
     map.into_values().collect()
 }
 
+pub(crate) fn tournament_winner<T: Clone>(
+    population: &[T],
+    original_size: usize,
+    rng: &GeneticRng,
+    compare: impl FnMut(&T, &T) -> Ordering,
+) -> Option<T> {
+    let group_size = ((original_size as f64) * 0.1).ceil() as usize;
+    rng.sample(population, group_size.max(2))
+        .into_iter()
+        .max_by(compare)
+}
+
 pub fn tournament_selection(
     mut individuals: PopulationT,
     pop_size: usize,
@@ -62,19 +74,17 @@ pub fn tournament_selection(
         return individuals;
     }
 
-    let group_size = ((individuals.len() as f64) * 0.1).ceil() as usize;
-    let group_size = group_size.max(2).min(individuals.len());
+    let original_size = individuals.len();
     let mut chosen = Vec::new();
     let iterations_limit = pop_size * 10;
     for _ in 0..iterations_limit {
         if chosen.len() >= pop_size {
             break;
         }
-        let group = rng.sample(&individuals, group_size.min(individuals.len()));
-        let best = group
-            .into_iter()
-            .max_by(|a, b| a.fitness.partial_cmp(&b.fitness).unwrap_or(Ordering::Equal))
-            .unwrap();
+        let best = tournament_winner(&individuals, original_size, rng, |a, b| {
+            a.fitness.partial_cmp(&b.fitness).unwrap_or(Ordering::Equal)
+        })
+        .unwrap();
         individuals.retain(|ind| ind.uid != best.uid);
         chosen.push(best);
     }

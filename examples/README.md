@@ -1,3 +1,43 @@
+# Core graph search benchmark
+
+The CPU comparison uses GOLEM 0.5.0 source at
+[`2ee6d82b9e48`](https://github.com/aimclub/GOLEM/tree/2ee6d82b9e4846598020e39d5f052bef2669a7e7)
+and release-mode Rust 1.85.0 on the same macOS arm64 host. Use the
+[quickstart](../specs/001-core-graph-search/quickstart.md) for the exact commands.
+The benchmark imports the selected GOLEM source checkout and records the
+Python environment. The local run used Python 3.10.18 and met all 22
+applicable requirements declared by that checkout.
+
+| Workload | Python mean wall time | Rust mean wall time | Result |
+| --- | ---: | ---: | --- |
+| Fixed trace, 30 repeats | 0.578 ms | 0.172 ms | All graph and score outputs matched. Rust took about one-third of the time on this trace. |
+| Live search, 10 seeds | 4.231 s | 0.336 ms | Both reached fitness 0 on every seed, with 80 successful evaluations per run. |
+
+The fixed trace exercises eight graph cases per repeat, including operation
+replacement and deletion with and without reconnection. Its timing includes
+graph construction, edits, verification and scoring. The deliberately
+disconnected graph gets a raw score for the trace check and is excluded
+when choosing the best graph.
+
+Live search starts with the same five graphs and uses one worker, the same
+objective and a hard cap of 80 evaluations. GOLEM took 13–15 evolutionary
+steps and used its generational inheritance and reproduction retries. Rust
+took 15 steps, kept the best parents and offspring, and used no batch retry.
+GOLEM's evaluation path also calls `gc.collect()` after each objective call.
+The comparison reports wall times and withholds a speedup ratio for the
+live runs because the search policies and executed work differ.
+The objective itself averaged about 1.00 ms per GOLEM run and 0.0015 ms
+per Rust run. [GOLEM evaluation source](https://github.com/aimclub/GOLEM/blob/2ee6d82b9e4846598020e39d5f052bef2669a7e7/golem/core/optimisers/genetic/evaluation.py)
+
+The four JSON reports are written under `examples/results/` as
+`core-trace-python.json`, `core-trace-rust.json`, `core-search-python.json`
+and `core-search-rust.json`. They include per-trial timings, fitness and
+evaluation counts. The local results use a Rust working-tree build and
+record its Git baseline and status.
+
+## Original custom graph example
+
+```sh
 # Matched custom-graph experiment for Python GOLEM vs Rust irongolem.
 #
 # Both sides evolve the same toy graphs (`graph_first` … `graph_fifth`) with
@@ -39,3 +79,4 @@
 #   each trial: seed, wall_seconds, generations, best_fitness, best_graph_size, evaluated_ok
 #
 # Always use `--release` on the Rust side. Debug builds are not a fair speed test.
+```
