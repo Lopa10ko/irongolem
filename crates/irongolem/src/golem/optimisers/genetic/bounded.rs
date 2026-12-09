@@ -41,6 +41,12 @@ pub struct MutationProposal {
     pub edit: Option<String>,
 }
 
+/// One graph in an ordered, canonically indexed search space.
+pub struct IndexedGraph<'a> {
+    pub graph: &'a ConvertedGraph,
+    pub edits: Vec<(&'a str, Vec<usize>)>,
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct EvaluationCounts {
     pub attempted: usize,
@@ -84,6 +90,8 @@ pub struct RunReport {
     pub generations: Vec<Vec<usize>>,
     pub rejected_graphs: Vec<GraphRejection>,
     pub unknown_result_ids: Vec<usize>,
+    /// Cumulative submitted-destination inspections excluded at each generation.
+    pub filtered_edits: Vec<usize>,
 }
 
 impl RunReport {
@@ -266,7 +274,7 @@ pub fn optimise_bounded_with_mutation(
     config: &SearchConfig,
     verify: impl Fn(&ConvertedGraph) -> bool,
     mut mutate: impl FnMut(&ConvertedGraph, &GeneticRng) -> Result<Option<MutationProposal>, String>,
-    mut evaluate: impl FnMut(&[EvaluationRequest]) -> Result<Vec<EvaluationResult>, String>,
+    evaluate: impl FnMut(&[EvaluationRequest]) -> Result<Vec<EvaluationResult>, String>,
 ) -> RunReport {
     let mut report = RunReport::default();
     let capacity = initial_graphs.len();
@@ -288,10 +296,184 @@ pub fn optimise_bounded_with_mutation(
         return report;
     }
 
+    evolve_bounded(
+        report,
+        initial,
+        capacity,
+        config,
+        evaluate,
+        |report, population, limit, rng| {
+            let mut offspring = Vec::new();
+            for _ in 0..capacity {
+                if offspring.len() == limit {
+                    break;
+                }
+                let parent_id =
+                    tournament_winner(population, population.len(), rng, |&left, &right| {
+                        report.compare_fitness(right, left)
+                    })
+                    .expect("A tournament has a scored parent population");
+                let parent = &report.evaluations[parent_id].graph;
+                match mutate(parent, rng).and_then(|proposal| {
+                    if let Some(proposal) = &proposal {
+                        verify_graph(&proposal.graph, &verify)?;
+                    }
+                    Ok(proposal)
+                }) {
+                    Ok(Some(proposal)) => offspring.push((proposal, Some(parent_id))),
+                    Ok(None) => {}
+                    Err(reason) => report.reject_graph(GraphSource::Offspring(parent_id), reason),
+                }
+            }
+            offspring
+        },
+    )
+}
+
+/// Search a finite space with at most one dispatch per canonical graph index.
+/// The caller supplies one index per canonical graph and stable starter and edit order.
+pub fn optimise_bounded_distinct(
+    space: &[IndexedGraph<'_>],
+    starters: &[usize],
+    config: &SearchConfig,
+    verify: impl Fn(&ConvertedGraph) -> bool,
+    evaluate: impl FnMut(&[EvaluationRequest]) -> Result<Vec<EvaluationResult>, String>,
+) -> Result<RunReport, String> {
+    if starters.iter().any(|&id| id >= space.len())
+        || space
+            .iter()
+            .flat_map(|graph| &graph.edits)
+            .flat_map(|(_, destinations)| destinations)
+            .any(|&id| id >= space.len())
+    {
+        return Err("An indexed graph is outside the search space".into());
+    }
+    let mut starter_indices = starters.to_vec();
+    starter_indices.sort_unstable();
+    if starter_indices.windows(2).any(|pair| pair[0] == pair[1]) {
+        return Err("The initial population repeats a graph index".into());
+    }
+
+    let mut report = RunReport::default();
+    let mut initial = Vec::new();
+    let mut submitted = vec![false; space.len()];
+    let mut rejected = vec![false; space.len()];
+    let mut graph_indices = Vec::new();
+    for (index, &id) in starters.iter().enumerate() {
+        if let Err(reason) = verify_graph(space[id].graph, &verify) {
+            rejected[id] = true;
+            report.reject_graph(GraphSource::Initial(index), reason);
+        } else if initial.len() < config.max_evaluations {
+            submitted[id] = true;
+            graph_indices.push(id);
+            initial.push((
+                MutationProposal {
+                    graph: space[id].graph.clone(),
+                    edit: None,
+                },
+                None,
+            ));
+        }
+    }
+    report.filtered_edits.push(0);
+    if starters.is_empty() || report.rejected_graphs.len() == starters.len() {
+        return Ok(report);
+    }
+    let mut filtered_edits = 0;
+    Ok(evolve_bounded(
+        report,
+        initial,
+        starters.len(),
+        config,
+        evaluate,
+        |report, population, limit, rng| {
+            let mut offspring = Vec::new();
+            while offspring.len() < limit {
+                let mut available = |&destination: &usize| {
+                    if submitted[destination] {
+                        filtered_edits += 1;
+                    }
+                    !submitted[destination] && !rejected[destination]
+                };
+                let mut has_edit = |&individual: &usize| {
+                    space[graph_indices[individual]]
+                        .edits
+                        .iter()
+                        .any(|(_, destinations)| destinations.iter().any(&mut available))
+                };
+                let mut parents: Vec<_> =
+                    population.iter().copied().filter(&mut has_edit).collect();
+                if parents.is_empty() {
+                    parents.extend(
+                        report
+                            .evaluations
+                            .iter()
+                            .filter(|row| row.fitness.is_ok() && !population.contains(&row.id))
+                            .map(|row| row.id)
+                            .filter(has_edit),
+                    );
+                }
+                let Some(parent) =
+                    tournament_winner(&parents, parents.len(), rng, |&left, &right| {
+                        report.compare_fitness(right, left)
+                    })
+                else {
+                    break;
+                };
+                let families: Vec<_> = space[graph_indices[parent]]
+                    .edits
+                    .iter()
+                    .filter_map(|(name, destinations)| {
+                        let eligible: Vec<_> = destinations
+                            .iter()
+                            .copied()
+                            .filter(&mut available)
+                            .collect();
+                        (!eligible.is_empty()).then_some((*name, eligible))
+                    })
+                    .collect();
+                let (name, destinations) = &families[rng.random_index(families.len())];
+                let id = destinations[rng.random_index(destinations.len())];
+                match verify_graph(space[id].graph, &verify) {
+                    Ok(()) => {
+                        submitted[id] = true;
+                        graph_indices.push(id);
+                        offspring.push((
+                            MutationProposal {
+                                graph: space[id].graph.clone(),
+                                edit: Some((*name).into()),
+                            },
+                            Some(parent),
+                        ));
+                    }
+                    Err(reason) => {
+                        rejected[id] = true;
+                        report.reject_graph(GraphSource::Offspring(parent), reason);
+                    }
+                }
+            }
+            report.filtered_edits.push(filtered_edits);
+            offspring
+        },
+    ))
+}
+
+fn evolve_bounded(
+    mut report: RunReport,
+    initial: Vec<(MutationProposal, Option<usize>)>,
+    capacity: usize,
+    config: &SearchConfig,
+    mut evaluate: impl FnMut(&[EvaluationRequest]) -> Result<Vec<EvaluationResult>, String>,
+    mut reproduce: impl FnMut(
+        &mut RunReport,
+        &[usize],
+        usize,
+        &GeneticRng,
+    ) -> Vec<(MutationProposal, Option<usize>)>,
+) -> RunReport {
     let mut population = report.evaluate(initial, &mut evaluate);
     population.sort_unstable_by(|&left, &right| report.compare_fitness(left, right));
     report.generations.push(population.clone());
-
     let rng = GeneticRng::seeded(config.seed);
     report.stop_reason = loop {
         if report.interruption.is_some() {
@@ -307,30 +489,8 @@ pub fn optimise_bounded_with_mutation(
         if report.evolution_steps == config.max_generations {
             break StopReason::GenerationLimit;
         }
-
         report.evolution_steps += 1;
-        let mut offspring = Vec::new();
-        for _ in 0..capacity {
-            if offspring.len() == remaining {
-                break;
-            }
-            let parent_id =
-                tournament_winner(&population, population.len(), &rng, |&left, &right| {
-                    report.compare_fitness(right, left)
-                })
-                .expect("A tournament has a scored parent population");
-            let parent = &report.evaluations[parent_id].graph;
-            match mutate(parent, &rng).and_then(|proposal| {
-                if let Some(proposal) = &proposal {
-                    verify_graph(&proposal.graph, &verify)?;
-                }
-                Ok(proposal)
-            }) {
-                Ok(Some(proposal)) => offspring.push((proposal, Some(parent_id))),
-                Ok(None) => {}
-                Err(reason) => report.reject_graph(GraphSource::Offspring(parent_id), reason),
-            }
-        }
+        let offspring = reproduce(&mut report, &population, remaining.min(capacity), &rng);
         if offspring.is_empty() {
             break StopReason::NoValidOffspring;
         }

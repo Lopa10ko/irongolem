@@ -2,6 +2,8 @@ import csv
 import hashlib
 import io
 import json
+import re
+import subprocess
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -9,12 +11,29 @@ from frozen_data import digest, json_bytes, write_sealed_split
 
 PIN_DIR = Path(__file__).resolve().parents[2] / "specs/004-cv-winner-selection/data"
 SOURCES_SHA256 = "755cb86615a550052c9586d465c7e94f5bfa4e4aeb22da7fb7dde453e18b62b1"
+DISTINCT_PIN_DIR = PIN_DIR.parents[1] / "005-rust-search-policy/data"
+DISTINCT_SOURCES_SHA256 = "aa6628d68bb274f34d01e17b2d3a9c17896ae36019cd7944ba4e4f567c3e6867"
 CATALOGUE_SHA256 = "bd0afb95942f9339d20b9603f7fb3e3520710ae6890ffc6b602f54f15baf5092"
 DATASETS = ("har", "students")
+DISTINCT_DATASETS = ("vertebral", "waveform")
+DISTINCT_POLICY = "distinct-v1"
+GOLEM_POLICY = "native-golem-0.5.0"
 CV_PROFILE = "branching_cv"
 FOLD_COUNT = 5
 FIT_BUDGET = 300
 HAR_SIGNALS = ("total_acc_x", "total_acc_y", "total_acc_z", "body_gyro_x", "body_gyro_y", "body_gyro_z")
+POLICY = {
+    "version": 1,
+    "rust_policy": DISTINCT_POLICY,
+    "golem_policy": GOLEM_POLICY,
+    "catalogue_sha256": CATALOGUE_SHA256,
+    "source_manifest_sha256": DISTINCT_SOURCES_SHA256,
+    "datasets": list(DISTINCT_DATASETS),
+    "seeds": list(range(1, 11)),
+    "settings": {"fit_budget": FIT_BUDGET, "fit_seed": 42, "folds": FOLD_COUNT,
+                 "population": 6, "max_steps": 9, "workers": 1, "threads": 1,
+                 "order": "rust first on odd seeds, golem first on even seeds"},
+}
 
 
 def sha(payload):
@@ -34,7 +53,7 @@ def checked_member(archive, name, expected):
 
 def load_pins(directory=PIN_DIR):
     contents = (Path(directory) / "sources.json").read_bytes()
-    if sha(contents) != SOURCES_SHA256:
+    if sha(contents) not in (SOURCES_SHA256, DISTINCT_SOURCES_SHA256):
         raise ValueError("CV source pins changed")
     return json.loads(contents)
 
@@ -48,10 +67,26 @@ def validate_membership(folds, development, test):
     return [(sorted(dev.difference(part)), part) for part in folds]
 
 
-def cv_folds(frozen, path, pins_dir=PIN_DIR):
+def read_policy(suite):
+    payload = (Path(suite) / "policy.json").read_bytes()
+    policy = json.loads(payload)
+    binary = policy.get("rust_binary_sha256")
+    if not isinstance(binary, str) or not re.fullmatch(r"[a-f0-9]{64}", binary) or policy != {
+        **POLICY, "rust_binary_sha256": binary,
+    }:
+        raise ValueError("The benchmark policy differs from the pins")
+    return policy, sha(payload)
+
+
+def cv_folds(frozen, path, pins_dir=None):
     manifest = frozen.manifest
     dataset = manifest["dataset_id"]
-    pin = load_pins(pins_dir)[dataset]
+    distinct = dataset in DISTINCT_DATASETS
+    expected_dir = DISTINCT_PIN_DIR if distinct else PIN_DIR
+    pin = load_pins(expected_dir if pins_dir is None else pins_dir)[dataset]
+    policy_digest = read_policy(frozen.path.resolve().parents[2])[1] if distinct else None
+    if policy_digest != manifest.get("policy_sha256"):
+        raise ValueError("CV policy fingerprint differs from the development manifest")
     contents = Path(path).read_bytes()
     if (sha(contents) != pin["folds_sha256"] or manifest["folds_sha256"] != pin["folds_sha256"]
             or manifest["dataset_sha256"] != pin["archive_sha256"] or manifest["profile"] != CV_PROFILE):
@@ -116,7 +151,36 @@ def student_data(path, pin):
     return features, targets, None, sorted(test.tolist()), folds
 
 
-def prepare_suite(source_dir, pins, suite):
+def numeric_data(path, pin, dataset):
+    import numpy as np
+
+    with ZipFile(path) as source:
+        payload = checked_member(source, pin["member"], pin["member_sha256"])
+    if dataset == "waveform":
+        payload = subprocess.run(["gzip", "-dc"], input=payload, capture_output=True, check=True).stdout
+    if sha(payload) != pin["decoded_sha256"]:
+        raise ValueError(f"{dataset} decoded contents differ from the pin")
+    lines = [line for line in payload.decode("ascii").splitlines() if line.strip()]
+    records = list(csv.reader(lines)) if dataset == "waveform" else [line.split() for line in lines]
+    width = len(pin["columns"])
+    source_width = 22 if dataset == "waveform" else 7
+    if len(records) != pin["source_rows"] or any(len(row) != source_width for row in records):
+        raise ValueError(f"{dataset} source dimensions differ from the pin")
+    features = np.array([row[:width] for row in records], dtype=np.float64)
+    targets = np.array([pin["class_map"][row[-1]] for row in records])
+    test, folds = [], [[] for _ in range(FOLD_COUNT)]
+    for label in sorted(pin["class_map"].values()):
+        members = np.flatnonzero(targets == label).tolist()
+        ordered = sorted(members, key=lambda row: (sha(f"{dataset}:holdout:42:{row}".encode("ascii")), row))
+        count = (len(ordered) + 2) // 5
+        test.extend(ordered[:count])
+        development = sorted(ordered[count:], key=lambda row: (sha(f"{dataset}:fold:43:{row}".encode("ascii")), row))
+        for index, row in enumerate(development):
+            folds[(index + label) % FOLD_COUNT].append(row)
+    return features, targets, None, sorted(test), [sorted(fold) for fold in folds]
+
+
+def prepare_suite(source_dir, pins, suite, rust_binary=None):
     from sklearn import __version__
     import numpy as np
 
@@ -124,20 +188,36 @@ def prepare_suite(source_dir, pins, suite):
         raise ValueError("CV assignments require scikit-learn 1.6.1")
     source_dir, pins, suite = Path(source_dir), Path(pins), Path(suite)
     pinned = load_pins(pins)
-    if any((suite / dataset).exists() for dataset in DATASETS):
+    distinct = tuple(pinned) == DISTINCT_DATASETS
+    if distinct != (rust_binary is not None):
+        raise ValueError("The distinct policy suite requires its pinned Rust binary")
+    if any((suite / dataset).exists() for dataset in pinned) or (suite / "policy.json").exists():
         raise ValueError("Choose a fresh CV suite directory")
-    for dataset, loader in (("har", har_data), ("students", student_data)):
-        pin = pinned[dataset]
+    policy = {}
+    if distinct:
+        policy_bytes = json_bytes({**POLICY, "rust_binary_sha256": digest(rust_binary)}) + b"\n"
+        suite.mkdir(parents=True, exist_ok=True)
+        with (suite / "policy.json").open("xb") as file:
+            file.write(policy_bytes)
+        policy["policy_sha256"] = sha(policy_bytes)
+    for dataset, pin in pinned.items():
         archive = source_dir / f"uci-{dataset}.zip"
         if digest(archive) != pin["archive_sha256"]:
             raise ValueError(f"Bad {dataset} archive fingerprint")
-        features, targets, groups, test, folds = loader(archive, pin)
+        if distinct:
+            features, targets, groups, test, folds = numeric_data(archive, pin, dataset)
+        else:
+            loader = har_data if dataset == "har" else student_data
+            features, targets, groups, test, folds = loader(archive, pin)
         dev = sorted(row for part in folds for row in part)
         pairs = validate_membership(folds, dev, test)
+        if (sorted(dev + test) != list(range(len(targets))) or len(test) != pin["test_rows"]
+                or list(map(len, folds)) != pin["validation_sizes"]):
+            raise ValueError(f"{dataset} partitions differ from the declared sizes or source rows")
         payload = json_bytes({"dataset": dataset, "test": test, "validation_folds": folds}) + b"\n"
         if (payload != (pins / pin["folds_file"]).read_bytes() or sha(payload) != pin["folds_sha256"]):
             raise ValueError(f"Recreated {dataset} fold assignments differ from the pins")
-        n_classes = 6 if dataset == "har" else 3
+        n_classes = len(pin["class_map"]) if "class_map" in pin else 6
         if not np.isfinite(features).all() or len(np.unique(features, axis=0)) != len(features):
             raise ValueError(f"Found invalid or duplicate rows in {dataset}")
         for train, val in pairs:
@@ -150,6 +230,7 @@ def prepare_suite(source_dir, pins, suite):
             "source": pin["reference"], "license": "CC BY 4.0", "scikit_learn": __version__,
             "dataset_sha256": pin["archive_sha256"], "folds_sha256": sha(payload),
             "n_rows": len(targets), "n_classes": n_classes, "n_features": features.shape[1],
+            **policy,
         }, groups=groups)
         path.with_name("folds.json").write_bytes(payload)
         path.with_suffix(".sha256").write_text(digest(path) + "\n")

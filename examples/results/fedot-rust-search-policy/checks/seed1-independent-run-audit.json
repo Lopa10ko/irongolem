@@ -1,0 +1,49 @@
+{
+  "max_pooled_f1_absolute_error": 2.220446049250313e-16,
+  "datasets": {
+    "vertebral": [
+      {
+        "driver": "rust",
+        "seed": 1,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 60,
+        "winner": "1a78e307343abd485ad1cc381826de6b52423f67aebd0f6fb43f9f71fbe12e17",
+        "seconds": 6.561471791
+      },
+      {
+        "driver": "golem",
+        "seed": 1,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 35,
+        "winner": "295fcc8136e964ca15c1327bf7ca29172c0f4d641ce03774ee4dae3789d86bef",
+        "seconds": 9.952265040948987
+      }
+    ],
+    "waveform": [
+      {
+        "driver": "rust",
+        "seed": 1,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 60,
+        "winner": "c8b433e70afe967b43ed6cedb1ae029a1f4218ae312697028840c48e4534c888",
+        "seconds": 23.50915525
+      },
+      {
+        "driver": "golem",
+        "seed": 1,
+        "charged": 300,
+        "confirmed": 300,
+        "unknown": 0,
+        "distinct_graphs": 35,
+        "winner": "c8b433e70afe967b43ed6cedb1ae029a1f4218ae312697028840c48e4534c888",
+        "seconds": 29.56335512502119
+      }
+    ]
+  }
+}

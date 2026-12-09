@@ -346,6 +346,10 @@ def run_search(evaluator, seed, *, max_attempts=None, max_steps=None,
         counts.update(charged_slots=len(slots),
                       root_fit_invocations=sum(slot["root_fit_invoked"] is True for slot in slots),
                       unknown_root_fits=sum(slot["root_fit_invoked"] is None for slot in slots))
+    if evaluator.manifest.get("policy_sha256"):
+        from cv_data import GOLEM_POLICY
+
+        policy["search_policy"] = GOLEM_POLICY
     return {
         "implementation": "golem", "search_started_unix_ns": search_started_unix_ns,
         "winner_selected_unix_ns": winner_selected_unix_ns,
@@ -414,7 +418,7 @@ def main():
                     "max_attempts": BRANCHING_MAX_ATTEMPTS, "max_steps": BRANCHING_MAX_STEPS,
                 }
             if args.cv_folds:
-                from cv_data import CV_PROFILE, FIT_BUDGET
+                from cv_data import CV_PROFILE, FIT_BUDGET, GOLEM_POLICY
                 from frozen_data import FrozenSplit, digest
 
                 report["counts"].update(charged_slots=0, root_fit_invocations=0, unknown_root_fits=0)
@@ -426,6 +430,8 @@ def main():
                     report["manifest"].update(profile=CV_PROFILE, fit_budget=FIT_BUDGET,
                                               dataset_id=split["dataset_id"], folds_sha256=digest(args.cv_folds),
                                               frozen_split_sha256=split["frozen_split_sha256"])
+                    if "policy_sha256" in split:
+                        report["manifest"].update(policy_sha256=split["policy_sha256"], search_policy=GOLEM_POLICY)
         else:
             evaluator_startup = time.perf_counter() - started
             report = run_search(evaluator, args.seed, catalogue=catalogue, catalogue_sha256=catalogue_sha256)
