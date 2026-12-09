@@ -5,8 +5,8 @@ use irongolem::golem::dag::{
     ConvertedGraph, ConvertedNode, Graph, GraphDelegate, LinkedGraphNode, ReconnectType,
 };
 use irongolem::golem::optimisers::genetic::{
-    evaluate_sequential, optimise_bounded, EvaluationCounts, EvaluationResult, GraphSource,
-    RunReport, SearchConfig, StopReason,
+    evaluate_sequential, optimise_bounded, optimise_bounded_with, EvaluationCounts,
+    EvaluationResult, GraphSource, OptNodeFactory, RunReport, SearchConfig, StopReason,
 };
 use serde_json::Value;
 
@@ -426,4 +426,94 @@ fn rejects_offspring_before_dispatch_and_stops_without_a_new_generation() {
     assert_eq!(report.counts.failed, 0);
     assert_eq!(report.rejected_graphs.len(), 1);
     assert_eq!(report.rejected_graphs[0].source, GraphSource::Offspring(0));
+}
+
+#[test]
+fn an_interrupted_batch_charges_each_attempt_and_preserves_earlier_results() {
+    let initial = [starting_graph(&fixture(), "single-node")];
+    let config = config(5, 12);
+    let factory = OptNodeFactory::new(config.operations.clone());
+    let mut submissions = Vec::new();
+    let report = optimise_bounded_with(
+        &initial,
+        &config,
+        &factory,
+        |_| true,
+        |batch| {
+            let id = batch[0].id;
+            submissions.push(id);
+            if id == 0 {
+                Ok(evaluate_sequential(batch, |_| Ok(1.0)))
+            } else {
+                Err("evaluator closed the pipe".into())
+            }
+        },
+    );
+    assert_eq!(submissions, [0, 1]);
+    assert_eq!(report.stop_reason, StopReason::EvaluatorInterrupted);
+    assert_eq!(
+        report.interruption.as_deref(),
+        Some("evaluator closed the pipe")
+    );
+    assert_eq!(report.evolution_steps, 1);
+    assert_eq!(report.counts.attempted, 2);
+    assert_eq!(report.counts.successful, 1);
+    assert_eq!(report.counts.failed, 1);
+    assert_eq!(
+        report.evaluations[1].fitness.as_ref().unwrap_err(),
+        "evaluator closed the pipe"
+    );
+    assert_eq!(report.best().unwrap().id, 0);
+}
+
+#[test]
+fn operation_groups_preserve_pipeline_roles_and_produce_novel_offspring() {
+    fn pipeline(preprocessor: &str, classifier: &str) -> ConvertedGraph {
+        ConvertedGraph {
+            nodes: [preprocessor, classifier]
+                .into_iter()
+                .map(|name| ConvertedNode {
+                    name: name.into(),
+                    params: BTreeMap::new(),
+                })
+                .collect(),
+            edges: vec![(0, 1)],
+        }
+    }
+    let initial = [
+        pipeline("scaling", "logit"),
+        pipeline("normalization", "knn"),
+    ];
+    let factory = OptNodeFactory::from_operation_groups(vec![
+        vec!["scaling".into(), "normalization".into()],
+        vec!["logit".into(), "knn".into()],
+    ]);
+    let config = config(5, 12);
+    let report = optimise_bounded_with(
+        &initial,
+        &config,
+        &factory,
+        |_| true,
+        |batch| {
+            Ok(evaluate_sequential(batch, |graph| {
+                let (parent, child) = graph.edges[0];
+                let fitness = match (
+                    graph.nodes[parent].name.as_str(),
+                    graph.nodes[child].name.as_str(),
+                ) {
+                    ("scaling", "logit") => -0.9722633744855969,
+                    ("scaling", "knn") | ("normalization", "knn") => -0.9723691945914168,
+                    ("normalization", "logit") => -1.0,
+                    names => panic!("Operation exchanged outside its group: {names:?}"),
+                };
+                Ok(fitness)
+            }))
+        },
+    );
+    assert!(report.evaluations.iter().any(|entry| {
+        entry.parent_id.is_some() && !initial.contains(&entry.graph) && entry.fitness.is_ok()
+    }));
+    assert!(report.rejected_graphs.is_empty());
+    assert_eq!(report.counts.attempted, 12);
+    assert_eq!(report.evolution_steps, 5);
 }
