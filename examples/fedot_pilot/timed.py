@@ -438,11 +438,11 @@ def run_file(suite, dataset, driver, seed):
 
 
 def finalist_window(dataset, arm, trial, restart):
-    from cv_data import DIVERSITY_MODE, FINALIST_MODE, QUALITY_GATE_MODE, finalist_mode
+    from cv_data import DIVERSITY_MODE, FINALIST_MODE, GATED_MODES, finalist_mode
 
     mode = finalist_mode(dataset)
-    shared = {FINALIST_MODE: "confirmation", DIVERSITY_MODE: "shared", QUALITY_GATE_MODE: "shared"}.get(mode)
-    arms = (shared,) if mode == QUALITY_GATE_MODE else (shared, "rust", "golem")
+    shared = "confirmation" if mode == FINALIST_MODE else "shared" if mode in (DIVERSITY_MODE, *GATED_MODES) else None
+    arms = (shared,) if mode in GATED_MODES else (shared, "rust", "golem")
     require(shared is not None and arm in arms
             and type(trial) is int and 1 <= trial <= 10 and type(restart) is int and 1 <= restart <= 5,
             "Invalid finalist window identity")
@@ -460,14 +460,14 @@ def validate_window(window):
 
 
 def finalist_driver_window(journal, manifest, driver, *, seed=None):
-    from cv_data import DIVERSITY_MODE, FINALIST_MODE, QUALITY_GATE_MODE, finalist_mode
+    from cv_data import DIVERSITY_MODE, FINALIST_MODE, GATED_MODES, finalist_mode
 
     inputs_path = journal.path.with_name("run-inputs.json") if journal is not None else None
     inputs = read_json(inputs_path) if inputs_path is not None and inputs_path.exists() else {}
     window = inputs.get("window")
     expected_mode = finalist_mode(manifest.get("dataset_id"))
     mode = manifest.get("suite_profile")
-    if expected_mode is not None or mode in (FINALIST_MODE, DIVERSITY_MODE, QUALITY_GATE_MODE):
+    if expected_mode is not None or mode in (FINALIST_MODE, DIVERSITY_MODE, *GATED_MODES):
         require(mode == expected_mode and journal is not None,
                 "Finalist split requires its assigned profile and timed window")
     else:

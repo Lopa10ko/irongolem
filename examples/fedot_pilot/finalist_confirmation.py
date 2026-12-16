@@ -7,7 +7,7 @@ from decimal import Decimal
 from itertools import combinations
 from pathlib import Path
 
-from cv_data import QUALITY_GATE_POLICY
+from cv_data import BLOCKED_PROMOTIONS_DATASETS, BLOCKED_PROMOTIONS_MODE, DIVERSITY_MODE, GATED_MODES, QUALITY_GATE_POLICY
 from timed import Journal, read_events, read_json, require, sha, supervise, write_json
 
 ALLOWANCE_NS = 30_000_000_000
@@ -39,7 +39,15 @@ def disagreement(left, right):
 
 
 def shortlist(runs, starter, starter_vector, order, *, arm=None):
-    require(arm in (None, "existing", "diversity"), "Unknown shortlist arm")
+    return shortlist_evidence(runs, starter, starter_vector, order, arm=arm)["candidates"]
+
+
+def cv_threshold(starter, margin):
+    return -Decimal(str(starter["fitness"])) - Decimal(margin)
+
+
+def shortlist_evidence(runs, starter, starter_vector, order, *, arm=None):
+    require(arm in (None, "existing", "diversity", BLOCKED_PROMOTIONS_MODE), "Unknown shortlist arm")
     starter_vector = bytes(starter_vector)
     representatives = {}
     for restart, run in enumerate(runs, 1):
@@ -57,9 +65,9 @@ def shortlist(runs, starter, starter_vector, order, *, arm=None):
     starter = starter | {"prediction_sha256": sha(starter_vector)}
     ranked = sorted(representatives, key=lambda vector: rank(representatives[vector]))
     if arm is None:
-        return [starter, *(representatives[vector] for vector in ranked[:3])]
+        return {"candidates": [starter, *(representatives[vector] for vector in ranked[:3])]}
     selected = list(range(min(3, len(ranked))))
-    if arm == "diversity" and ranked:
+    if arm in ("diversity", BLOCKED_PROMOTIONS_MODE) and ranked:
         selected = [0]
         remaining = list(range(1, min(10, len(ranked))))
         while remaining and len(selected) < 3:
@@ -67,14 +75,41 @@ def shortlist(runs, starter, starter_vector, order, *, arm=None):
             best = max(remaining, key=lambda index: min(disagreement(ranked[index], vector) for vector in compared))
             selected.append(best)
             remaining.remove(best)
-    rows = [starter | {"cv_rank": 0, "cv_disagreements": []}]
-    earlier = [starter_vector]
-    for index in sorted(selected):
-        vector = ranked[index]
-        rows.append(representatives[vector] | {"cv_rank": index+1,
-                                               "cv_disagreements": [disagreement(vector, other) for other in earlier]})
-        earlier.append(vector)
-    return rows
+    def in_cv_order(indices):
+        rows = [starter | {"cv_rank": 0, "cv_disagreements": []}]
+        earlier = [starter_vector]
+        for index in sorted(indices):
+            vector = ranked[index]
+            rows.append(representatives[vector] | {"cv_rank": index+1,
+                                                   "cv_disagreements": [disagreement(vector, other) for other in earlier]})
+            earlier.append(vector)
+        return rows
+
+    original = in_cv_order(selected)
+    if arm != BLOCKED_PROMOTIONS_MODE:
+        return {"candidates": original}
+    original_graphs = {row["graph_id"] for row in original}
+    require(len(original_graphs) == len(original), "A graph appears twice in the original shortlist")
+    threshold = cv_threshold(starter, CV_MARGIN)
+    below = [index for index, vector in enumerate(ranked)
+             if -Decimal(str(representatives[vector]["fitness"])) < threshold]
+    decision = {"below_margin_available": bool(below), "threshold": str(threshold),
+                "displaced": None, "replacement": None}
+    final = original
+    if len(original) < 4:
+        reason = "short_pool"
+    elif any(index in below for index in selected):
+        reason = "existing_below_margin"
+    else:
+        replacement = next((index for index in below if representatives[ranked[index]]["graph_id"]
+                            not in original_graphs), None)
+        reason = "no_eligible_replacement"
+        if replacement is not None:
+            final = in_cv_order([index for index in selected if index != max(selected)] + [replacement])
+            decision.update(displaced=original[-1]["graph_id"],
+                            replacement=representatives[ranked[replacement]]["graph_id"])
+            reason = "substituted"
+    return {"original_candidates": original, "candidates": final, "substitution": decision | {"reason": reason}}
 
 
 def confirmation_metrics(short, outcome, cv_rows):
@@ -112,7 +147,7 @@ def quality_gate_decisions(short, outcome, margin=CV_MARGIN):
     if candidates:
         starter_cv = -Decimal(str(candidates[0]["fitness"]))
         starter_reserve = -Decimal(str(starter["fitness"])) if "fitness" in starter else None
-        threshold = starter_cv - Decimal(margin)
+        threshold = cv_threshold(candidates[0], margin)
         for index, row in enumerate(candidates[1:], 1):
             challenger_cv = -Decimal(str(row["fitness"]))
             result = reserve.get(index, {})
@@ -144,25 +179,33 @@ def checked_json(path, expected):
     return json.loads(payload)
 
 
-def shortlist_worker(inputs, journal):
+def shortlist_from_inputs(inputs):
     runs = [checked_json(item["path"], item["sha256"]) for item in inputs["windows"]]
     require(len(runs) == 5, "Confirmation requires five search windows")
-    rows = shortlist(runs, inputs["starter"], inputs["starter_vector"], inputs["order"], arm=inputs.get("arm"))
-    journal.emit("shortlist", candidates=rows)
+    return shortlist_evidence(runs, inputs["starter"], inputs["starter_vector"], inputs["order"], arm=inputs.get("arm"))
+
+
+def shortlist_worker(inputs, journal):
+    journal.emit("shortlist", **shortlist_from_inputs(inputs))
+
+
+def verify_reserve_root(root, manifest):
+    root = Path(root).absolute()
+    bundle = root / manifest["dataset_id"] / "confirmation.npz"
+    require(str(root) == manifest.get("reserve_root") and bundle.resolve() == bundle,
+            "Reserve path differs from the prepared root or redirects")
 
 
 def verify_confirmation_shortlist(inputs, phase, manifest):
-    from cv_data import DIVERSITY_MODE, QUALITY_GATE_MODE
-
     mode, identity = manifest.get("suite_profile"), inputs.get("identity")
-    if mode not in (DIVERSITY_MODE, QUALITY_GATE_MODE):
+    if mode not in (DIVERSITY_MODE, *GATED_MODES):
         require(identity is None, "Confirmation identity requires a shared shortlist profile")
         return
     require(isinstance(identity, dict) and {"dataset", "trial", "arm"} <= identity.keys() and phase is not None,
             "Confirmation requires a frozen shortlist")
     dataset, trial, arm = (identity[key] for key in ("dataset", "trial", "arm"))
     key = f"{dataset}/{trial}/{arm}"
-    if mode == QUALITY_GATE_MODE:
+    if mode in GATED_MODES:
         require(set(identity) == {"dataset", "trial", "arm", "shared_sha256"}
                 and type(trial) is int and 1 <= trial <= 10 and arm == "shared"
                 and isinstance(identity["shared_sha256"], str) and len(identity["shared_sha256"]) == 64
@@ -177,6 +220,17 @@ def verify_confirmation_shortlist(inputs, phase, manifest):
     short = checked_json(bound["path"], bound["sha256"])
     require(short["identity"] == identity and short["candidates"] == inputs["candidates"],
             "Confirmation input differs from frozen shortlist")
+    if mode == BLOCKED_PROMOTIONS_MODE:
+        suite = Path(inputs["phase"]["path"]).parent
+        expected = {f"{name}/{trial_num}": suite / name / "shortlists" / f"{trial_num:02d}" / "shortlist.json"
+                    for name in BLOCKED_PROMOTIONS_DATASETS for trial_num in range(1, 11)}
+        require(phase["policy_sha256"] == manifest["policy_sha256"]
+                and phase["shortlists"].keys() == expected.keys() and Path(bound["path"]) == expected[key],
+                "Confirmation requires the prepared suite's full shortlist receipt")
+        for sibling, path in expected.items():
+            require(path.resolve() == path, "Frozen shortlist redirects outside its trial")
+            checked_json(path, phase["shortlists"][sibling])
+        verify_reserve_root(inputs["reserve_root"], manifest)
 
 
 def confirmation_worker(inputs, journal):
@@ -364,9 +418,16 @@ def shortlist_record(directory, expected, *, budget=ALLOWANCE_NS):
     require(len(events) <= 1 and all(row["kind"] == "shortlist" for row in events), "Invalid shortlist journal")
     elapsed = control["trigger_ns"]-control["origin_ns"]
     completed = valid and events and events[0]["at_ns"] <= control["deadline_ns"]
-    candidates = events[0]["candidates"] if completed else []
-    require(not completed or candidates == expected, "Shortlist fails independent replay")
-    return {"candidates": candidates, "charged_ns": elapsed, "remaining_ns": budget-elapsed,
+    require(not completed or {key: events[0].get(key) for key in expected} == expected,
+            "Shortlist fails independent replay")
+    observed = expected if completed else {"candidates": []}
+    if not completed and "substitution" in expected:
+        observed.update(original_candidates=None, substitution={
+            "below_margin_available": expected["substitution"]["below_margin_available"],
+            "threshold": expected["substitution"]["threshold"], "reason": "unavailable",
+            "displaced": None, "replacement": None,
+        })
+    return observed | {"charged_ns": elapsed, "remaining_ns": budget-elapsed,
             "valid_timing": valid, "timing": control, "journal": journal,
             "reason": "ready" if completed else control["reason"]}
 

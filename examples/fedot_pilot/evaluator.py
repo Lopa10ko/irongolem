@@ -227,6 +227,7 @@ class Evaluator:
     def measure(self, data, targets, labels):
         from dataclasses import replace
 
+        from cv_data import BLOCKED_PROMOTIONS_MODE
         from fedot.core.data.tensor_data.tensor_data import TensorData
         from fedot.core.repository.dataset_types import DataTypesEnum
 
@@ -235,9 +236,12 @@ class Evaluator:
             target=self.torch.as_tensor(targets),
             idx=data.idx, task=self.task, data_type=DataTypesEnum.tabular,
         )
-        fitness = float(self.metric.metric(reference, replace(
-            reference, target=None, predict=self.torch.as_tensor(labels)
-        )))
+        predicted = replace(reference, target=None, predict=self.torch.as_tensor(labels))
+        if self.manifest.get("suite_profile") == BLOCKED_PROMOTIONS_MODE and self.manifest["n_classes"] == 2:
+            # FEDOT's binary default scores one class, while this protocol weights both.
+            fitness = -self.metric._multiclass_f1(reference.target.reshape(-1), predicted.predict.reshape(-1), "weighted")
+        else:
+            fitness = float(self.metric.metric(reference, predicted))
         if not -1.0 <= fitness <= 0.0:
             raise ValueError(f"FEDOT returned invalid fitness {fitness}")
         return fitness

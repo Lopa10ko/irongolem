@@ -149,9 +149,9 @@ class ReplayTests(unittest.TestCase):
             finalist_window("uci-cmc", "shared", 10, 5)
 
     def test_quality_gate_allows_exactly_the_shared_rust_schedule(self):
-        from cv_data import QUALITY_GATE_DATASETS
+        from cv_data import BLOCKED_PROMOTIONS_DATASETS, QUALITY_GATE_DATASETS
 
-        for dataset in QUALITY_GATE_DATASETS:
+        for dataset in QUALITY_GATE_DATASETS + BLOCKED_PROMOTIONS_DATASETS:
             for trial in range(1, 11):
                 for restart in range(1, 6):
                     window = finalist_window(dataset, "shared", trial, restart)
@@ -287,6 +287,39 @@ class JournalTests(unittest.TestCase):
                 policy_path.write_text(json.dumps(dict(policy, cv_margin=margin)))
                 with self.assertRaisesRegex(ValueError, "benchmark policy differs"):
                     read_policy(path)
+
+    def test_blocked_promotions_pins_and_driver_have_one_exact_budget(self):
+        from cv_data import (
+            BLOCKED_PROMOTIONS_DATASETS, BLOCKED_PROMOTIONS_PIN_DIR, BLOCKED_PROMOTIONS_POLICY,
+            finalist_harness_sha256, load_pins, read_policy,
+        )
+
+        self.assertEqual(tuple(load_pins(BLOCKED_PROMOTIONS_PIN_DIR)), BLOCKED_PROMOTIONS_DATASETS)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            policy = BLOCKED_PROMOTIONS_POLICY | {
+                "harness_sha256": finalist_harness_sha256(), "rust_binary_sha256": "a" * 64}
+            target = root / "policy.json"
+            target.write_text(json.dumps(policy))
+            self.assertEqual(read_policy(root)[0]["cv_margin"], "0.010")
+            for value in (0.01, "0.01", "0.011"):
+                target.write_text(json.dumps(policy | {"cv_margin": value}))
+                with self.assertRaisesRegex(ValueError, "policy differs"):
+                    read_policy(root)
+            dataset = BLOCKED_PROMOTIONS_DATASETS[0]
+            window = finalist_window(dataset, "shared", 1, 1)
+            manifest = {"mode": "fixed_time", "suite_profile": policy["mode"], "dataset_id": dataset,
+                        "policy_sha256": "policy"}
+            inputs = {"implementation": "rust", "window": window, "manifest": manifest}
+            (root / "run-inputs.json").write_text(json.dumps(inputs))
+            journal = SimpleNamespace(path=root / "driver.jsonl", origin_ns=ORIGIN,
+                                      deadline_ns=ORIGIN + 60_000_000_000)
+            self.assertEqual(finalist_driver_window(journal, manifest, "rust", seed=1), window)
+            for changed in (manifest | {"suite_profile": "cv_quality_gate"},
+                            manifest | {"dataset_id": BLOCKED_PROMOTIONS_DATASETS[1]},
+                            manifest | {"policy_sha256": "changed"}):
+                with self.assertRaises(ValueError):
+                    finalist_driver_window(journal, changed, "rust", seed=1)
 
     def test_transient_darwin_permission_error_does_not_confirm_cleanup(self):
         with patch("os.killpg", side_effect=[PermissionError(), ProcessLookupError()]):

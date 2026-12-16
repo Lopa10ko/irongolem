@@ -932,6 +932,11 @@ fn check_manifest(manifest: &Value, branching: bool, cv: bool) -> Result<(), Str
                     MAX_STEPS
                 }
     };
+    let min_classes = if cv && manifest["suite_profile"] == timed::BLOCKED_PROMOTIONS_PROFILE {
+        2
+    } else {
+        3
+    };
     if combined.iter().copied().ne(0..n_rows)
         || manifest["operation_groups"]
             != if branching {
@@ -939,7 +944,9 @@ fn check_manifest(manifest: &Value, branching: bool, cv: bool) -> Result<(), Str
             } else {
                 json!(GROUPS)
             }
-        || manifest["n_classes"].as_u64().is_none_or(|n| n < 3)
+        || manifest["n_classes"]
+            .as_u64()
+            .is_none_or(|n| n < min_classes)
         || !valid_limits
     {
         return Err("FEDOT worker workload differs from the pilot".into());
@@ -1157,6 +1164,22 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blocked_promotions_accepts_a_binary_cv_workload() {
+        let mut manifest = json!({
+            "mode": "fixed_time", "suite_profile": timed::BLOCKED_PROMOTIONS_PROFILE,
+            "n_rows": 6, "n_classes": 2, "operation_groups": BRANCHING_GROUPS,
+            "time_budget_ns": timed::TIME_BUDGET_NS, "shutdown_tolerance_ns": timed::SHUTDOWN_TOLERANCE_NS,
+            "splits": {"development": [0, 1], "confirmation": [2, 3], "test": [4, 5]},
+        });
+        assert!(check_manifest(&manifest, true, true).is_ok());
+        manifest["suite_profile"] = json!("cv_quality_gate");
+        assert!(check_manifest(&manifest, true, true).is_err());
+        manifest["suite_profile"] = json!(timed::BLOCKED_PROMOTIONS_PROFILE);
+        manifest["n_classes"] = json!(1);
+        assert!(check_manifest(&manifest, true, true).is_err());
+    }
     use std::time::Duration;
 
     #[test]
