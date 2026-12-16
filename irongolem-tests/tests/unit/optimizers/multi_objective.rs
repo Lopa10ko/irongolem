@@ -13,7 +13,7 @@ use serde_json::Value;
 
 fn reference() -> Value {
     let cases: Value = serde_json::from_str(include_str!(
-        "../../../../specs/014-native-multi-objective/data/reference.json"
+        "../../../../benchmarks/014-native-multi-objective/data/reference.json"
     ))
     .unwrap();
     assert_eq!(cases["commit"], "2ee6d82b9e4846598020e39d5f052bef2669a7e7");

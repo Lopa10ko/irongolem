@@ -1,6 +1,6 @@
 # Research decisions for blocked promotions
 
-[Specification](spec.md) · [Source index](data/sources.json)
+[Specification](spec.md) · [Source index](../../benchmarks/010-blocked-promotions/data/sources.json)
 
 ## Fresh datasets with existing holdout boundaries
 
@@ -16,8 +16,8 @@ The archive identifies trajectories and environments, so the benchmark
 makes its grouping claim at trajectory level.
 [UCI source](https://archive.ics.uci.edu/dataset/348/indoor%2Buser%2Bmovement%2Bprediction%2Bfrom%2Brss%2Bdata) ·
 [Authors' protocol](https://arpi.unipi.it/handle/11568/237959) ·
-[Encoding and group pins](data/uci-movement-aal-source.json) ·
-[Exact row assignments](data/uci-movement-aal-splits.json)
+[Encoding and group pins](../../benchmarks/010-blocked-promotions/data/uci-movement-aal-source.json) ·
+[Exact row assignments](../../benchmarks/010-blocked-promotions/data/uci-movement-aal-splits.json)
 
 UJI Pen Characters v2 uses the complete ten-digit block from all 60
 writers and both writing sessions. Each row has ten within-sample
@@ -29,8 +29,8 @@ site quotas for the reserve and five search folds. Site and session
 metadata serve the encoding and partition rules. The predictor vector
 itself contains stroke and coordinate summaries.
 [UCI source](https://archive.ics.uci.edu/dataset/177/uji%2Bpen%2Bcharacters%2Bversion%2B2) ·
-[Encoding and group pins](data/uci-uji-pen-characters-v2-source.json) ·
-[Exact row assignments](data/uci-uji-pen-characters-v2-splits.json)
+[Encoding and group pins](../../benchmarks/010-blocked-promotions/data/uci-uji-pen-characters-v2-source.json) ·
+[Exact row assignments](../../benchmarks/010-blocked-promotions/data/uci-uji-pen-characters-v2-splits.json)
 
 Character Trajectories was considered for handwriting. Its recordings
 come from one writer, while Pen Characters provides writer IDs and an
@@ -63,7 +63,7 @@ The source index SHA-256 is
 The leaves specify the raw-to-row lineage, hash serialization and
 split rules. The split files enumerate each role and fold. Hash and
 class-count verification used source bytes and assignments only.
-[Source index](data/sources.json)
+[Source index](../../benchmarks/010-blocked-promotions/data/sources.json)
 
 ## Fixed comparison and stop point
 
@@ -77,4 +77,4 @@ Report observed blocks and descriptive paired reserve F1. Reserve F1
 governs selection in both rules, so the experiment ends with a selection
 receipt and a development report. Savings or losses on fresh holdouts
 remain unmeasured. Keep both holdouts sealed even when no blocks occur.
-Archived motivation (`examples/results/fedot-cv-quality-gate/cv-margin-audit.md`)
+Archived motivation (`benchmarks/results/fedot-cv-quality-gate/cv-margin-audit.md`)

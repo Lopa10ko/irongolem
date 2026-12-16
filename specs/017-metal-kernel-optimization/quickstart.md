@@ -25,7 +25,7 @@ set -e
 out=$(mktemp -d)
 "$runner" --verify-optimized --device "$DEVICE" --memory-bytes 1048576 > "$out/verified.json"
 "$runner" --benchmark-optimized --device "$DEVICE" --memory-bytes 1048576 > "$out/benchmark.json"
-python3 specs/017-metal-kernel-optimization/audit.py "$out/verified.json" "$out/benchmark.json"
+python3 benchmarks/017-metal-kernel-optimization/audit.py "$out/verified.json" "$out/benchmark.json"
 ```
 
 The first command using the runner verifies every kernel, including the
@@ -33,12 +33,12 @@ full workload and memory boundary. It also checks the four optimized
 variants with a 64 KiB stream. The benchmark checks each result after
 stopping its timer. It includes both CPU pools, original Metal and all
 four variants. The original `--verify` and `--benchmark` modes still
-run the 016 protocol. To audit the [saved measurements](data/apple-m3-pro.json)
+run the 016 protocol. To audit the [saved measurements](../../benchmarks/017-metal-kernel-optimization/data/apple-m3-pro.json)
 on any host, run the script with no arguments.
 
 ## Choose how much data to retain
 
-The [Rust example](../../crates/irongolem/examples/metal_eval/apple.rs)
+The [Rust example](../../benchmarks/metal_eval/apple.rs)
 shows both single-dispatch and streaming calls. With an existing
 multi-objective optimizer and a slice of input pairs, the streaming
 callback looks like this.
@@ -91,7 +91,7 @@ cargo fmt --all -- --check
 cargo clippy --locked -p irongolem -p test-support -p irongolem-bench --all-targets -- -D warnings
 cargo clippy --locked -p irongolem -p test-support -p irongolem-bench --features irongolem/metal --all-targets -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --locked -p irongolem --features metal --no-deps
-python3 specs/017-metal-kernel-optimization/audit.py
+python3 benchmarks/017-metal-kernel-optimization/audit.py
 ```
 
 These checks can run without a visible GPU. The two runner commands

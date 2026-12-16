@@ -11,9 +11,9 @@ archives in a separate `SOURCE_DIR` under the names `uci-cmc.zip` and
 
 ```sh
 set -eu
-MAIN=examples/fedot_pilot/finalist_benchmark.py
-CV=examples/fedot_pilot/cv_benchmark.py
-PINS=specs/007-finalist-confirmation/data
+MAIN=benchmarks/fedot_pilot/finalist_benchmark.py
+CV=benchmarks/fedot_pilot/cv_benchmark.py
+PINS=benchmarks/007-finalist-confirmation/data
 RUST_PILOT="$PWD/target/release/fedot_pilot"
 REHEARSAL_DIR=$(mktemp -d)
 RESERVE_ROOT=$(mktemp -d)
@@ -22,9 +22,9 @@ HOLDOUT_ROOT=$(mktemp -d)
 cargo test --locked -p irongolem-tests --test unit bounded_search
 cargo test --locked -p irongolem-bench --bin fedot_pilot
 cargo build --locked --release -p irongolem-bench --bin fedot_pilot
-"$PILOT_PYTHON" -B examples/fedot_pilot/test_timed.py --process-fixtures \
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/test_timed.py --process-fixtures \
   --rust-binary "$RUST_PILOT" --window-seconds 60 90
-"$PILOT_PYTHON" -B examples/fedot_pilot/test_finalist_confirmation.py \
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/test_finalist_confirmation.py \
   --rehearse --pins "$PINS" --output "$REHEARSAL_DIR" \
   --fedot-root "$FEDOT_ROOT" --golem-root "$GOLEM_ROOT"
 ```

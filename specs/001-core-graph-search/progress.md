@@ -28,8 +28,8 @@
   Setting `PYTHONPATH="$PWD/GOLEM"` imported `EvoGraphOptimizer` from the
   clean local 0.4.2 source. The sequential smoke run returned one valid
   winner after two evolutionary steps. The dependency list was captured
-  in `examples/results/core-python-environment.json`.
-- T002 — the [shared fixture](../../irongolem-tests/tests/data/core_graph_search.json)
+  in `benchmarks/results/core-python-environment.json`.
+- T002 — the [shared fixture](../../benchmarks/001-core-graph-search/data/core_graph_search.json)
   has five starting graphs and three edits. The pinned GOLEM reference
   verified node parameters, shared-parent identity, edge direction, the
   two-root case, both deletion outcomes and every expected fitness.
@@ -57,7 +57,7 @@
   reached fitness 0 with 80 successful evaluations per seed. The live
   comparator withheld a timing ratio because the search policies and
   counted work differ. Commands are in the [quickstart](quickstart.md)
-  and results in the [benchmark README](../../examples/README.md).
+  and results in the [benchmark README](../../benchmarks/README.md).
 - T012 — the Rust workspace passed 171 tests with 17 ignored. Formatting
   and Clippy passed, including strict Clippy for the benchmark binary.
   The legacy benchmark entry points passed a smoke run. Using copies of

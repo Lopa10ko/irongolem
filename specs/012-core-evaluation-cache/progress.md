@@ -37,7 +37,7 @@ Neither holdout was scored. The original and repeated holdout roots
 retained mode 000. The independent replay uses only directory permissions
 for the holdout check.
 
-The independent audit (`examples/results/fedot-core-evaluation-cache/checks/independent-audit.json`)
+The independent audit (`benchmarks/results/fedot-core-evaluation-cache/checks/independent-audit.json`)
 matched all 6,240 hits to earlier fresh results and verified zero worker
 fits for every hit. Of these, 3,215 also matched fresh control evaluations.
 A second replay returned identical evidence. The selection SHA-256 is
@@ -79,8 +79,8 @@ estimate of test F1.
 
 ## Handoff
 
-The comparison (`examples/results/fedot-core-evaluation-cache/comparison.md`),
-receipts (`examples/results/fedot-core-evaluation-cache/checks/`),
+The comparison (`benchmarks/results/fedot-core-evaluation-cache/comparison.md`),
+receipts (`benchmarks/results/fedot-core-evaluation-cache/checks/`),
 measured binary and source snapshot are local experiment outputs.
 The release used for all windows preceded the separate general-optimizer
 work in [013](../013-native-evolution/progress.md) and later CPU pool and

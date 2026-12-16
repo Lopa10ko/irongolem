@@ -4,7 +4,7 @@ The fixed-fit benchmark gave each driver 60 submissions and 300 confirmed
 root fits per run. Rust evaluated 60 distinct graph IDs every time. GOLEM
 averaged 36.6 on both datasets. The comparison below uses the 40 frozen
 records from that benchmark. [Run protocol](../005-rust-search-policy/spec.md) ·
-[Measured comparison](../../examples/results/fedot-rust-search-policy/comparison.md)
+[Measured comparison](../../benchmarks/results/fedot-rust-search-policy/comparison.md)
 
 ## Graph coverage and prediction coverage
 
@@ -25,7 +25,7 @@ also occurred in GOLEM's runs. The searches also differed in which roots
 they explored. Rust used `logit` in 489 of 540 post-starter submissions on
 Waveform and 469 of 540 on Vertebral. GOLEM used it 278 of 540 times on
 each dataset. These counts describe where each driver sampled the
-catalogue. [Run records](../../examples/results/fedot-rust-search-policy/)
+catalogue. [Run records](../../benchmarks/results/fedot-rust-search-policy/)
 
 ## Waveform never displaced the best starter
 
@@ -35,8 +35,8 @@ post-starter evaluations that exactly matched the starter's OOF vector
 and F1. GOLEM had 63. All 20 runs selected the starter at CV F1
 **0.865746**. Its held-out F1 was **0.890710**. All test comparisons
 therefore used the same graph on this dataset.
-[Frozen selection](../../examples/results/fedot-rust-search-policy/selection.json) ·
-[Held-out results](../../examples/results/fedot-rust-search-policy/test-results.json)
+[Frozen selection](../../benchmarks/results/fedot-rust-search-policy/selection.json) ·
+[Held-out results](../../benchmarks/results/fedot-rust-search-policy/test-results.json)
 
 ## Vertebral selected a one-row CV gain
 
@@ -54,8 +54,8 @@ evaluated the exact GOLEM winner from seeds 2 and 8 in nine of its ten
 runs, including both of those paired seeds. It evaluated graphs with
 the same OOF vector as both of GOLEM's test-improving winners in all
 ten runs. The recorded CV criterion preferred Rust's one-row
-improvement. [Frozen selection](../../examples/results/fedot-rust-search-policy/selection.json) ·
-[Held-out predictions](../../examples/results/fedot-rust-search-policy/test-predictions.json)
+improvement. [Frozen selection](../../benchmarks/results/fedot-rust-search-policy/selection.json) ·
+[Held-out predictions](../../benchmarks/results/fedot-rust-search-policy/test-predictions.json)
 
 ## What the existing evidence supports
 
@@ -76,7 +76,7 @@ The largest observed sum was **46.20 s**. These are measurements for
 completing 60 submissions under the old cap. An equal-time run can
 directly measure how many evaluations and distinct prediction vectors
 each driver can complete under the same deadline.
-[Run records](../../examples/results/fedot-rust-search-policy/)
+[Run records](../../benchmarks/results/fedot-rust-search-policy/)
 
 ## Audit method
 
@@ -86,5 +86,5 @@ score-row digests and earliest best winner. Reconstructed exact label
 vectors by source row ID, then counted graph IDs and vectors within
 each run and across each driver's ten runs. Compared the saved
 refitted predictions with the starter only on scored holdouts. All
-calculations used existing records. [Independent fit audit](../../examples/results/fedot-rust-search-policy/checks/all-independent-run-audit.json) ·
-[Independent test audit](../../examples/results/fedot-rust-search-policy/independent-test-audit.json)
+calculations used existing records. [Independent fit audit](../../benchmarks/results/fedot-rust-search-policy/checks/all-independent-run-audit.json) ·
+[Independent test audit](../../benchmarks/results/fedot-rust-search-policy/independent-test-audit.json)

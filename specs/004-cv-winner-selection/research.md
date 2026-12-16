@@ -40,7 +40,7 @@ partition in ascending source row order. [Grouped cross-validation](https://scik
 Use the original headerless row index, starting at zero after the CSV
 header. Parse `data.csv` using the semicolon delimiter and strip heading
 whitespace. Select the 18 enrollment columns in the exact order listed
-in [sources.json](data/sources.json). Keep their published numeric codes.
+in [sources.json](../../benchmarks/004-cv-winner-selection/data/sources.json). Keep their published numeric codes.
 Exclude semester results and administrative status fields whose timing
 could depend on events after enrollment. Map `Dropout`, `Enrolled`
 and `Graduate` to 0, 1 and 2. The UCI file describes records at one

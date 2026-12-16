@@ -45,18 +45,18 @@ on the five inputs from −2 through 2.
 Set `golem` to an absolute path to a clean GOLEM 0.5.0 checkout at
 `2ee6d82b9e4846598020e39d5f052bef2669a7e7`. Set `python` to an absolute
 path to a Python interpreter with its dependencies and pytest. The
-reference run used Python 3.10.18. The [script](reference.py) verifies
+reference run used Python 3.10.18. The [script](../../benchmarks/014-native-multi-objective/reference.py) verifies
 the version, revision and import location before constructing the cases.
 
 ```sh
 set -e
-spec="$PWD/specs/014-native-multi-objective"
+bench="$PWD/benchmarks/014-native-multi-objective"
 out=$(mktemp -d)
 (
   cd "$out"
   export PYTHONPATH="$golem"
-  "$python" -B "$spec/reference.py" "$golem" > observed.json
-  cmp observed.json "$spec/data/reference.json"
+  "$python" -B "$bench/reference.py" "$golem" > observed.json
+  cmp observed.json "$bench/data/reference.json"
   tests="$golem/test/unit/optimizers"
   "$python" -B -m pytest -p no:cacheprovider --disable-warnings -q \
     "$tests/fitness/test_fitness.py" "$tests/test_generation_keeper.py" \
@@ -89,7 +89,7 @@ referenced by a saved benchmark.
 ```sh
 scratch=$(mktemp -d)
 cargo build --locked --release --target-dir "$scratch" -p irongolem-bench --bin fedot_pilot
-"$python" -B examples/fedot_pilot/test_timed.py --process-fixtures \
+"$python" -B benchmarks/fedot_pilot/test_timed.py --process-fixtures \
   --rust-binary "$scratch/release/fedot_pilot" --window-seconds 60
 ```
 

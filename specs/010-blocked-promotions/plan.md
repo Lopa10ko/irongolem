@@ -14,12 +14,12 @@ their decisions and report reserve outcomes with both holdouts sealed.
 
 | Item | Pin or constraint |
 | --- | --- |
-| Dataset order | `uci-movement-aal`, then `uci-uji-pen-characters-v2`. Index SHA-256 `d09f3d9455b3d4dae290432ab709f50b3878cec0638e698abfa5ae276cb85cd1`. [Source index](data/sources.json) |
+| Dataset order | `uci-movement-aal`, then `uci-uji-pen-characters-v2`. Index SHA-256 `d09f3d9455b3d4dae290432ab709f50b3878cec0638e698abfa5ae276cb85cd1`. [Source index](../../benchmarks/010-blocked-promotions/data/sources.json) |
 | Rust and optimizer | Rust 1.85.0, locked release `fedot_pilot`, `distinct-v1`, population six and six ordered starters. Record binary, harness and `Cargo.lock` fingerprints before measurement. |
 | Evaluator | Python 3.10.18, NumPy 1.26.4, scikit-learn 1.6.1 and FEDOT `d1875e7a1ba49c94d13c51d97ec78829bf459ca8`. Reuse the fitting seed 42. GOLEM `2ee6d82b9e4846598020e39d5f052bef2669a7e7` supplies the pinned dependency and parity reference. |
 | Catalogue | Reuse the 009 catalogue with SHA-256 `bd0afb95942f9339d20b9603f7fb3e3520710ae6890ffc6b602f54f15baf5092`. |
 | Host | Same Apple M3 Pro workload as 009 with one CPU evaluator worker and one model thread. Pin actual host, OS and runtime before measured work. |
-| Evidence | Suite at `examples/results/fedot-blocked-promotions/`. Sources, reserve and holdout use separate external roots. |
+| Evidence | Suite at `benchmarks/results/fedot-blocked-promotions/`. Sources, reserve and holdout use separate external roots. |
 
 ## Constitution check
 
@@ -40,7 +40,7 @@ their decisions and report reserve outcomes with both holdouts sealed.
 | UJI Pen Characters v2 digits | 10 | 10 | 600 / 30 writers | 200 / 10 writers | 400 / 20 writers | 120, 120, 120, 120, 120 |
 
 Implement the two source parsers in
-`examples/fedot_pilot/blocked_promotions_data.py`. Use the source pin
+`benchmarks/fedot_pilot/blocked_promotions_data.py`. Use the source pin
 definitions for exact arithmetic, row order and fixed group allocation.
 Reuse `effective_groups` in `diversity_data.py`, `validate_assignment`
 in `finalist_data.py` and `write_sealed_split` in `frozen_data.py`.

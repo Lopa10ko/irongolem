@@ -31,10 +31,10 @@ rayon.workspace = true
 
 [[example]]
 name = "metal_eval"
-path = "examples/metal_eval/main.rs"
+path = "../../benchmarks/metal_eval/main.rs"
 required-features = ["metal"]
 
 [[example]]
 name = "search_profile"
-path = "examples/search_profile/main.rs"
+path = "../../benchmarks/search_profile/main.rs"
 required-features = ["search-profile"]

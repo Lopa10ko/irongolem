@@ -1,6 +1,6 @@
 # Cross-restart evaluation cache
 
-[Specification](spec.md) · [Plan](plan.md) · [Tasks](tasks.md) · [Source pins](data/sources.json)
+[Specification](spec.md) · [Plan](plan.md) · [Tasks](tasks.md) · [Source pins](../../benchmarks/011-cross-restart-cache/data/sources.json)
 
 ## Scope and implementation
 
@@ -58,7 +58,7 @@ from 17,472 to 11,109, a reduction of 36.4%. Of the hits, 3,886 also
 matched a fresh evaluation in the control arm exactly. The independent
 check authenticated every hit against an earlier fresh result in its own
 arm and checked that it dispatched zero worker folds.
-Search receipt (`examples/results/fedot-cross-restart-cache/checks/search-through-1.json`)
+Search receipt (`benchmarks/results/fedot-cross-restart-cache/checks/search-through-1.json`)
 
 ## Frozen results
 
@@ -77,9 +77,9 @@ the best starter on Anuran and tied it on Parkinson. The paired reserve
 differences were zero. There was one frozen development split per dataset.
 Both holdouts retained mode 000. Neither holdout supplied features,
 labels, refits or scores to the measured workflow.
-Comparison (`examples/results/fedot-cross-restart-cache/comparison.md`) ·
-Frozen selection (`examples/results/fedot-cross-restart-cache/selection.json`) ·
-Independent audit (`examples/results/fedot-cross-restart-cache/checks/independent-audit.json`)
+Comparison (`benchmarks/results/fedot-cross-restart-cache/comparison.md`) ·
+Frozen selection (`benchmarks/results/fedot-cross-restart-cache/selection.json`) ·
+Independent audit (`benchmarks/results/fedot-cross-restart-cache/checks/independent-audit.json`)
 
 ## Convergence
 
@@ -88,4 +88,4 @@ six checks, including a changed sibling shortlist receipt. Self-review
 scored 96/100 after checking exact hit provenance, clock boundaries,
 worker-fit accounting, parity and phase receipts. The retained uncertainty
 is quality reproducibility across additional group-aware splits.
-Targeted checks (`examples/results/fedot-cross-restart-cache/checks/cross-restart-fixtures.log`)
+Targeted checks (`benchmarks/results/fedot-cross-restart-cache/checks/cross-restart-fixtures.log`)

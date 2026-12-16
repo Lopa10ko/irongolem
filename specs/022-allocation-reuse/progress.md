@@ -7,9 +7,9 @@ The same searches took a median 5.61% less time than a fresh Spec 021
 control. All trajectories, ordered scores, evaluation counts and final
 Pareto fronts matched.
 
-[Interactive time, memory and lifetime profiles](profile.html) ·
-[Overall and target results](data/overall.json) ·
-[72 paired settings](data/summary.csv) · [Reproduction](quickstart.md)
+[Interactive time, memory and lifetime profiles](../../benchmarks/022-allocation-reuse/profile.html) ·
+[Overall and target results](../../benchmarks/022-allocation-reuse/data/overall.json) ·
+[72 paired settings](../../benchmarks/022-allocation-reuse/data/summary.csv) · [Reproduction](quickstart.md)
 
 ## Large, deep graphs
 
@@ -71,12 +71,12 @@ median speedup was 1.051×. When 022 ran first it was 1.050×.
 ## Which allocations survived
 
 A separate diagnostic replayed the same cold, eight-worker seed 1
-search with 512 individuals and 16–18 nodes. The [counter](allocations.rs)
+search with 512 individuals and 16–18 nodes. The [counter](../../benchmarks/022-allocation-reuse/allocations.rs)
 records requests in seven selected scopes. These figures exclude
 untracked allocations, the counter's tag and allocator overhead. They
 describe a single deterministic replay. The timed releases use normal
-allocation. Both [original](data/allocations-baseline.json) and
-[optimized](data/allocations-reuse.json) diagnostic samples reproduced
+allocation. Both [original](../../benchmarks/022-allocation-reuse/data/allocations-baseline.json) and
+[optimized](../../benchmarks/022-allocation-reuse/data/allocations-reuse.json) diagnostic samples reproduced
 exactly in a second build.
 
 | Scope | 021 requests | 022 requests | Requested MiB, 021 → 022 | Live MiB at return, 021 → 022 |
@@ -141,9 +141,9 @@ The maintainer selected the 021 control, the allocation work and the full
 paired rerun. The main session ran `022-m3-pro` on macOS 26.6.2 with
 Rust 1.85, an M3 Pro with 12 CPU cores and 18 GPU cores, and 18 GiB of RAM.
 The local tree on `48c83b4` already contained earlier milestones.
-The [manifest](data/environment.json) and [patch](data/reuse.patch)
+The [manifest](../../benchmarks/022-allocation-reuse/data/environment.json) and [patch](../../benchmarks/022-allocation-reuse/data/reuse.patch)
 pin the sources. The control matched the 70 recorded source hashes and
-the final 021 binary SHA-256. The [builder](../020-graph-equality/build.py)
+the final 021 binary SHA-256. The [builder](../../benchmarks/020-graph-equality/build.py)
 reconstructed the 022 pair, the 021 pair and all four 020 releases in
 temporary copies. All eight builds passed the six CPU preflight traces.
 
@@ -170,13 +170,13 @@ temporary copies. All eight builds passed the six CPU preflight traces.
   branching alignment and five student folds. Both 60-second cutoffs,
   cleanup fixtures and sealed 011 and 012 cache replays passed. The
   holdouts remained sealed.
-- The [runner](run.py) passed 24 live preflight searches before 864 matrix
+- The [runner](../../benchmarks/022-allocation-reuse/run.py) passed 24 live preflight searches before 864 matrix
   searches. The only exclusions from timed summaries were preflight and
   144 warm-ups. Each release ran first 180 times. Per measured release,
   564,480 requests comprised 242,268 submissions and 322,212 cache hits.
   There were zero failures and zero inherited evaluations. Metal data
   buffers peaked at 320 KiB within the 1 MiB cap.
-- The [audit](audit.py) reproduced the live CSV and JSON from the
+- The [audit](../../benchmarks/022-allocation-reuse/audit.py) reproduced the live CSV and JSON from the
   archived streams byte for byte. It rejected nine altered copies with
   missing rows or incorrect job, order, trajectory, score, peak RSS,
   elapsed time, submission or dispatch fields. All 72 interactive

@@ -27,7 +27,7 @@ Cross-restart reuse follows the Rust contract in Spec 012.
    graph-local parent/child pairs, offsets and IDs. A device adapter can
    produce one row-major score matrix. It owns the node encoding, device
    resources and synchronization. The CPU path pays no packing cost.
-5. Exercise the [014 trace](../014-native-multi-objective/data/reference.json)
+5. Exercise the [014 trace](../../benchmarks/014-native-multi-objective/data/reference.json)
    through both public optimizer entry points. Check one and two workers,
    reordered replies, split batches, five restarts, invalid vectors,
    retries, workload isolation and a backend interruption after startup.

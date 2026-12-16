@@ -1,10 +1,10 @@
 # Diversity-aware shortlisting benchmark progress
 
-The 008 profile uses the [pinned source assignments](data/sources.json),
+The 008 profile uses the [pinned source assignments](../../benchmarks/008-diversity-aware-shortlisting/data/sources.json),
 one shared Rust search block per trial and separate confirmation processes
 for each rule. The [plan](plan.md) and [tasks](tasks.md) define the phase
 gates. Measured evidence belongs in
-the suite directory (`examples/results/fedot-diversity-shortlisting/`).
+the suite directory (`benchmarks/results/fedot-diversity-shortlisting/`).
 
 ## Implementation checks
 
@@ -34,7 +34,7 @@ the suite directory (`examples/results/fedot-diversity-shortlisting/`).
 - Live FEDOT parity passed for EMG and mice before the first timed
   search. Both receipts verified all six starters, score row IDs,
   labels, root feature-matrix digests and pooled weighted F1.
-  Cutoff and parity logs (`examples/results/fedot-diversity-shortlisting/checks/`)
+  Cutoff and parity logs (`benchmarks/results/fedot-diversity-shortlisting/checks/`)
 
 ## Trial 1 search gate
 
@@ -46,7 +46,7 @@ matched their journals. The largest cleanup took 25.247 ms. The largest
 independent F1 difference was `1.67e-16`. The remaining 270 searches
 started after both audits passed. Reserve and holdout files stay behind
 their phase receipts.
-Trial 1 independent audit (`examples/results/fedot-diversity-shortlisting/checks/search-independent-through-1.json`)
+Trial 1 independent audit (`benchmarks/results/fedot-diversity-shortlisting/checks/search-independent-through-1.json`)
 
 ## Full search and trial 1 confirmation gates
 
@@ -61,16 +61,16 @@ The first two confirmation pairs each completed four successful fits per
 arm. Their independent audit verified the order, paired shared search
 digests, distinct process clocks and the charged 30-second allowance.
 The remaining confirmations started after those checks.
-Search audit (`examples/results/fedot-diversity-shortlisting/checks/search-independent-through-10.json`) ·
-Shortlist audit (`examples/results/fedot-diversity-shortlisting/checks/shortlists-independent.json`) ·
-Trial 1 confirmation audit (`examples/results/fedot-diversity-shortlisting/checks/confirmation-independent-through-1.json`)
+Search audit (`benchmarks/results/fedot-diversity-shortlisting/checks/search-independent-through-10.json`) ·
+Shortlist audit (`benchmarks/results/fedot-diversity-shortlisting/checks/shortlists-independent.json`) ·
+Trial 1 confirmation audit (`benchmarks/results/fedot-diversity-shortlisting/checks/confirmation-independent-through-1.json`)
 
 The host entered low-power sleep at 06:04:59 MSK and woke at 13:18:06
 MSK. The pause fell after the trial 1 confirmation audit was persisted
 and before the first trial 2 confirmation inputs were written. Both time
 budgets and all timed windows use the monotonic launch clock. The pause
 belongs to the untimed time between stages.
-Power transition log (`examples/results/fedot-diversity-shortlisting/checks/host-sleep-gap.log`)
+Power transition log (`benchmarks/results/fedot-diversity-shortlisting/checks/host-sleep-gap.log`)
 
 ## Confirmation and holdout scoring
 
@@ -86,8 +86,8 @@ CV winners and both best starters at 13:27:46.122 MSK. Its SHA-256 is
 `446c7a7355c23a805e4f79baa71f21464694462a1780c84cb3a3afae5150531a`.
 Both datasets' terminal refits preceded either holdout feature read.
 Both sets of holdout predictions were saved before either label read.
-Confirmation audit (`examples/results/fedot-diversity-shortlisting/checks/confirmation-independent-through-10.json`) ·
-Selection receipt (`examples/results/fedot-diversity-shortlisting/selection.json`)
+Confirmation audit (`benchmarks/results/fedot-diversity-shortlisting/checks/confirmation-independent-through-10.json`) ·
+Selection receipt (`benchmarks/results/fedot-diversity-shortlisting/selection.json`)
 
 ## Results and verification
 
@@ -114,6 +114,6 @@ Selection receipt (`examples/results/fedot-diversity-shortlisting/selection.json
   passed in isolation and the full retry passed 187 tests with 17
   pre-existing ignored tests.
 
-Full comparison (`examples/results/fedot-diversity-shortlisting/comparison.md`) ·
-Independent final audit (`examples/results/fedot-diversity-shortlisting/checks/independent-final-audit.json`) ·
-Workspace retry (`examples/results/fedot-diversity-shortlisting/checks/rust-workspace-retry.log`)
+Full comparison (`benchmarks/results/fedot-diversity-shortlisting/comparison.md`) ·
+Independent final audit (`benchmarks/results/fedot-diversity-shortlisting/checks/independent-final-audit.json`) ·
+Workspace retry (`benchmarks/results/fedot-diversity-shortlisting/checks/rust-workspace-retry.log`)

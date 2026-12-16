@@ -4,7 +4,7 @@
 
 | Record | Identity and evidence |
 | --- | --- |
-| Source pin | Ordered dataset key, archive and member digests, deterministic encoder, source row lineage, target and group identity, partition and fold rows, and class and group counts. [Index](data/sources.json) |
+| Source pin | Ordered dataset key, archive and member digests, deterministic encoder, source row lineage, target and group identity, partition and fold rows, and class and group counts. [Index](../../benchmarks/010-blocked-promotions/data/sources.json) |
 | Preparation | Resolved reserve root and file fingerprints, both staged holdout fingerprints and seal state. Only preparation is passed the holdout path. Source, suite, reserve and holdout roots are pairwise nonnested. |
 | Suite policy | Profile `blocked_promotions`, margin string `"0.010"`, fixed order and seeds, pinned catalogue and runtime, binary and harness digests, worker and model thread counts. |
 | Search window | `(dataset, trial, restart)`, arm `shared`, Rust driver, scheduled seed, 60-second grant, monotonic deadlines and cleanup, row-aligned CV scores, prediction vectors and journal digests. |

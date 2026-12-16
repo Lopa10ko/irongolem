@@ -5,8 +5,8 @@ paired time reduction was 21.22%. Peak resident memory fell in 318 pairs,
 tied in 10 and rose in 32. Every search at population 512 ran faster and
 used less peak memory. Both releases produced identical search results.
 
-[Explore all 72 settings](profile.html) · [Per-setting CSV](data/summary.csv) ·
-[Overall and large-search results](data/overall.json) · [Reproduction](quickstart.md)
+[Explore all 72 settings](../../benchmarks/023-structural-variation/profile.html) · [Per-setting CSV](../../benchmarks/023-structural-variation/data/summary.csv) ·
+[Overall and large-search results](../../benchmarks/023-structural-variation/data/overall.json) · [Reproduction](quickstart.md)
 
 ## Complete searches
 
@@ -55,11 +55,11 @@ It includes preparing scoring copies, transfers, dispatch and drain.
 
 ## Parity and measured work
 
-The [preflight](data/preflight.jsonl.gz) verified 24 searches before
-the [matrix](data/matrix.jsonl.gz) started. A fresh control used the
+The [preflight](../../benchmarks/023-structural-variation/data/preflight.jsonl.gz) verified 24 searches before
+the [matrix](../../benchmarks/023-structural-variation/data/matrix.jsonl.gz) started. A fresh control used the
 71 verified 022 source hashes. Both releases used identical
-[profiling code](workload.patch), [counters](events.rs) and
-[scoring adapter](scoring.rs). Each release ran first 180 times,
+[profiling code](../../benchmarks/023-structural-variation/workload.patch), [counters](../../benchmarks/023-structural-variation/events.rs) and
+[scoring adapter](../../benchmarks/023-structural-variation/scoring.rs). Each release ran first 180 times,
 45 per backend. Of 864 matrix searches, 144 were warm-ups and 720
 were measured. There were no skipped measurements or failed evaluations.
 
@@ -147,7 +147,7 @@ three generations with graph edge and node counts as objectives.
 
 ### Actual edits in the regression cases
 
-The [counter records](data/edits.json) agree on every attempt, skipped
+The [counter records](../../benchmarks/023-structural-variation/data/edits.json) agree on every attempt, skipped
 pair, rejection, no-op and accepted edit. An accepted pair changes at
 least one candidate. A mixed search can mutate a crossover product
 before the first evaluation, so counts refer to operator acceptance.
@@ -194,13 +194,13 @@ typical acceptance rates, elapsed time or peak RSS follows from these counts.
 [PR #10](https://github.com/Lopa10ko/irongolem/pull/10) groups Specs 007–023
 with one commit per milestone. Each commit includes its tests and verification record.
 
-The [auditor](audit.py) reproduced the live CSV and JSON byte for byte
-from the compressed streams. The [negative checks](test_audit.py)
+The [auditor](../../benchmarks/023-structural-variation/audit.py) reproduced the live CSV and JSON byte for byte
+from the compressed streams. The [negative checks](../../benchmarks/023-structural-variation/test_audit.py)
 rejected missing and extra rows, changed job metadata, graph and score
 digests, altered counts, timing and RSS fields, GPU dispatch changes and a
 preflight trace that disagreed with the measured run. All 72 interactive
 settings matched the CSV. The archived 019 through 022 reports also
-reproduced. See the [build and run manifest](data/environment.json).
+reproduced. See the [build and run manifest](../../benchmarks/023-structural-variation/data/environment.json).
 
 Self-review scored 95/100. The matched builds, separate raw and scored
 digests, parent isolation tests and archive replay support the result.

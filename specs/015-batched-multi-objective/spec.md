@@ -33,7 +33,7 @@ Use the [GOLEM glossary](../../docs/GOLEM-GLOSSARY.md) and the existing
 
 ## Acceptance and limits
 
-Use the [014 trace](../014-native-multi-objective/data/reference.json) from
+Use the [014 trace](../../benchmarks/014-native-multi-objective/data/reference.json) from
 [GOLEM 0.5.0](https://github.com/aimclub/GOLEM/tree/2ee6d82b9e4846598020e39d5f052bef2669a7e7/golem/core/optimisers).
 Compare labels, exact scores, parent links, ordered survivors and the
 returned front across CPU, reordered external replies, cold, mixed and

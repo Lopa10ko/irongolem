@@ -20,7 +20,7 @@ winner and the best starter.
 | Workload | 1,110-graph catalogue at SHA-256 `bd0afb95942f9339d20b9603f7fb3e3520710ae6890ffc6b602f54f15baf5092`, six ordered starters, population six, nine steps, 60 submissions and five fits per submission. |
 | Compute | One host, one CPU evaluation worker and one model thread per run, fit seed 42. Run pairs serially, Rust first on odd seeds and GOLEM first on even seeds. |
 | Scale | Two datasets, ten paired search seeds each and 40 measured runs. A full schedule uses 12,000 search root fits. Count parity, fixtures and final refits separately. |
-| Storage | Index-only [pins](data/) in the spec. Write run records under `examples/results/fedot-rust-search-policy/` and stage sealed test features and labels outside the suite. |
+| Storage | Index-only [pins](../../benchmarks/005-rust-search-policy/data/). Write run records under `benchmarks/results/fedot-rust-search-policy/` and stage sealed test features and labels outside the suite. |
 
 ## Constitution check
 
@@ -40,7 +40,7 @@ winner and the best starter.
 | Vertebral Column | Five numeric measurements, three patient classes | 248 | 62 | 50, 50, 50, 49, 49 |
 | Waveform Version 1 | 21 noisy numeric measurements, three generated waveform classes | 4,001 | 999 | 800, 800, 801, 801, 799 |
 
-The [source manifest](data/sources.json) records the UCI archive, member, decoded
+The [source manifest](../../benchmarks/005-rust-search-policy/data/sources.json) records the UCI archive, member, decoded
 payload and fold SHA-256 digests, the exact columns and the class mapping. Both
 published sources supply one patient or generated example per row. Use rows as
 test units. The preflight checked exact feature duplicates after column
@@ -132,11 +132,11 @@ end at complete batches.
 
 | Slice | Owned paths | Gate |
 | --- | --- | --- |
-| Development workload | `examples/fedot_pilot/cv_data.py`, `test_cv_data.py` | Reproduce both index files byte-for-byte, verify class coverage and keep test partitions outside the search suite. |
+| Development workload | `benchmarks/fedot_pilot/cv_data.py`, `test_cv_data.py` | Reproduce both index files byte-for-byte, verify class coverage and keep test partitions outside the search suite. |
 | Rust policy | `crates/irongolem/src/golem/optimisers/genetic/{bounded.rs,mod.rs}`, `irongolem-tests/tests/unit/optimizers/bounded_search.rs` | A deterministic fixture reaches 60 distinct dispatches and 300 recorded fixture fits with both duplicate and fallback paths exercised. |
-| Driver and parity | `examples/fedot_pilot/{main.rs,cv.rs,baseline.py,test_cv_evaluator.py}` | Release entry points validate identical folds and starter fitness. Direct FEDOT agrees on row-aligned labels, root matrix digests and pooled F1. |
-| Freeze, score and report | `examples/fedot_pilot/{cv_benchmark.py,test_cv_benchmark.py}` | Fixture tests cover tampering, phase order, incomplete cohorts and each contrast. |
-| Live schedule | `examples/results/fedot-rust-search-policy/` | Pass live parity on both datasets, then run one seed 1 pair on each. Verify 300 charged and 300 confirmed fits per side before running seeds 2–10. Freeze and score both datasets together. |
+| Driver and parity | `benchmarks/fedot_pilot/{main.rs,cv.rs,baseline.py,test_cv_evaluator.py}` | Release entry points validate identical folds and starter fitness. Direct FEDOT agrees on row-aligned labels, root matrix digests and pooled F1. |
+| Freeze, score and report | `benchmarks/fedot_pilot/{cv_benchmark.py,test_cv_benchmark.py}` | Fixture tests cover tampering, phase order, incomplete cohorts and each contrast. |
+| Live schedule | `benchmarks/results/fedot-rust-search-policy/` | Pass live parity on both datasets, then run one seed 1 pair on each. Verify 300 charged and 300 confirmed fits per side before running seeds 2–10. Freeze and score both datasets together. |
 
 Use the [quickstart](quickstart.md) for the phase commands and [tasks](tasks.md)
 for dependency order. A seed 1 pair that passes becomes part of the 40-run

@@ -2,23 +2,23 @@
 
 Use the repository root. Start with [the results](progress.md).
 The standard-library audit works on any host with Python 3.10+ and the
-original [Spec 019 archive](../019-search-profile/data/).
+original [Spec 019 archive](../../benchmarks/019-search-profile/data/).
 
 ## Audit the saved observations
 
 ```sh
 set -e
-spec=specs/020-graph-equality
+bench=benchmarks/020-graph-equality
 out=$(mktemp -d)
-python3 "$spec/audit.py" > "$out/summary.csv"
-cmp "$out/summary.csv" "$spec/data/summary.csv"
+python3 "$bench/audit.py" > "$out/summary.csv"
+cmp "$out/summary.csv" "$bench/data/summary.csv"
 ```
 
-The [reader](audit.py) checks artifact hashes, restores each build's
+The [reader](../../benchmarks/020-graph-equality/audit.py) checks artifact hashes, restores each build's
 streams, checks the rotated build order and matches every row to its
-019 reference. It runs the original [019 audit](../019-search-profile/audit.py)
+019 reference. It runs the original [019 audit](../../benchmarks/019-search-profile/audit.py)
 on each build before calculating paired comparisons. The
-[summary CSV](data/summary.csv) contains 72 rows per build. Each row
+[summary CSV](../../benchmarks/020-graph-equality/data/summary.csv) contains 72 rows per build. Each row
 holds the five measured seeds for one workload and backend. Times
 are milliseconds and memory is in MiB except explicit buffers in KiB.
 
@@ -37,7 +37,7 @@ To reproduce the headline ratios, use the measured records directly.
 Each build's stream follows the same order after the audit above.
 
 ```sh
-python3 - "$spec/data" <<'PY'
+python3 - "$bench/data" <<'PY'
 import gzip, json, statistics, sys
 from pathlib import Path
 
@@ -64,17 +64,17 @@ PY
 Use macOS with Rust 1.85, Git, Python and a visible Metal device. This
 checkout includes uncommitted earlier milestones. The recorded base commit
 alone cannot reconstruct the control. Use the complete source tree matching
-the [manifest](data/environment.json). The [builder](build.py) copies the
+the [manifest](../../benchmarks/020-graph-equality/data/environment.json). The [builder](../../benchmarks/020-graph-equality/build.py) copies the
 workspace sources to a temporary directory, validates hashes at each step
-and reverses the three [incremental patches](data/changes/) there. The
+and reverses the three [incremental patches](../../benchmarks/020-graph-equality/data/changes/) there. The
 working checkout stays untouched. Executable hashes may differ with build
 directory or toolchain. Each run pins its own binaries at verification.
 
 ```sh
 set -e
-spec=specs/020-graph-equality
+bench=benchmarks/020-graph-equality
 out=$(mktemp -d)
-python3 "$spec/build.py" --bin-dir "$out/bin"
+python3 "$bench/build.py" --bin-dir "$out/bin"
 cargo run --locked --release -p irongolem --features metal --example metal_eval -- --list
 ```
 
@@ -83,12 +83,12 @@ on the host only. Use the same shell and an otherwise idle machine.
 
 ```sh
 set -e
-python3 "$spec/run.py" --verify --device "$DEVICE" --bin-dir "$out/bin" --output "$out/runs"
-python3 "$spec/run.py" --suite --device "$DEVICE" --bin-dir "$out/bin" --output "$out/runs"
-python3 "$spec/audit.py" "$out/runs" > "$out/comparison.csv"
+python3 "$bench/run.py" --verify --device "$DEVICE" --bin-dir "$out/bin" --output "$out/runs"
+python3 "$bench/run.py" --suite --device "$DEVICE" --bin-dir "$out/bin" --output "$out/runs"
+python3 "$bench/audit.py" "$out/runs" > "$out/comparison.csv"
 ```
 
-The [runner](run.py) launches a fresh process for every observation and
+The [runner](../../benchmarks/020-graph-equality/run.py) launches a fresh process for every observation and
 writes records as it proceeds. The 48 preflight searches cover the
 two-slot, partial-cache and fully primed paths. A complete suite has
 432 records for each build. The set of `job` positions across the four

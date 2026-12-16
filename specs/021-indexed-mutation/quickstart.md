@@ -1,22 +1,22 @@
 # Reproduce Spec 021
 
-From the repository root, open the [interactive comparison](profile.html)
+From the repository root, open the [interactive comparison](../../benchmarks/021-indexed-mutation/profile.html)
 offline or read the [results](progress.md). The audit uses Python 3.10+
 with assertions enabled and the 019 and 020 archives. No device is needed
 for the saved observations.
 
 ```sh
 set -e
-spec=specs/021-indexed-mutation
+bench=benchmarks/021-indexed-mutation
 out=$(mktemp -d)
-python3 "$spec/audit.py" > "$out/summary.csv"
-python3 "$spec/audit.py" --overall > "$out/overall.json"
-cmp "$out/summary.csv" "$spec/data/summary.csv"
-cmp "$out/overall.json" "$spec/data/overall.json"
+python3 "$bench/audit.py" > "$out/summary.csv"
+python3 "$bench/audit.py" --overall > "$out/overall.json"
+cmp "$out/summary.csv" "$bench/data/summary.csv"
+cmp "$out/overall.json" "$bench/data/overall.json"
 ```
 
-The [CSV](data/summary.csv) pairs the five measured seeds per setting and
-backend. The [overall JSON](data/overall.json) uses the 360 individual
+The [CSV](../../benchmarks/021-indexed-mutation/data/summary.csv) pairs the five measured seeds per setting and
+backend. The [overall JSON](../../benchmarks/021-indexed-mutation/data/overall.json) uses the 360 individual
 pairs. Positive savings mean 020 took longer or used more memory. The
 interactive profile displays memory changes as 021 minus 020 in KiB.
 `mutation_ms` is the median of each run's sum of `clone_ns`, `change_ns`
@@ -28,11 +28,11 @@ See the [019 measurement boundaries](../019-search-profile/quickstart.md).
 
 ## Build and run
 
-Use the full local workspace matching the [manifest](data/environment.json),
+Use the full local workspace matching the [manifest](../../benchmarks/021-indexed-mutation/data/environment.json),
 including the earlier uncommitted milestones. The base Git commit alone
-does not reproduce these sources. The [builder](../020-graph-equality/build.py)
+does not reproduce these sources. The [builder](../../benchmarks/020-graph-equality/build.py)
 checks the 019 sources with the final 020 and 021 changes applied in order.
-It compiles 021 in a temporary copy, reverses the [patch](data/indexed.patch),
+It compiles 021 in a temporary copy, reverses the [patch](../../benchmarks/021-indexed-mutation/data/indexed.patch),
 checks the 020 source hashes and builds the control. This leaves the
 working checkout intact. Executable hashes can differ by build directory.
 
@@ -42,9 +42,9 @@ the host GPU was only visible outside the sandbox.
 
 ```sh
 set -e
-spec=specs/021-indexed-mutation
+bench=benchmarks/021-indexed-mutation
 out=$(mktemp -d)
-python3 specs/020-graph-equality/build.py --compare-indexed --bin-dir "$out/bin"
+python3 benchmarks/020-graph-equality/build.py --compare-indexed --bin-dir "$out/bin"
 cargo run --locked --release -p irongolem --features metal --example metal_eval -- --list
 ```
 
@@ -53,10 +53,10 @@ Run preflight before the timed suite. Use an otherwise idle machine.
 
 ```sh
 set -e
-python3 "$spec/run.py" --verify --device "$DEVICE" --bin-dir "$out/bin" --output "$out/runs"
-python3 "$spec/run.py" --suite --device "$DEVICE" --bin-dir "$out/bin" --output "$out/runs"
-python3 "$spec/audit.py" "$out/runs" > "$out/observed.csv"
-python3 "$spec/audit.py" "$out/runs" --overall
+python3 "$bench/run.py" --verify --device "$DEVICE" --bin-dir "$out/bin" --output "$out/runs"
+python3 "$bench/run.py" --suite --device "$DEVICE" --bin-dir "$out/bin" --output "$out/runs"
+python3 "$bench/audit.py" "$out/runs" > "$out/observed.csv"
+python3 "$bench/audit.py" "$out/runs" --overall
 ```
 
 The runner rejects existing logs and mismatched binaries, archive records

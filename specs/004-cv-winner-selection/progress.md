@@ -62,10 +62,10 @@ Independent F1 checks agreed with all 19 scores within `1.12e-16`.
 | FR-006 | The frozen receipt, refit record, predictions and test audit establish the cross-dataset phase order. |
 | FR-007 and SC-001–SC-004 | The paired report covers every scheduled outcome and applies the fixed reliability rule. |
 
-[Paired comparison](../../examples/results/fedot-cv-benchmark/comparison.md) ·
-[Frozen selection](../../examples/results/fedot-cv-benchmark/selection.json) ·
-[Run audit](../../examples/results/fedot-cv-benchmark/independent-run-audit.json) ·
-[Test audit](../../examples/results/fedot-cv-benchmark/independent-test-audit.json)
+[Paired comparison](../../benchmarks/results/fedot-cv-benchmark/comparison.md) ·
+[Frozen selection](../../benchmarks/results/fedot-cv-benchmark/selection.json) ·
+[Run audit](../../benchmarks/results/fedot-cv-benchmark/independent-run-audit.json) ·
+[Test audit](../../benchmarks/results/fedot-cv-benchmark/independent-test-audit.json)
 
 ## Repository checks
 
@@ -77,7 +77,7 @@ Independent F1 checks agreed with all 19 scores within `1.12e-16`.
 - The seed 1 Wine and Dry Bean regressions passed through both drivers.
   Their Rust outputs also passed independent scoring checks.
 - The fold SHA-256 values were checked against the pinned
-  [source manifest](data/sources.json). Both Python checkouts remained
+  [source manifest](../../benchmarks/004-cv-winner-selection/data/sources.json). Both Python checkouts remained
   clean at their pinned revisions during the runs.
 
-[Integrated check logs](../../examples/results/fedot-cv-benchmark/checks)
+[Integrated check logs](../../benchmarks/results/fedot-cv-benchmark/checks)

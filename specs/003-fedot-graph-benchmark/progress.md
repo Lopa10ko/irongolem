@@ -23,8 +23,8 @@ row IDs, conflicting fitting targets and scoring rows with targets. The
 sealed directory was outside the benchmark output directory throughout
 parity and search.
 
-[Synthetic evidence](../../examples/results/fedot-graph-benchmark/dag-parity-synthetic.json) ·
-[Steel Plates evidence](../../examples/results/fedot-graph-benchmark/dag-parity-development.json)
+[Synthetic evidence](../../benchmarks/results/fedot-graph-benchmark/dag-parity-synthetic.json) ·
+[Steel Plates evidence](../../benchmarks/results/fedot-graph-benchmark/dag-parity-development.json)
 
 ## Matched budgets
 
@@ -45,8 +45,8 @@ starter. The evaluator now fixes and restores that seed around every
 evaluation, and all 20 official runs agreed on the starter scores.
 No holdout was opened for the rejected run set.
 
-[Run records](../../examples/results/fedot-graph-benchmark/runs) ·
-[Catalogue](../../examples/results/fedot-graph-benchmark/graph-catalogue.json)
+[Run records](../../benchmarks/results/fedot-graph-benchmark/runs) ·
+[Catalogue](../../benchmarks/results/fedot-graph-benchmark/graph-catalogue.json)
 
 ## Sealed holdout
 
@@ -66,9 +66,9 @@ environment was set. The official scorer applied and verified one thread
 in every detected model-library pool. It reused the same frozen selection,
 refit the same graphs, and produced byte-identical test predictions.
 
-[Frozen selection](../../examples/results/fedot-graph-benchmark/selection.json) ·
-[Test scores and timestamps](../../examples/results/fedot-graph-benchmark/test-results.json) ·
-[Independent audit](../../examples/results/fedot-graph-benchmark/independent-audit.json)
+[Frozen selection](../../benchmarks/results/fedot-graph-benchmark/selection.json) ·
+[Test scores and timestamps](../../benchmarks/results/fedot-graph-benchmark/test-results.json) ·
+[Independent audit](../../benchmarks/results/fedot-graph-benchmark/independent-audit.json)
 
 ## Gains over the best starter
 
@@ -79,7 +79,7 @@ validation and 0.741101 on the test set. Rust improved on validation in
 were −0.014179 for Rust and −0.006418 for GOLEM. Both 95% class-stratified
 bootstrap intervals include zero. These results cover a single fixed split.
 
-[Full comparison and common checkpoints](../../examples/results/fedot-graph-benchmark/comparison.md)
+[Full comparison and common checkpoints](../../benchmarks/results/fedot-graph-benchmark/comparison.md)
 
 ## Acceptance audit
 
@@ -110,7 +110,7 @@ bootstrap intervals include zero. These results cover a single fixed split.
   records. The largest difference from the saved FEDOT values was
   `2.22e-16`.
 
-[Check logs](../../examples/results/fedot-graph-benchmark/checks)
+[Check logs](../../benchmarks/results/fedot-graph-benchmark/checks)
 
 ## Second Steel Plates split
 
@@ -133,9 +133,9 @@ one, with a mean gain of +0.004338. GOLEM won four, tied two and lost four,
 with a mean gain of +0.001510. Both 95% bootstrap intervals include zero.
 Both mean test gains changed sign from the first split.
 
-[Second-split comparison](../../examples/results/fedot-graph-benchmark-split-2/comparison.md) ·
-[Frozen selection](../../examples/results/fedot-graph-benchmark-split-2/selection.json) ·
-[Independent audit](../../examples/results/fedot-graph-benchmark-split-2/independent-audit.json)
+[Second-split comparison](../../benchmarks/results/fedot-graph-benchmark-split-2/comparison.md) ·
+[Frozen selection](../../benchmarks/results/fedot-graph-benchmark-split-2/selection.json) ·
+[Independent audit](../../benchmarks/results/fedot-graph-benchmark-split-2/independent-audit.json)
 
 ## Optical Recognition of Handwritten Digits
 
@@ -179,6 +179,6 @@ Ten targeted Python tests passed. The two previous Steel Plates reports
 were regenerated from their original frozen receipts and saved
 predictions and reproduced their gains.
 
-[Optical Digits comparison](../../examples/results/fedot-graph-benchmark-optdigits/comparison.md) ·
-[Frozen selection](../../examples/results/fedot-graph-benchmark-optdigits/selection.json) ·
-[Independent audit](../../examples/results/fedot-graph-benchmark-optdigits/independent-audit.json)
+[Optical Digits comparison](../../benchmarks/results/fedot-graph-benchmark-optdigits/comparison.md) ·
+[Frozen selection](../../benchmarks/results/fedot-graph-benchmark-optdigits/selection.json) ·
+[Independent audit](../../benchmarks/results/fedot-graph-benchmark-optdigits/independent-audit.json)

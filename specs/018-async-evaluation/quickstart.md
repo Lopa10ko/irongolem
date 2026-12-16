@@ -21,7 +21,7 @@ let mut evaluator = MultiObjectiveEvaluator::asynchronous(&objective, 256, &mut 
 let front = optimizer.optimise_batched(&mut evaluator)?;
 ```
 
-The [hardware replay](../../crates/irongolem/examples/metal_eval/apple/overlap.rs)
+The [hardware replay](../../benchmarks/metal_eval/apple/overlap.rs)
 also shows how to bind a cache for a deterministic restart. Include the
 data version, fit seed, device, groups, objective and precision in the
 scope. Earlier successful restarts can supply hits. Inherited fitness
@@ -75,7 +75,7 @@ out=$(mktemp -d)
 "$runner" --verify-optimized --device "$DEVICE" --memory-bytes 1048576 > "$out/017-replay.json"
 "$runner" --verify-async --device "$DEVICE" --memory-bytes 1048576 > "$out/verified.json"
 "$runner" --benchmark-async --device "$DEVICE" --memory-bytes 1048576 > "$out/benchmark.json"
-python3 specs/018-async-evaluation/audit.py "$out/verified.json" "$out/benchmark.json"
+python3 benchmarks/018-async-evaluation/audit.py "$out/verified.json" "$out/benchmark.json"
 ```
 
 The benchmark repeats the asynchronous checks before timing. Each GPU
@@ -85,7 +85,7 @@ timed interval. The first input copy and final readback are included.
 ## Recheck without a GPU
 
 ```sh
-python3 specs/018-async-evaluation/audit.py
+python3 benchmarks/018-async-evaluation/audit.py
 cargo test --locked -p irongolem-tests --test unit multi_objective::batched_multi
 cargo test --locked --workspace
 cargo test --locked --release --workspace -- --test-threads=1
@@ -97,5 +97,5 @@ cargo clippy --locked -p irongolem -p test-support -p irongolem-bench --features
 RUSTDOCFLAGS="-D warnings" cargo doc --locked -p irongolem --features metal --no-deps
 ```
 
-With no arguments the [audit](audit.py) reads the three archived results.
+With no arguments the [audit](../../benchmarks/018-async-evaluation/audit.py) reads the three archived results.
 See [progress](progress.md) for the observed throughput and limits.

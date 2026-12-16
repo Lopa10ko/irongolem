@@ -7,7 +7,7 @@ missed the throughput target. CPU remains the default.
 
 ## Measured workload
 
-The [runner](../../crates/irongolem/examples/metal_eval/apple/benchmark.rs)
+The [runner](../../benchmarks/metal_eval/apple/benchmark.rs)
 evaluated 256 fixed branching graphs, each on 16,384 input and target
 pairs. Each graph shared a square operation across two branches. The
 graph ID chose four unary operations, one of three binary merges and
@@ -28,7 +28,7 @@ validation were outside the timer.
 | Rust CPU, 8 workers | 351,424 | 352,253 | 0.727 ms | 2,560 |
 | Apple Metal | 107,141 | 106,054 | 2.414 ms | 2,560 |
 
-The [raw observations](data/apple-m3-pro.json) include all 36 batches,
+The [raw observations](../../benchmarks/016-metal-evaluation/data/apple-m3-pro.json) include all 36 batches,
 the software and hardware versions, registry ID and checksums of the
 measured build. A separate calculation reproduced the summary from the
 ten per-backend rates `256 × 10⁹ / elapsed_ns`. No trials were dropped.
@@ -67,7 +67,7 @@ models or end-to-end AutoML search.
 - The benchmark requested a 1 MiB cap. Metal reported 147,456 bytes
   allocated for a 140,812-byte payload. During review, the heap estimate
   returned only the payload size. Setup now rounds the usable ceiling
-  down to whole host pages before allocation. The [final hardware check](data/verified.json)
+  down to whole host pages before allocation. The [final hardware check](../../benchmarks/016-metal-evaluation/data/verified.json)
   accepted 147,456 bytes and rejected 147,455 before dispatch on this
   16,384-byte-page host.
 - Timing preceded that setup guard and the extra full-batch verification.
@@ -81,7 +81,7 @@ models or end-to-end AutoML search.
 
 The main session integrated the local work through 015 on base
 `48c83b4`. [Reproduction steps](quickstart.md) and
-local logs (`examples/results/metal-evaluation/`) cover the following.
+local logs (`benchmarks/results/metal-evaluation/`) cover the following.
 
 - Debug and release passed 242 checks each on the default build and
   247 with Metal enabled. The 17 ignored tests and three existing

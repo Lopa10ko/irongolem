@@ -9,7 +9,7 @@ holdout weighted F1 at 330 seconds per trial. In benchmark 008, the
 Mice kNN finalists won on reserve and lost on holdout. Both trailed the
 starter by more than 0.010 F1 on pooled search CV. The existing
 shortlist's logistic winner trailed the starter by 0.002204 on CV and
-kept its small reserve gain on holdout. Finalist choices audit (`examples/results/fedot-diversity-shortlisting/finalist-choice-audit.md`) ·
+kept its small reserve gain on holdout. Finalist choices audit (`benchmarks/results/fedot-diversity-shortlisting/finalist-choice-audit.md`) ·
 [GOLEM glossary](../../docs/GOLEM-GLOSSARY.md)
 
 ## User scenarios and testing
@@ -133,7 +133,7 @@ Bind each candidate's CV score to its on-time search evaluation or the
 live starter receipt. Record each challenger's two score differences
 from the starter and its gate decision. The shared provisional CV winner
 and shared fallback behavior are the same for both rules. Use the
-predeclared margin for every trial. Margin motivation (`examples/results/fedot-diversity-shortlisting/finalist-choice-audit.md#next-test-at-330-seconds`)
+predeclared margin for every trial. Margin motivation (`benchmarks/results/fedot-diversity-shortlisting/finalist-choice-audit.md#next-test-at-330-seconds`)
 
 #### Holdout seal and scoring
 

@@ -31,10 +31,10 @@ include the benchmark holdout.
 
 The probe used Python 3.10.18, scikit-learn 1.6.1 and the pinned checkouts.
 The script, development fixture and JSON records are in the local
-`examples/results/fedot-graph-benchmark-planning/` directory.
-[Probe script](../../examples/results/fedot-graph-benchmark-planning/dag-parity-probe.py) ·
-[Synthetic result](../../examples/results/fedot-graph-benchmark-planning/dag-parity.json) ·
-[Steel Plates development result](../../examples/results/fedot-graph-benchmark-planning/dag-parity-steel.json)
+`benchmarks/results/fedot-graph-benchmark-planning/` directory.
+[Probe script](../../benchmarks/results/fedot-graph-benchmark-planning/dag-parity-probe.py) ·
+[Synthetic result](../../benchmarks/results/fedot-graph-benchmark-planning/dag-parity.json) ·
+[Steel Plates development result](../../benchmarks/results/fedot-graph-benchmark-planning/dag-parity-steel.json)
 
 ## Pinned evaluator decision
 
@@ -63,7 +63,7 @@ probe found both a novel deeper chain and a novel branching edit directly
 from the starters. None of the 14,618 directed edits compared equal to
 its parent under pinned GOLEM's native equality check. Formal tests will
 regenerate the catalogue and validate the same invariants.
-[GOLEM equality result](../../examples/results/fedot-graph-benchmark-planning/golem-catalogue-equality.json)
+[GOLEM equality result](../../benchmarks/results/fedot-graph-benchmark-planning/golem-catalogue-equality.json)
 
 The Rust bounded optimizer already handles attempt accounting, result
 reconciliation and stable fitness ranking. A caller mutation hook lets
@@ -71,7 +71,7 @@ it use the branching edit choices. The pinned GOLEM optimizer accepts a
 native mutation callable and the budgeted sequential dispatcher pattern
 already used by the pilot. Record the different survivor and reproduction
 policies in the measured comparison.
-[Reachability result](../../examples/results/fedot-graph-benchmark-planning/catalogue-reachability.json) ·
+[Reachability result](../../benchmarks/results/fedot-graph-benchmark-planning/catalogue-reachability.json) ·
 [GOLEM mutation hook][mutation]
 
 ## Holdout decision

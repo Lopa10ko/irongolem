@@ -26,7 +26,7 @@ The native GOLEM fixture committed 66 before cutoff and excluded the
 later higher score. The synthetic root fit that was killed left its
 work unconfirmed.
 
-The [benchmark directory](../../examples/results/fedot-fixed-time-benchmark/)
+The [benchmark directory](../../benchmarks/results/fedot-fixed-time-benchmark/)
 holds the actual process fixture records, parity, timed runs and final
 comparison. Spec Kit tasks are checked off after evidence is available.
 
@@ -41,7 +41,7 @@ schedule and cleanup checks, and the final freeze validator. Thyroid
 recorded 164 completed and 164 distinct Rust evaluations versus 144
 and 73 for GOLEM. Wine Quality recorded 130 and 130 for Rust versus
 123 and 62 for GOLEM. The remaining schedule used the same pins and
-kept those four records. [Seed 1 audit](../../examples/results/fedot-fixed-time-benchmark/checks/seed1-audit.json)
+kept those four records. [Seed 1 audit](../../benchmarks/results/fedot-fixed-time-benchmark/checks/seed1-audit.json)
 
 ## Full suite
 
@@ -49,14 +49,14 @@ All 40 runs used the 60-second window and passed journal replay in the
 scheduled order without overlap. Cleanup took at most 31.1 ms. The
 deadline interrupted 36 evaluations. There were zero recorded failures
 and zero late completions. Rust reused fitness 2,377 times, excluded
-from completed evaluation counts. [All-run audit](../../examples/results/fedot-fixed-time-benchmark/checks/all-run-audit.json)
+from completed evaluation counts. [All-run audit](../../benchmarks/results/fedot-fixed-time-benchmark/checks/all-run-audit.json)
 
 The freeze receipt bound both starters and all 40 winners before either
 holdout was opened. Both datasets' refits finished before the first test
 feature read. Both prediction sets were saved before either test-label
 read. The SHA-256 of the selection was
 `60ca625969b5bc39828d63843f198d7ec3bb9161f51b30924425dcafa6a13dc8`.
-[Selection receipt](../../examples/results/fedot-fixed-time-benchmark/selection.sha256)
+[Selection receipt](../../benchmarks/results/fedot-fixed-time-benchmark/selection.sha256)
 
 | Dataset | Rust completed / distinct | GOLEM completed / distinct | Mean test F1 Rust | Mean test F1 GOLEM | Best starter test F1 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -70,7 +70,7 @@ Thyroid under the adjusted confidence intervals. All three Wine Quality
 intervals cross zero, as does the Thyroid Rust–GOLEM interval. No quality
 contrast established a direction across the suite. These measurements
 apply to the two search policies with FEDOT fitting and scoring on this
-CPU host. [Full comparison](../../examples/results/fedot-fixed-time-benchmark/comparison.md)
+CPU host. [Full comparison](../../benchmarks/results/fedot-fixed-time-benchmark/comparison.md)
 
 ## Final verification
 
@@ -78,7 +78,7 @@ An independent audit replayed the timed journals and the freeze and test
 phase records, checked all 20 pairs, recomputed weighted F1 from the saved
 predictions and labels, and reproduced the six adjusted intervals. The
 maximum absolute F1 discrepancy was `1.11e-16`.
-[Independent test audit](../../examples/results/fedot-fixed-time-benchmark/independent-test-audit.json)
+[Independent test audit](../../benchmarks/results/fedot-fixed-time-benchmark/independent-test-audit.json)
 
 Formatting and scoped strict Clippy passed. The targeted checks passed for
 the Rust pilot (9), Rust bounded search (19), Python timing (11), Python
@@ -86,4 +86,4 @@ freeze and reporting (20), and the Python data, evaluator and baseline
 fixtures (30). The full serial workspace suite failed twice at
 `test_minimal_valid_evals` in the reproduction controller. The same test
 passed in isolation. The Spec Kit convergence review found no outstanding
-benchmark requirement. [Workspace test log](../../examples/results/fedot-fixed-time-benchmark/checks/rust-workspace.log)
+benchmark requirement. [Workspace test log](../../benchmarks/results/fedot-fixed-time-benchmark/checks/rust-workspace.log)

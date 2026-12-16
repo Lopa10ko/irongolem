@@ -112,7 +112,7 @@ also need their own evidence.
 
 ## Performance and search quality
 
-Use the existing [custom-graph example](../examples/README.md) to start the
+Use the existing [custom-graph example](../benchmarks/README.md) to start the
 benchmark discussion. Its toy metric measures search behavior with inexpensive
 evaluations. A real AutoML task is also necessary to see how much end-to-end time
 changes once model fitting dominates.

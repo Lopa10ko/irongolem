@@ -9,4 +9,4 @@ The main session owns [implementation](plan.md) and [verification](quickstart.md
 - [x] T005 [FR4–5] After T004 verify all builds on hardware, run the matched suite and independently audit all measurements.
 - [x] T006 [FR5] Check regressions, docs, hashes, formatting, Clippy, Rustdoc and final diff. Record limitations and next recommendation.
 
-[Results and verification evidence](progress.md) · [Per-setting results](data/summary.csv)
+[Results and verification evidence](progress.md) · [Per-setting results](../../benchmarks/020-graph-equality/data/summary.csv)

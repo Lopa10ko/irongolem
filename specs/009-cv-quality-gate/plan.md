@@ -15,13 +15,13 @@ holdout access.
 
 | Item | Pin or constraint |
 | --- | --- |
-| Dataset order | `uci-parkinsons-telemonitoring`, then `uci-wisdm-watch`. Source index SHA-256 `b8e77864e0f69a3f9bec0c7d35d8740ea8cb78790421549f92408ecb7c7d0b17`. [Source and split pins](data/sources.json) |
+| Dataset order | `uci-parkinsons-telemonitoring`, then `uci-wisdm-watch`. Source index SHA-256 `b8e77864e0f69a3f9bec0c7d35d8740ea8cb78790421549f92408ecb7c7d0b17`. [Source and split pins](../../benchmarks/009-cv-quality-gate/data/sources.json) |
 | Rust | Rust 1.85.0, locked release `fedot_pilot` and `distinct-v1`. Record the release binary, `Cargo.lock` and harness digests before measurement. |
 | Python and FEDOT | Python 3.10.18, NumPy 1.26.4, scikit-learn 1.6.1 and FEDOT `d1875e7a1ba49c94d13c51d97ec78829bf459ca8`. Fitting seed 42. |
 | GOLEM dependency | 0.5.0 at `2ee6d82b9e4846598020e39d5f052bef2669a7e7`, used by the pinned FEDOT runtime and direct parity path. |
 | Workload | The 008 catalogue, six ordered starters and population six. Catalogue SHA-256 `bd0afb95942f9339d20b9603f7fb3e3520710ae6890ffc6b602f54f15baf5092`. |
 | Resources | One Apple M3 Pro host, one CPU evaluator worker and one model thread. Pin actual host, OS and runtime before launching measured work. |
-| Evidence | Suite at `examples/results/fedot-cv-quality-gate/`. Store data sources, reserve and holdout files in separate external roots. |
+| Evidence | Suite at `benchmarks/results/fedot-cv-quality-gate/`. Store data sources, reserve and holdout files in separate external roots. |
 
 ## Constitution check
 
@@ -41,7 +41,7 @@ holdout access.
 | Parkinsons Telemonitoring | 8 | 3 | 900 / 25 | 288 / 8 | 324 / 9 | 180, 180, 180, 180, 180 |
 | WISDM smartwatch accelerometer | 6 | 6 | 708 / 30 | 240 / 10 | 240 / 10 | 144, 144, 132, 144, 144 |
 
-Implement both format parsers in `examples/fedot_pilot/quality_gate_data.py`.
+Implement both format parsers in `benchmarks/fedot_pilot/quality_gate_data.py`.
 Reuse `diversity_data.py::effective_groups`,
 `finalist_data.py::validate_assignment` and
 `frozen_data.py::write_sealed_split`. The 009 loader checks the source

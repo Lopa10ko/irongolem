@@ -114,8 +114,8 @@ generation budget. They currently record final fitness and an overall
 success flag. Python obtains its example score through a NetworkX
 conversion. Those defaults can make time ratios misleading. Use Python
 3.10 because it is available locally and the pinned setup declares it.
-[Python example](../../examples/bench_custom.py) ·
-[Rust example](../../examples/bench_custom.rs) ·
+[Python example](../../benchmarks/bench_custom.py) ·
+[Rust example](../../benchmarks/bench_custom.rs) ·
 [Pinned Python package requirements](https://github.com/aimclub/GOLEM/blob/2ee6d82b9e4846598020e39d5f052bef2669a7e7/requirements.txt)
 
 **Alternatives considered** — matching seeds and generations alone fails

@@ -31,7 +31,7 @@ workload. An invalid score in a measured row aborts the comparison.
 
 ## Use the backend in Rust
 
-The [live replay](../../crates/irongolem/examples/metal_eval/apple.rs)
+The [live replay](../../benchmarks/metal_eval/apple.rs)
 shows both callbacks. Given an objective with quality metric `loss` and
 complexity metric `complexity`, the device call takes this form.
 

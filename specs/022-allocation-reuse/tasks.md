@@ -10,4 +10,4 @@ task. Follow the [plan](plan.md) and [reproduction guide](quickstart.md).
 - [x] T005 [FR5] Run the paired matrix with run.py. Check every observation with audit.py.
 - [x] T006 [FR4–5] Verify the saved benchmark, all source hashes, rebuild, formatting, Clippy, Rustdoc and diff. Report gains and limits.
 
-[Verification record](progress.md) · [Paired results](data/summary.csv)
+[Verification record](progress.md) · [Paired results](../../benchmarks/022-allocation-reuse/data/summary.csv)

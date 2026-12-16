@@ -106,7 +106,7 @@ for the opt-in API and its limits.
 
 ### Profile complete evolutionary searches
 
-The [interactive profile](specs/019-search-profile/profile.html) compares
+The [interactive profile](benchmarks/019-search-profile/profile.html) compares
 search time, peak resident memory and cache hits across 18 settings.
 On the M3 Pro, asynchronous Metal helped relative to synchronous Metal
 at 512 individuals. Neither GPU mode consistently beat both CPU pools.
@@ -119,8 +119,8 @@ measurements can be audited without Metal.
 
 ```sh
 out=$(mktemp -d)
-python3 specs/019-search-profile/audit.py > "$out/summary.csv"
-cmp "$out/summary.csv" specs/019-search-profile/data/summary.csv
+python3 benchmarks/019-search-profile/audit.py > "$out/summary.csv"
+cmp "$out/summary.csv" benchmarks/019-search-profile/data/summary.csv
 ```
 
 ### Compare graph equality, mutation and crossover
@@ -133,7 +133,7 @@ control. All 360 measured pairs preserved the search trajectory and
 finished faster on the M3 Pro. This workload checks whether to skip
 crossover with its probability set to zero.
 
-Use the [interactive comparison](specs/020-graph-equality/profile.html)
+Use the [interactive comparison](benchmarks/020-graph-equality/profile.html)
 to inspect a workload or [rebuild and audit the four versions](specs/020-graph-equality/quickstart.md).
 
 ### Indexed single-operation mutation
@@ -143,7 +143,7 @@ candidate from indexed parent links and validates the topology in the
 same traversal. The public graph API stays unchanged. Median paired
 speedup was **1.52×** over a fresh final Spec 020 build. Median paired
 peak RSS rose by 48 KiB, reaching a 600 KiB increase for 512 individuals
-with 16–18 nodes. See the [interactive time and memory comparison](specs/021-indexed-mutation/profile.html)
+with 16–18 nodes. See the [interactive time and memory comparison](benchmarks/021-indexed-mutation/profile.html)
 and [reproduction guide](specs/021-indexed-mutation/quickstart.md).
 
 ### Memory use in large searches
@@ -154,7 +154,7 @@ needs a map. At 512 individuals and 16–18 nodes, peak RSS fell in
 60/60 pairs against a fresh 021 control. The median reductions were
 **4.16 MiB of peak memory** and **5.61% of search time**. The smallest
 short-graph searches used a median 48 KiB more peak memory.
-Explore [timings and allocation lifetimes](specs/022-allocation-reuse/profile.html)
+Explore [timings and allocation lifetimes](benchmarks/022-allocation-reuse/profile.html)
 or [reproduce the comparison](specs/022-allocation-reuse/quickstart.md).
 
 ### Structural mutation and crossover
@@ -164,7 +164,7 @@ copies for insertion and subtree exchange. Small edits keep the packed
 child list. Across 360 measured pairs against
 022, median paired time fell **23.94% for mutation, 15.70% for subtree
 crossover and 22.56% for both**. All 120 pairs at population 512 used
-less peak memory. [Explore the 72 settings](specs/023-structural-variation/profile.html)
+less peak memory. [Explore the 72 settings](benchmarks/023-structural-variation/profile.html)
 or [reproduce the comparison](specs/023-structural-variation/quickstart.md).
 
 ## Layout
@@ -175,25 +175,27 @@ crates/
   irongolem/            # GOLEM port (all framework logic)
   test-support/         # test fixtures + helpers
 irongolem-tests/        # unit test package + JSON fixtures
-examples/               # matched Python vs Rust custom-graph bench
+benchmarks/             # runners, fixtures, patches, audits and saved measurements
+specs/                  # design documents, progress records and reproduction guides
 ```
 
 ## Experiments (Python GOLEM vs Rust)
 
-See [`examples/README.md`](examples/README.md). Short version:
+See the [benchmark guide](benchmarks/README.md) for the full list.
+Run the custom graph comparison from the repository root.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e GOLEM
 
-python examples/bench_custom.py --trials 5 --generations 10 --pop-size 5 \
-  --output examples/results/python_custom.json
+python benchmarks/bench_custom.py --trials 5 --generations 10 --pop-size 5 \
+  --output benchmarks/results/python_custom.json
 
 cargo run -p irongolem-bench --release -- --trials 5 --generations 10 --pop-size 5 \
-  --output examples/results/rust_custom.json
+  --output benchmarks/results/rust_custom.json
 
 cargo run -p irongolem-bench --release -- --compare \
-  examples/results/python_custom.json examples/results/rust_custom.json
+  benchmarks/results/python_custom.json benchmarks/results/rust_custom.json
 ```
 
 This is a **matched toy problem** (same graphs, operators, generation budget). It does not run GOLEM's NetworkX tree-search examples.

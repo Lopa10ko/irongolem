@@ -15,7 +15,7 @@ The planning audit performed no model fits or holdout scoring.
 
 ## Reproduce the dataset pins
 
-Download the filenames in the [source index](data/sources.json) from
+Download the filenames in the [source index](../../benchmarks/008-diversity-aware-shortlisting/data/sources.json) from
 the primary URLs in their manifests. Verify the SHA-256 of both
 manifests, primary files, consumed EMG members and split files.
 Serialize both split assignments as sorted-key compact JSON followed
@@ -31,8 +31,8 @@ header, number data lines from zero, and remove only the specified
 unlabelled trailing row at offset 79764 from participant 34's first
 recording. Reject other malformed rows. Use original classes 1–6, map
 by subtracting one, and give unlabelled rows and the optional seventh
-gesture no windows. [EMG source manifest](data/uci-emg-gestures-source.json) ·
-[EMG split assignment](data/uci-emg-gestures-splits.json)
+gesture no windows. [EMG source manifest](../../benchmarks/008-diversity-aware-shortlisting/data/uci-emg-gestures-source.json) ·
+[EMG split assignment](../../benchmarks/008-diversity-aware-shortlisting/data/uci-emg-gestures-splits.json)
 
 1. Take consecutive, non-overlapping 64-row windows within each maximal
    run of a retained source label. Discard a run's shorter remainder.
@@ -75,8 +75,8 @@ CSV row ID. Use the `class` target and pinned 0–7 map. Exclude the mouse
 identifier and the genotype, treatment and behavior fields from model
 inputs. The planning audit matched the selected cells, row IDs and
 labels against the archive workbook on every row. The benchmark loader
-uses the pinned CSV. [Mice source manifest](data/uci-mice-protein-expression-source.json) ·
-[Mice split assignment](data/uci-mice-protein-expression-splits.json)
+uses the pinned CSV. [Mice source manifest](../../benchmarks/008-diversity-aware-shortlisting/data/uci-mice-protein-expression-source.json) ·
+[Mice split assignment](../../benchmarks/008-diversity-aware-shortlisting/data/uci-mice-protein-expression-splits.json)
 
 1. Compare exact predictor vectors across groups and verify the pin of
    zero duplicates. Each mouse contributes 15 measurements in one
@@ -104,7 +104,7 @@ holds the available graphs fixed even if process timing varies from
 one run to another. Each arm still has an independent launch and
 confirmation clock. No fit cache or unused allowance is transferred.
 Use the 007 controls, confirmation selection, CV-ranked evaluation
-order and cutoff behavior. Prior audit (`examples/results/fedot-finalist-confirmation/finalist-choice-audit.md`)
+order and cutoff behavior. Prior audit (`benchmarks/results/fedot-finalist-confirmation/finalist-choice-audit.md`)
 
 Treat the grouped holdouts as independent of search and confirmation.
 Source parsing and split verification occur before any benchmark

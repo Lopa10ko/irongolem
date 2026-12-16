@@ -23,4 +23,5 @@ from 019 through 022 to identify the control.
    source copies. Require preflight parity before the paired comparison.
 5. Check every record and the coverage of the suite independently.
    Verify the earlier search fixture and repository checks. Archive the
-   observations, build inputs, commands and limitations here.
+   observations and build inputs in [benchmarks](../../benchmarks/023-structural-variation/).
+   Record the commands and limitations in the [reproduction guide](quickstart.md).

@@ -65,7 +65,7 @@ The Python reference uses GOLEM's sequential dispatcher. Its evaluation work
 includes graph adaptation and cleanup, including garbage collection. Keep
 that work in the dispatcher timing and compare quality and fit counts before
 attributing any observed difference to evolution. The existing
-`examples/bench_custom.py` already demonstrates truncating a prospective
+`benchmarks/bench_custom.py` already demonstrates truncating a prospective
 batch before submission, preserving cleanup, and counting
 `_evolve_population` calls. [GOLEM factory][factory] ·
 [GOLEM optimizer][optimizer] · [GOLEM dispatcher][dispatcher]

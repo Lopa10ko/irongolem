@@ -1,6 +1,6 @@
 # Diversity-aware shortlist benchmark contract
 
-Extend `examples/fedot_pilot/finalist_benchmark.py` with the 008 profile.
+Extend `benchmarks/fedot_pilot/finalist_benchmark.py` with the 008 profile.
 `--pins` selects the expected profile. The suite, manifest, supervisor,
 and drivers must all agree on the profile. The 007 profile keeps its
 existing CLI, policy identities and result format.

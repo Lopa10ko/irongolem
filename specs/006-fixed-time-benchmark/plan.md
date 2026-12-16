@@ -21,7 +21,7 @@ refitting and scoring either holdout.
 | Search | Rust `distinct-v1`, catalogue SHA-256 `bd0afb95942f9339d20b9603f7fb3e3520710ae6890ffc6b602f54f15baf5092`, six ordered starters and population six, with five folds per completed evaluation. |
 | Time | 60.000 s from launch, 250 ms between group termination signals, 2.000 s maximum shutdown latency. Sample progress at 15, 30, 45 and 60 s. |
 | Schedule | Seeds 1–10 on two datasets. Rust starts odd-seed pairs. GOLEM starts even-seed pairs. Run one driver at a time. Use a fresh evaluator and cache for every launch. |
-| Storage | Index-only [data pins](data/) in the spec. Artifacts under `examples/results/fedot-fixed-time-benchmark/`. Test data is staged outside the benchmark directory. |
+| Storage | Index-only [data pins](../../benchmarks/006-fixed-time-benchmark/data/). Artifacts under `benchmarks/results/fedot-fixed-time-benchmark/`. Test data is staged outside the benchmark directory. |
 
 ## Constitution check
 
@@ -41,7 +41,7 @@ refitting and scoring either holdout.
 | ANN Thyroid | 6 | 3 | 3,656 | 3,406 | 731, 732, 732, 731, 730 |
 | White Vinho Verde Wine Quality | 11 | 3 | 3,168 | 793 | 634, 634, 634, 633, 633 |
 
-Pin the two [source archives](data/sources.json) and their exact retained
+Pin the two [source archives](../../benchmarks/006-fixed-time-benchmark/data/sources.json) and their exact retained
 source rows and split assignments. Use the official ANN Thyroid boundary
 and a fixed stratified holdout for Wine Quality. The wine task predicts
 three published-rating bands. Remove exact predictor duplicates when
@@ -61,7 +61,7 @@ Timed drivers receive the development manifest, folds and catalogue.
 
 ### Deadline and shutdown
 
-Add a benchmark-only Python supervisor in `examples/fedot_pilot/timed.py`.
+Add a benchmark-only Python supervisor in `benchmarks/fedot_pilot/timed.py`.
 Prepare its command, log paths and cache path before the clock starts.
 Read `CLOCK_MONOTONIC` immediately before launching the full driver
 command into a new process session. Pass the origin and absolute
@@ -162,11 +162,11 @@ Compute the winner only from on-time validated completions. See the
 
 | Slice | Paths | Acceptance |
 | --- | --- | --- |
-| Inputs | `examples/fedot_pilot/{cv_data.py,frozen_data.py,test_cv_data.py}` | Archive, retained row map, source boundary, class coverage and folds verified. |
-| Supervisor and event replay | `examples/fedot_pilot/{timed.py,test_timed.py}` | Valid on-time record survives driver interruption, and measured cleanup meets the bound. |
-| Rust timed path | `examples/fedot_pilot/{main.rs,timed.rs,worker.rs,cv.rs}`, `crates/irongolem/src/golem/optimisers/genetic/bounded.rs` | Driver-approved events survive interrupted singleton exchanges and preserve existing search behavior. |
-| GOLEM and FEDOT | `examples/fedot_pilot/{baseline.py,worker.py,evaluator.py,dag_evaluator.py,test_cv_evaluator.py}` | Same admission and completion accounting across the native objective and Rust worker. |
-| Selection, scoring and report | `examples/fedot_pilot/{cv_benchmark.py,test_cv_benchmark.py}` | Independent replay, seal validation, phase barriers and reproducible statistics. |
+| Inputs | `benchmarks/fedot_pilot/{cv_data.py,frozen_data.py,test_cv_data.py}` | Archive, retained row map, source boundary, class coverage and folds verified. |
+| Supervisor and event replay | `benchmarks/fedot_pilot/{timed.py,test_timed.py}` | Valid on-time record survives driver interruption, and measured cleanup meets the bound. |
+| Rust timed path | `benchmarks/fedot_pilot/{main.rs,timed.rs,worker.rs,cv.rs}`, `crates/irongolem/src/golem/optimisers/genetic/bounded.rs` | Driver-approved events survive interrupted singleton exchanges and preserve existing search behavior. |
+| GOLEM and FEDOT | `benchmarks/fedot_pilot/{baseline.py,worker.py,evaluator.py,dag_evaluator.py,test_cv_evaluator.py}` | Same admission and completion accounting across the native objective and Rust worker. |
+| Selection, scoring and report | `benchmarks/fedot_pilot/{cv_benchmark.py,test_cv_benchmark.py}` | Independent replay, seal validation, phase barriers and reproducible statistics. |
 
 The benchmark supervisor and driver adapters own time enforcement.
 The existing Rust search loop owns generation observations. Use the

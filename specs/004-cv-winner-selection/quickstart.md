@@ -6,16 +6,16 @@ scikit-learn 1.6.1 and the pinned model dependencies. Set `FEDOT_ROOT` and
 `GOLEM_ROOT` to the clean checkouts pinned in the [plan](plan.md).
 `SOURCE_DIR` holds the official archives under the names `uci-har.zip`
 and `uci-students.zip`. Use a fresh `PILOT_OUT` and verify the download
-hashes in [sources.json](data/sources.json).
+hashes in [sources.json](../../benchmarks/004-cv-winner-selection/data/sources.json).
 
 ## Verify input preparation and five-fold parity
 
 ```sh
 set -eu
-CV=examples/fedot_pilot/cv_benchmark.py
-PINS=specs/004-cv-winner-selection/data
+CV=benchmarks/fedot_pilot/cv_benchmark.py
+PINS=benchmarks/004-cv-winner-selection/data
 "$PILOT_PYTHON" -B "$CV" prepare --source-dir "$SOURCE_DIR" --pins "$PINS" --suite "$PILOT_OUT"
-"$PILOT_PYTHON" -B examples/fedot_pilot/graph_catalogue.py --output "$PILOT_OUT/graph-catalogue.json"
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/graph_catalogue.py --output "$PILOT_OUT/graph-catalogue.json"
 SEAL_DIR=$(mktemp -d)
 cargo build --locked --release -p irongolem-bench --bin fedot_pilot
 for dataset in har students; do
@@ -38,10 +38,10 @@ a shared ancestor, shuffled parent rows and a failed fold. Use synthetic
 outcomes to check the full 300-slot path and interrupted batches.
 
 ```sh
-"$PILOT_PYTHON" -B examples/fedot_pilot/test_cv_data.py --source-dir "$SOURCE_DIR" --pins "$PINS"
-"$PILOT_PYTHON" -B examples/fedot_pilot/test_cv_evaluator.py --fedot-root "$FEDOT_ROOT" --golem-root "$GOLEM_ROOT"
-"$PILOT_PYTHON" -B examples/fedot_pilot/test_baseline.py --golem-root "$GOLEM_ROOT"
-"$PILOT_PYTHON" -B examples/fedot_pilot/test_cv_benchmark.py
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/test_cv_data.py --source-dir "$SOURCE_DIR" --pins "$PINS"
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/test_cv_evaluator.py --fedot-root "$FEDOT_ROOT" --golem-root "$GOLEM_ROOT"
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/test_baseline.py --golem-root "$GOLEM_ROOT"
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/test_cv_benchmark.py
 cargo test --locked -p irongolem-bench --bin fedot_pilot
 ```
 
@@ -58,7 +58,7 @@ for dataset in har students; do
       --split-manifest "$work/development/split.json" --cv-folds "$work/development/folds.json" \
       --branching-catalogue "$PILOT_OUT/graph-catalogue.json" --seed "$seed" \
       --output "$work/runs/rust-$seed.json" || test -s "$work/runs/rust-$seed.json"
-    "$PILOT_PYTHON" -B examples/fedot_pilot/baseline.py \
+    "$PILOT_PYTHON" -B benchmarks/fedot_pilot/baseline.py \
       --fedot-root "$FEDOT_ROOT" --golem-root "$GOLEM_ROOT" \
       --split-manifest "$work/development/split.json" --cv-folds "$work/development/folds.json" \
       --branching-catalogue "$PILOT_OUT/graph-catalogue.json" --seed "$seed" \

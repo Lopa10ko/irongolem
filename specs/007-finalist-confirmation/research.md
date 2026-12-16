@@ -2,9 +2,9 @@
 
 ## Datasets and splits
 
-The [source manifest](data/sources.json) pins each ZIP and the
-relevant member bytes by SHA-256. The [CMC split](data/uci-cmc-splits.json)
-and [Deterding split](data/uci-deterding-vowel-splits.json) record sorted,
+The [source manifest](../../benchmarks/007-finalist-confirmation/data/sources.json) pins each ZIP and the
+relevant member bytes by SHA-256. The [CMC split](../../benchmarks/007-finalist-confirmation/data/uci-cmc-splits.json)
+and [Deterding split](../../benchmarks/007-finalist-confirmation/data/uci-deterding-vowel-splits.json) record sorted,
 zero-based row IDs in their record member's original order. Each file
 assigns every record to exactly one of search, reserved development or
 holdout, plus one validation fold for every search row. The source

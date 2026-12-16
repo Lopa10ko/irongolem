@@ -12,7 +12,10 @@ use irongolem::golem::optimisers::genetic::{
 use serde_json::Value;
 
 fn fixture() -> Value {
-    serde_json::from_str(include_str!("../../data/core_graph_search.json")).unwrap()
+    serde_json::from_str(include_str!(
+        "../../../../benchmarks/001-core-graph-search/data/core_graph_search.json"
+    ))
+    .unwrap()
 }
 
 #[test]
