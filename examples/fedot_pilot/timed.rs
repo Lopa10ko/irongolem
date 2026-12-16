@@ -5,11 +5,14 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use irongolem::golem::optimisers::genetic::{
-    optimise_bounded_distinct_observed, BatchEvaluation, SearchConfig,
+    optimise_bounded_distinct_observed, BatchEvaluation, EvaluationResult, SearchConfig,
 };
 use serde_json::{json, Value};
 
 use crate::{cv, stop_reason, Catalogue, Exchanges, Worker};
+
+#[path = "evaluation_cache.rs"]
+mod evaluation_cache;
 
 pub const TIME_BUDGET_NS: u64 = 60_000_000_000;
 pub const SHUTDOWN_TOLERANCE_NS: u64 = 2_000_000_000;
@@ -135,12 +138,14 @@ pub fn finalist_profile(manifest: &Value) -> bool {
                 | "diversity_shortlisting"
                 | QUALITY_GATE_PROFILE
                 | BLOCKED_PROMOTIONS_PROFILE
+                | CROSS_RESTART_CACHE_PROFILE
         )
     )
 }
 
 const QUALITY_GATE_PROFILE: &str = "cv_quality_gate";
 pub const BLOCKED_PROMOTIONS_PROFILE: &str = "blocked_promotions";
+pub const CROSS_RESTART_CACHE_PROFILE: &str = "cross_restart_cache";
 
 fn finalist_profile_for_dataset(dataset: &Value) -> Option<(&'static str, &'static str)> {
     match dataset.as_str()? {
@@ -153,6 +158,9 @@ fn finalist_profile_for_dataset(dataset: &Value) -> Option<(&'static str, &'stat
         }
         "uci-movement-aal" | "uci-uji-pen-characters-v2" => {
             Some((BLOCKED_PROMOTIONS_PROFILE, "shared"))
+        }
+        "uci-parkinsons-replicated" | "uci-anuran-calls" => {
+            Some((CROSS_RESTART_CACHE_PROFILE, "cached"))
         }
         _ => None,
     }
@@ -167,6 +175,8 @@ fn finalist_budget(window: &Value, dataset: &Value, seed: u64) -> Option<u64> {
         .filter(|restart| (1..=5).contains(restart))?;
     let (profile, shared) = finalist_profile_for_dataset(dataset)?;
     let budget = match window["arm"].as_str()? {
+        "rust" | "cached" if profile == CROSS_RESTART_CACHE_PROFILE && trial == 1 => TIME_BUDGET_NS,
+        _ if profile == CROSS_RESTART_CACHE_PROFILE => return None,
         arm if arm == shared => TIME_BUDGET_NS,
         _ if matches!(profile, QUALITY_GATE_PROFILE | BLOCKED_PROMOTIONS_PROFILE) => return None,
         "rust" if restart == 5 => 90_000_000_000,
@@ -244,6 +254,13 @@ pub fn search(
     };
     let search_start = Instant::now();
     let startup_seconds = Duration::from_nanos(now_ns() - journal.origin).as_secs_f64();
+    let mut cache = evaluation_cache::load(journal, manifest, workload, catalogue)?;
+    let cache_enabled = manifest["window"]["arm"] == "cached";
+    let mut cache_seconds = if cache_enabled {
+        search_start.elapsed().as_secs_f64()
+    } else {
+        0.0
+    };
     let (space, starters) = catalogue.indexed();
     let mut exchanges = Exchanges {
         cv: Some(workload),
@@ -257,15 +274,33 @@ pub fn search(
         |batch, lineage, generation| {
             let mut evaluated = BatchEvaluation::default();
             for (request, lineage) in batch.iter().zip(lineage) {
-                let result =
-                    (|| {
-                        let graph_id = catalogue
-                            .id(&request.graph)
-                            .ok_or("Submitted graph is absent from the catalogue")?;
-                        journal.before_cutoff("admit", json!({
-                        "id": request.id, "graph_id": graph_id, "parent_id": lineage.parent_id,
-                        "edit": lineage.edit, "generation": generation,
-                    }))?;
+                let result = (|| {
+                    let graph_id = catalogue
+                        .id(&request.graph)
+                        .ok_or("Submitted graph is absent from the catalogue")?;
+                    journal.before_cutoff(
+                        "admit",
+                        json!({
+                            "id": request.id, "graph_id": graph_id, "parent_id": lineage.parent_id,
+                            "edit": lineage.edit, "generation": generation,
+                        }),
+                    )?;
+                    let lookup_start = cache_enabled.then(Instant::now);
+                    let cached = cache.remove(graph_id);
+                    let (outcome, reply, round_trip, worker_seconds) = if let Some(mut hit) = cached
+                    {
+                        hit["id"] = json!(request.id);
+                        let reply = EvaluationResult {
+                            id: request.id,
+                            fitness: Ok(hit["fitness"].as_f64().expect("validated cache fitness")),
+                        };
+                        let elapsed = lookup_start.expect("cached arm").elapsed().as_secs_f64();
+                        cache_seconds += elapsed;
+                        (hit, reply, json!(elapsed), json!(0.0))
+                    } else {
+                        if let Some(started) = lookup_start {
+                            cache_seconds += started.elapsed().as_secs_f64();
+                        }
                         let replies = exchanges.evaluate(
                             worker,
                             std::slice::from_ref(request),
@@ -273,38 +308,46 @@ pub fn search(
                             search_start,
                             false,
                         )?;
+                        let mut replies = replies.into_iter();
+                        let reply = replies
+                            .next()
+                            .filter(|_| replies.next().is_none())
+                            .ok_or("Timed evaluator did not return exactly one outcome")?;
                         let outcome = exchanges
                             .observations
                             .remove(&request.id)
-                            .and_then(|(result, _)| result);
-                        let [reply] = replies.as_slice() else {
-                            return Err("Timed evaluator did not return exactly one outcome".into());
-                        };
-                        let outcome = outcome
+                            .and_then(|(result, _)| result)
                             .filter(|_| reply.id == request.id)
                             .ok_or("Timed evaluator returned an invalid outcome")?;
-                        let mut payload = json!({"id": request.id});
-                        payload["result"] = outcome;
-                        let payload_seq = journal.append(now_ns(), "payload", payload)?;
-                        let completion = now_ns();
                         let timing = exchanges
                             .batches
                             .last()
                             .expect("recorded singleton exchange");
-                        journal.append(
-                            completion,
-                            "outcome",
-                            json!({
-                                "id": request.id, "payload_seq": payload_seq,
-                                "round_trip_seconds": timing["round_trip_seconds"],
-                                "worker_seconds": timing["worker_seconds"],
-                            }),
-                        )?;
-                        if !journal.cutoff.includes(completion) {
-                            return Err(DEADLINE_REACHED.into());
-                        }
-                        Ok(replies.into_iter().next().expect("one validated reply"))
-                    })();
+                        (
+                            outcome,
+                            reply,
+                            timing["round_trip_seconds"].clone(),
+                            timing["worker_seconds"].clone(),
+                        )
+                    };
+                    let mut payload = json!({"id": request.id});
+                    payload["result"] = outcome;
+                    let payload_seq = journal.append(now_ns(), "payload", payload)?;
+                    let completion = now_ns();
+                    journal.append(
+                        completion,
+                        "outcome",
+                        json!({
+                            "id": request.id, "payload_seq": payload_seq,
+                            "round_trip_seconds": round_trip,
+                            "worker_seconds": worker_seconds,
+                        }),
+                    )?;
+                    if !journal.cutoff.includes(completion) {
+                        return Err(DEADLINE_REACHED.into());
+                    }
+                    Ok(reply)
+                })();
                 match result {
                     Ok(reply) => evaluated.results.push(reply),
                     Err(error) => {
@@ -335,16 +378,17 @@ pub fn search(
     } else {
         stop_reason(&report.stop_reason)
     };
+    let mut timings = json!({
+        "startup_seconds": startup_seconds, "search_seconds": search_seconds,
+        "exchange_seconds": exchange_seconds, "worker_seconds": worker_seconds,
+        "evolution_seconds": (search_seconds - exchange_seconds - worker_seconds - cache_seconds).max(0.0),
+    });
+    if cache_enabled {
+        timings["cache_seconds"] = json!(cache_seconds);
+    }
     journal.event(
         "end",
-        json!({
-            "reason": reason, "interruption": report.interruption,
-            "timings": {
-                "startup_seconds": startup_seconds, "search_seconds": search_seconds,
-                "exchange_seconds": exchange_seconds, "worker_seconds": worker_seconds,
-                "evolution_seconds": (search_seconds - exchange_seconds - worker_seconds).max(0.0),
-            },
-        }),
+        json!({"reason": reason, "interruption": report.interruption, "timings": timings}),
     )
 }
 
@@ -449,6 +493,28 @@ mod tests {
                 let mut changed = window.clone();
                 changed[field] = value;
                 assert_eq!(finalist_budget(&changed, &dataset, 50), None);
+            }
+        }
+    }
+
+    #[test]
+    fn both_cache_arms_use_five_equal_60_second_windows() {
+        let dataset = json!("uci-anuran-calls");
+        for arm in ["rust", "cached"] {
+            for restart in 1..=5 {
+                let mut window = json!({
+                    "dataset": dataset, "arm": arm, "trial": 1, "restart": restart,
+                    "driver": "rust", "seed": restart, "time_budget_ns": TIME_BUDGET_NS,
+                });
+                assert_eq!(
+                    finalist_budget(&window, &dataset, restart),
+                    Some(TIME_BUDGET_NS)
+                );
+                window["time_budget_ns"] = json!(90_000_000_000_u64);
+                assert_eq!(finalist_budget(&window, &dataset, restart), None);
+                window["time_budget_ns"] = json!(TIME_BUDGET_NS);
+                window["driver"] = json!("golem");
+                assert_eq!(finalist_budget(&window, &dataset, restart), None);
             }
         }
     }

@@ -12,7 +12,7 @@ from zipfile import ZipFile
 import numpy as np
 
 from cv_data import (
-    BLOCKED_PROMOTIONS_MODE, CATALOGUE_SHA256, CV_PROFILE, QUALITY_GATE_POLICY, QUALITY_GATE_SETTINGS,
+    CATALOGUE_SHA256, CV_PROFILE, PERMANENT_SEAL_MODES, QUALITY_GATE_POLICY, QUALITY_GATE_SETTINGS,
     checked_member, finalist_harness_sha256, load_pins, sha,
 )
 from diversity_data import effective_groups
@@ -221,10 +221,10 @@ def prepare_suite(source_dir, pins, suite, rust_binary, reserve_root, holdout_ro
 
     if __version__ != "1.6.1":
         raise ValueError("CV quality gate assignments require scikit-learn 1.6.1")
-    blocked_promotions = policy_pin["mode"] == BLOCKED_PROMOTIONS_MODE
-    if blocked_promotions and any(Path(root).absolute() != Path(root).resolve()
+    permanently_sealed = policy_pin["mode"] in PERMANENT_SEAL_MODES
+    if permanently_sealed and any(Path(root).absolute() != Path(root).resolve()
                                   for root in (source_dir, suite, reserve_root, holdout_root)):
-        raise ValueError("Blocked promotions requires paths without redirected roots")
+        raise ValueError("This benchmark requires paths without redirected roots")
     source_dir, pins, suite, reserve, holdout = (
         Path(path).resolve() for path in (source_dir, pins, suite, reserve_root, holdout_root)
     )
@@ -258,7 +258,7 @@ def prepare_suite(source_dir, pins, suite, rust_binary, reserve_root, holdout_ro
             "dataset_sha256": pin["source_sha256"], "folds_sha256": sha(folds),
             "n_rows": len(targets), "n_classes": len(pin["class_map"]), "n_features": features.shape[1],
             "policy_sha256": sha(policy), **settings,
-            **({"reserve_root": str(reserve)} if blocked_promotions else {}),
+            **({"reserve_root": str(reserve)} if permanently_sealed else {}),
         }, groups=groups, reserve=reserve / dataset, holdout=holdout / dataset)
         path.with_name("folds.json").write_bytes(folds)
         path.with_suffix(".sha256").write_text(digest(path) + "\n")

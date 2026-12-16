@@ -116,13 +116,14 @@ def checkpoint(rows, limit):
     }
 
 
-def replay(driver_events, worker_events, catalogue, driver, origin, deadline):
+def replay(driver_events, worker_events, catalogue, driver, origin, deadline, *, cache_sources=None):
     admissions, completions, fold_starts, fold_ends = {}, {}, {}, {}
     admitted_graphs, outcomes, late_admissions = set(), set(), set()
     payloads = {}
     manifest, ready_ns, stop, interruption = None, None, None, None
     reuse, late, violations = 0, 0, []
     driver_times = {}
+    cached_individuals = set()
     for sequence, row in enumerate(driver_events):
         kind, at = row["kind"], row["at_ns"]
         require(at >= origin, "Driver journal predates launch")
@@ -164,6 +165,9 @@ def replay(driver_events, worker_events, catalogue, driver, origin, deadline):
             payload = payloads[payload_sequence]
             require(payload["id"] == key and payload["at_ns"] <= at, "Outcome disagrees with the staged payload")
             result = payload["result"]
+            hit = result.get("cache_source")
+            if hit is not None:
+                cached_individuals.add(key)
             if key in late_admissions:
                 late += 1
                 continue
@@ -180,10 +184,13 @@ def replay(driver_events, worker_events, catalogue, driver, origin, deadline):
             if "fitness" in result:
                 fitness = result["fitness"]
                 require(type(fitness) in (int, float) and math.isfinite(fitness) and -1 <= fitness <= 0
-                        and all(slot.get("status") == "scored" and slot.get("root_fit_invoked") is True
+                        and all(slot.get("status") == "scored" and slot.get("root_fit_invoked") is (hit is None)
                                 and isinstance(slot.get("labels"), list) for slot in folds),
                         "Invalid timed fitness")
             entry = admissions[key]
+            if hit is not None:
+                verify_cache_hit(result, entry["graph_id"], cache_sources)
+                require(row["worker_seconds"] == 0, "A cached evaluation reported worker time")
             completions[key] = {**result, **{field: entry[field] for field in
                                            ("id", "graph_id", "graph", "parent_id", "edit", "generation")},
                                 "admitted_ns": entry["at_ns"], "completed_ns": at,
@@ -207,6 +214,7 @@ def replay(driver_events, worker_events, catalogue, driver, origin, deadline):
         kind, at = row["kind"], row["at_ns"]
         require(at >= origin and kind in ("fold_start", "fold_end"), "Invalid worker journal event")
         key = (row["id"], row["fold"])
+        require(key[0] not in cached_individuals, "A cached evaluation dispatched physical work")
         if key[0] in late_admissions:
             continue
         require(key[0] in admissions and type(key[1]) is int and 0 <= key[1] < 5
@@ -231,11 +239,18 @@ def replay(driver_events, worker_events, catalogue, driver, origin, deadline):
             key = (individual, slot["fold"])
             invoked = slot.get("root_fit_invoked")
             if invoked is not None:
+                if cache_sources is not None and invoked and "fitness" in row:
+                    require(key in root_calls and node_fits[key] == slot["node_fits"],
+                            "A fresh scored fold needs matching physical work")
                 require(root_calls.get(key, invoked) == invoked, "Fold outcomes disagree about root work")
                 root_calls[key] = invoked
                 node_fits[key] = slot.get("node_fits", 0)
     evaluated = [completions[key] for key in admissions if key in completions]
     successful = [row for row in evaluated if "fitness" in row]
+    cache_counts = ({} if cache_sources is None else {
+        "cache_hits": sum("cache_source" in row for row in successful),
+        "fresh_successful": sum("cache_source" not in row for row in successful),
+    })
     winner = min(successful, key=lambda row: (row["fitness"], row["id"])) if successful else None
     return {
         "manifest": manifest, "ready_ns": ready_ns, "reported_stop": stop, "timings": driver_times,
@@ -247,11 +262,62 @@ def replay(driver_events, worker_events, catalogue, driver, origin, deadline):
             "failed": len(completions) - len(successful), "incomplete": len(admissions) - len(completions),
             "late": late, "root_fit_invocations": sum(root_calls.values()),
             "unknown_root_fits": len(fold_starts.keys() - root_calls.keys()),
-            "node_fits": sum(node_fits.values()),
+            "node_fits": sum(node_fits.values()), **cache_counts,
         },
         "winner": ({key: winner[key] for key in ("id", "graph_id", "graph", "fitness")} if winner else None),
         "violations": violations,
     }
+
+
+def verify_cache_hit(result, graph_id, sources):
+    source = result["cache_source"]
+    require(sources is not None and type(source) is dict
+            and set(source) == {"restart", "id", "payload_sha256"}
+            and type(source["restart"]) is int and type(source["id"]) is int,
+            "Invalid cache provenance")
+    observed = sources.get((source["restart"], source["id"]))
+    physical = ("node_fits", "fit_seconds", "score_seconds", "evaluation_other_seconds")
+    scored = ("fold", "status", "fit_rows_sha256", "score_rows_sha256", "fitness", "labels")
+    require(observed is not None and observed["graph_id"] == graph_id
+            and observed["payload_sha256"] == source["payload_sha256"]
+            and observed["fitness"] == result["fitness"]
+            and result["charged_slots"] == 0
+            and all(result.get(field, 0) == 0 for field in physical)
+            and len(observed["folds"]) == len(result["folds"])
+            and all(
+                all(hit[key] == fresh[key] for key in scored)
+                and all(hit[field] == 0 for field in (*physical, "node_predictions"))
+                and all(hit[key] is False for key in ("fit_started", "fit_completed", "root_fit_invoked"))
+                for hit, fresh in zip(result["folds"], observed["folds"], strict=True)
+            ), "Cached result differs from the earlier fresh evaluation or represents physical work")
+
+
+def read_cache_sources(inputs):
+    sources = {}
+    window, workload = inputs["window"], inputs["manifest"]
+    keys = ("dataset_id", "frozen_split_sha256", "folds_sha256", "policy_sha256",
+            "rust_binary_sha256", "catalogue_sha256", "fit_seed")
+    seen = set()
+    for ref in inputs["cache_sources"]:
+        restart = ref["restart"]
+        expected = finalist_window(window["dataset"], "cached", window["trial"], restart)
+        path = Path(ref["path"])
+        payload = path.read_bytes()
+        require(window["arm"] == "cached" and restart < window["restart"] and restart not in seen
+                and sha(payload) == ref["sha256"], "Invalid predecessor receipt")
+        seen.add(restart)
+        run = json.loads(payload)
+        prior = run["manifest"]
+        require(run["implementation"] == "rust" and run["timed"]["valid"] and run["timed"]["ready"]
+                and prior["window"] == expected
+                and all(prior[key] == workload[key] for key in keys),
+                "Cache predecessor crosses a workload or window boundary")
+        origin, cutoff = (run["timed"][field] for field in ("origin_ns", "deadline_ns"))
+        for row in run["evaluations"]:
+            if ("fitness" in row and "cache_source" not in row
+                    and origin <= row["admitted_ns"] <= row["completed_ns"] <= cutoff):
+                sources[restart, row["id"]] = row
+    return sources
 
 
 def group_alive(group):
@@ -371,14 +437,19 @@ def terminal_record(journal_dir, pin, catalogue):
             invalid.append(f"{name} journal: {error}")
     if any(event["at_ns"] > control["finished_ns"] for events in records.values() for event in events):
         invalid.append("a process event postdates group cleanup")
+    cache_sources = None
     try:
-        result = replay(records["driver"], records["worker"], catalogue, driver, origin, deadline)
+        if "cache_sources" in fallback:
+            cache_sources = read_cache_sources(fallback)
+        result = replay(records["driver"], records["worker"], catalogue, driver, origin, deadline,
+                        cache_sources=cache_sources)
         manifest = result["manifest"] if result["manifest"] is not None else fallback["manifest"]
         require(all(manifest.get(k) == v for k, v in fallback["manifest"].items()),
                 "Driver manifest differs from suite pins")
-    except (ValueError, KeyError, TypeError) as error:
+    except (ValueError, KeyError, TypeError, OSError) as error:
         invalid.append(f"Journal replay: {error}")
-        result = replay([], [], catalogue, driver, origin, deadline)
+        result = replay([], [], catalogue, driver, origin, deadline,
+                        cache_sources={} if "cache_sources" in fallback else None)
         manifest = fallback["manifest"]
     ready_ns = result["ready_ns"]
     require(origin <= control["trigger_ns"] <= control["finished_ns"]
@@ -438,9 +509,14 @@ def run_file(suite, dataset, driver, seed):
 
 
 def finalist_window(dataset, arm, trial, restart):
-    from cv_data import DIVERSITY_MODE, FINALIST_MODE, GATED_MODES, finalist_mode
+    from cv_data import CROSS_RESTART_ARMS, CROSS_RESTART_MODE, DIVERSITY_MODE, FINALIST_MODE, GATED_MODES, finalist_mode
 
     mode = finalist_mode(dataset)
+    if mode == CROSS_RESTART_MODE:
+        require(arm in CROSS_RESTART_ARMS and type(trial) is int and trial == 1
+                and type(restart) is int and 1 <= restart <= 5, "Invalid cross-restart window identity")
+        return {"dataset": dataset, "arm": arm, "trial": trial, "restart": restart, "driver": "rust",
+                "seed": restart, "time_budget_ns": 60 * NANOSECOND}
     shared = "confirmation" if mode == FINALIST_MODE else "shared" if mode in (DIVERSITY_MODE, *GATED_MODES) else None
     arms = (shared,) if mode in GATED_MODES else (shared, "rust", "golem")
     require(shared is not None and arm in arms
@@ -460,14 +536,14 @@ def validate_window(window):
 
 
 def finalist_driver_window(journal, manifest, driver, *, seed=None):
-    from cv_data import DIVERSITY_MODE, FINALIST_MODE, GATED_MODES, finalist_mode
+    from cv_data import CROSS_RESTART_MODE, DIVERSITY_MODE, FINALIST_MODE, GATED_MODES, finalist_mode
 
     inputs_path = journal.path.with_name("run-inputs.json") if journal is not None else None
     inputs = read_json(inputs_path) if inputs_path is not None and inputs_path.exists() else {}
     window = inputs.get("window")
     expected_mode = finalist_mode(manifest.get("dataset_id"))
     mode = manifest.get("suite_profile")
-    if expected_mode is not None or mode in (FINALIST_MODE, DIVERSITY_MODE, *GATED_MODES):
+    if expected_mode is not None or mode in (CROSS_RESTART_MODE, FINALIST_MODE, DIVERSITY_MODE, *GATED_MODES):
         require(mode == expected_mode and journal is not None,
                 "Finalist split requires its assigned profile and timed window")
     else:
@@ -494,7 +570,7 @@ def window_file(suite, window):
 
 
 def _window_inputs(suite, pin, window, host_sha):
-    from cv_data import finalist_mode
+    from cv_data import CROSS_RESTART_MODE, finalist_mode
     from frozen_data import FrozenSplit
 
     validate_window(window)
@@ -511,7 +587,21 @@ def _window_inputs(suite, pin, window, host_sha):
     driver, seed = window["driver"], window["seed"]
     manifest = _run_manifest(split, pin, driver, seed)
     manifest.update(window=window, suite_profile=split["suite_profile"], time_budget_ns=window["time_budget_ns"])
-    return {"implementation": driver, "manifest": manifest, "host_sha256": host_sha, "window": window}
+    inputs = {"implementation": driver, "manifest": manifest, "host_sha256": host_sha, "window": window}
+    if mode == CROSS_RESTART_MODE:
+        manifest["fit_seed"] = pin["settings"]["fit_seed"]
+        refs = []
+        if window["arm"] == "cached":
+            for restart in range(1, window["restart"]):
+                previous = finalist_window(window["dataset"], window["arm"], window["trial"], restart)
+                path = window_file(suite, previous)
+                require(path.resolve() == path, "Cache predecessor path redirects")
+                payload = path.read_bytes()
+                timed = json.loads(payload)["timed"]
+                if timed["valid"] and timed["ready"]:
+                    refs.append({"path": str(path), "sha256": sha(payload), "restart": restart})
+        inputs["cache_sources"] = refs
+    return inputs
 
 
 def execute_window(args, pin, catalogue, window, host_sha):

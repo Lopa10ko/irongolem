@@ -7,7 +7,10 @@ from decimal import Decimal
 from itertools import combinations
 from pathlib import Path
 
-from cv_data import BLOCKED_PROMOTIONS_DATASETS, BLOCKED_PROMOTIONS_MODE, DIVERSITY_MODE, GATED_MODES, QUALITY_GATE_POLICY
+from cv_data import (
+    BLOCKED_PROMOTIONS_DATASETS, BLOCKED_PROMOTIONS_MODE, CROSS_RESTART_ARMS, CROSS_RESTART_DATASETS,
+    CROSS_RESTART_MODE, DIVERSITY_MODE, GATED_MODES, PERMANENT_SEAL_MODES, QUALITY_GATE_POLICY,
+)
 from timed import Journal, read_events, read_json, require, sha, supervise, write_json
 
 ALLOWANCE_NS = 30_000_000_000
@@ -198,7 +201,7 @@ def verify_reserve_root(root, manifest):
 
 def verify_confirmation_shortlist(inputs, phase, manifest):
     mode, identity = manifest.get("suite_profile"), inputs.get("identity")
-    if mode not in (DIVERSITY_MODE, *GATED_MODES):
+    if mode not in (CROSS_RESTART_MODE, DIVERSITY_MODE, *GATED_MODES):
         require(identity is None, "Confirmation identity requires a shared shortlist profile")
         return
     require(isinstance(identity, dict) and {"dataset", "trial", "arm"} <= identity.keys() and phase is not None,
@@ -212,6 +215,9 @@ def verify_confirmation_shortlist(inputs, phase, manifest):
                 and all(char in "0123456789abcdef" for char in identity["shared_sha256"]),
                 "Invalid shared confirmation identity")
         key = f"{dataset}/{trial}"
+    elif mode == CROSS_RESTART_MODE:
+        require(type(trial) is int and trial == 1 and arm in CROSS_RESTART_ARMS,
+                "Invalid cross-restart confirmation identity")
     else:
         require(arm in ("existing", "diversity"), "Invalid diversity confirmation identity")
     bound = inputs["shortlist"]
@@ -220,10 +226,14 @@ def verify_confirmation_shortlist(inputs, phase, manifest):
     short = checked_json(bound["path"], bound["sha256"])
     require(short["identity"] == identity and short["candidates"] == inputs["candidates"],
             "Confirmation input differs from frozen shortlist")
-    if mode == BLOCKED_PROMOTIONS_MODE:
+    if mode in PERMANENT_SEAL_MODES:
         suite = Path(inputs["phase"]["path"]).parent
-        expected = {f"{name}/{trial_num}": suite / name / "shortlists" / f"{trial_num:02d}" / "shortlist.json"
-                    for name in BLOCKED_PROMOTIONS_DATASETS for trial_num in range(1, 11)}
+        if mode == CROSS_RESTART_MODE:
+            expected = {f"{name}/1/{policy}": suite / name / "shortlists" / "01" / policy / "shortlist.json"
+                        for name in CROSS_RESTART_DATASETS for policy in CROSS_RESTART_ARMS}
+        else:
+            expected = {f"{name}/{trial_num}": suite / name / "shortlists" / f"{trial_num:02d}" / "shortlist.json"
+                        for name in BLOCKED_PROMOTIONS_DATASETS for trial_num in range(1, 11)}
         require(phase["policy_sha256"] == manifest["policy_sha256"]
                 and phase["shortlists"].keys() == expected.keys() and Path(bound["path"]) == expected[key],
                 "Confirmation requires the prepared suite's full shortlist receipt")

@@ -3,7 +3,7 @@ from statistics import mean, median
 
 from branching_benchmark import fmt, gain_kind
 from cv_benchmark import interval_direction, paired_bounds, score_frozen, verified_scores
-from cv_data import BLOCKED_PROMOTIONS_MODE, DIVERSITY_MODE, QUALITY_GATE_MODE
+from cv_data import BLOCKED_PROMOTIONS_MODE, CROSS_RESTART_ARMS, CROSS_RESTART_MODE, DIVERSITY_MODE, PERMANENT_SEAL_MODES, QUALITY_GATE_MODE
 from finalist_confirmation import ALLOWANCE_NS, CV_MARGIN
 from timed import require
 
@@ -28,7 +28,7 @@ WORK = ("reused", "failed", "incomplete", "late", "root_fit_invocations", "unkno
 
 
 def score(args, selection, receipt, splits, catalogue):
-    require(selection.get("suite_profile") != BLOCKED_PROMOTIONS_MODE, "Blocked promotions keeps holdouts sealed")
+    require(selection.get("suite_profile") not in PERMANENT_SEAL_MODES, "This benchmark keeps holdouts sealed")
     from finalist_data import open_confirmation
 
     score_frozen(args, selection, receipt, splits, catalogue, args.holdout_root,
@@ -520,10 +520,59 @@ def report_blocked_promotions(selection, receipt):
     return "\n".join(lines) + "\n"
 
 
+def report_cross_restart(selection, receipt):
+    lines = ["# FEDOT cross-restart cache benchmark", "",
+             f"Selection SHA-256 `{receipt}`.", "",
+             "One paired 330-second trial per dataset. Both holdouts remain sealed.", ""]
+    totals = {arm: [] for arm in CROSS_RESTART_ARMS}
+    pairs = []
+    for dataset in selection["datasets"].values():
+        lines += [f"## {dataset['inputs']['dataset']}", "",
+                  "| Policy | Admitted | Completed | Cache hits | Fresh completions | Failed | Incomplete | Late | Search root fits | Unknown root fits | Search node fits | Distinct graphs | Distinct CV vectors | Search elapsed (s) | Confirmation elapsed (s) | Finalist fits |",
+                  "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+        rows = [dataset["runs"][f"{arm}-1.json"] for arm in CROSS_RESTART_ARMS]
+        names = ("Current Rust", "Rust with cache")
+        for name, row in zip(names, rows, strict=True):
+            counts, stage = row["counts"], row["confirmation"]
+            values = [counts[field] for field in (
+                "attempted", "successful", "cache_hits", "fresh_successful", "failed", "incomplete", "late",
+                "root_fit_invocations", "unknown_root_fits", "node_fits", "distinct_graphs", "distinct_predictions",
+            )]
+            values += [f"{sum(w['elapsed_ns'] for w in row['restarts']) / 1e9:.3f}",
+                       f"{(stage['shortlist_ns'] + stage['elapsed_ns']) / 1e9:.3f}", stage["root_fit_invocations"]]
+            lines.append("| " + " | ".join(map(str, (name, *values))) + " |")
+        lines += ["", "| Policy | Winner reserve F1 | Best starter reserve F1 | Gain over starter |",
+                  "| --- | ---: | ---: | ---: |"]
+        dataset_scores = []
+        for arm, name, row in zip(CROSS_RESTART_ARMS, names, rows, strict=True):
+            winner, starter, stage = row["winner"], row["reserve_starter"], row["confirmation"]
+            score = -winner["fitness"] if row["valid_timing"] and winner and starter is not None and not stage["fallback"] else None
+            gain = None if score is None else score + starter
+            dataset_scores.append(score)
+            if gain is not None:
+                totals[arm].append((score, gain))
+            lines.append(f"| {name} | {fmt(score)} | {fmt(-starter if starter is not None else None)} | {fmt(gain, delta=True)} |")
+        if all(score is not None for score in dataset_scores):
+            delta = dataset_scores[1] - dataset_scores[0]
+            pairs.append(delta)
+            lines += ["", f"Cached minus current reserve F1 {fmt(delta, delta=True)}."]
+        lines.append("")
+    lines += ["## Across datasets", "", "| Policy | Reserve F1 mean / median | Gain over starter mean / median | Starter wins / scored |",
+              "| --- | ---: | ---: | ---: |"]
+    for arm, name in zip(CROSS_RESTART_ARMS, ("Current Rust", "Rust with cache"), strict=True):
+        scores, gains = [r[0] for r in totals[arm]], [r[1] for r in totals[arm]]
+        lines.append(f"| {name} | {mean_median(scores)} | {mean_median(gains, delta=True)} | {sum(g > 0 for g in gains)} / {len(gains)} |")
+    lines += ["", f"Paired cached minus current reserve F1 mean / median {mean_median(pairs, delta=True)}.",
+              "", "Reserve scores were used in winner selection.", ""]
+    return "\n".join(lines)
+
+
 def compare(args, selection, receipt, splits):
     output = args.suite / "comparison.md"
     if selection.get("suite_profile") == BLOCKED_PROMOTIONS_MODE:
         content = report_blocked_promotions(selection, receipt)
+    elif selection.get("suite_profile") == CROSS_RESTART_MODE:
+        content = report_cross_restart(selection, receipt)
     else:
         scores, predictions = verified_scores(args.suite, selection, receipt, splits)
         content = report(selection, receipt, splits, scores, predictions)
