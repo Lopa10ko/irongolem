@@ -172,3 +172,15 @@ fn test_spea2_archive_trimming() {
     let uids_b: std::collections::HashSet<_> = selected_b.iter().map(|i| i.uid.clone()).collect();
     assert_eq!(uids_a, uids_b);
 }
+
+#[test]
+fn repeated_uid_retains_first_position_and_last_value() {
+    let population = get_population();
+    let mut updated = population[0].clone();
+    updated.native_generation = Some(42);
+    let mut input = population.clone();
+    input.push(updated);
+    let selected = random_selection(input, population.len(), &GeneticRng::seeded(42));
+    assert_eq!(selected, population);
+    assert_eq!(selected[0].native_generation, Some(42));
+}

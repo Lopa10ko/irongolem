@@ -1,6 +1,7 @@
 pub mod crossover;
 pub mod elitism;
 pub mod gp_operators;
+pub mod inheritance;
 pub mod mutation;
 pub mod operators_reproducibility;
 pub mod population_size;

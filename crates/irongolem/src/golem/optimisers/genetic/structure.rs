@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use std::collections::HashSet;
+use std::sync::Arc;
 
 use super::operators::EvaluationOperator;
 use super::operators::PopulationT;
@@ -13,13 +14,11 @@ pub fn get_structure_unique_population(
     evaluator: EvaluationOperator,
     rng: &GeneticRng,
 ) -> PopulationT {
-    let mut unique_population_with_ids: HashMap<String, Individual> = HashMap::new();
-    for ind in population {
-        unique_population_with_ids
-            .entry(ind.graph.as_ref().descriptive_id())
-            .or_insert(ind);
-    }
-    let mut unique_population: Vec<_> = unique_population_with_ids.into_values().collect();
+    let mut seen = HashSet::new();
+    let mut unique_population: PopulationT = population
+        .into_iter()
+        .filter(|ind| seen.insert(ind.graph.descriptive_id()))
+        .collect();
 
     if unique_population.len() < MIN_POP_SIZE {
         unique_population = extend_population(unique_population, MIN_POP_SIZE, rng);
@@ -36,14 +35,11 @@ fn extend_population(
     if pop.is_empty() {
         return pop;
     }
-    let n = target_pop_size.saturating_sub(pop.len());
-    for _ in 0..n {
-        let idx = rng.gen_range(0..pop.len());
-        let template = pop[idx].clone();
-        pop.push(Individual::with_uid(
-            uuid::Uuid::new_v4().to_string(),
-            template.graph.clone(),
-        ));
+    let original_len = pop.len();
+    for _ in original_len..target_pop_size {
+        let idx = rng.gen_range(0..original_len);
+        let graph = pop[idx].graph.deep_clone();
+        pop.push(Individual::new(Arc::new(graph)));
     }
     pop
 }

@@ -90,3 +90,24 @@ fn test_elitism_not_applicable() {
         }
     }
 }
+
+#[test]
+fn oversized_archive_leaves_space_for_a_new_individual() {
+    use irongolem::golem::optimisers::genetic::{keep_n_best_elitism, GeneticRng};
+    use test_support::fixtures::individual_with_primary_fitness;
+    let rng = GeneticRng::seeded(5);
+    for (size, archive_size) in [(0, 3), (1, 3), (4, 4), (4, 6)] {
+        let archive: Vec<_> = (0..archive_size)
+            .map(|i| individual_with_primary_fitness(i as f64))
+            .collect();
+        let new: Vec<_> = (0..size)
+            .map(|i| individual_with_primary_fitness(10.0 + i as f64))
+            .collect();
+        let result = keep_n_best_elitism(archive.clone(), new.clone(), &rng);
+        assert_eq!(result.len(), size);
+        if size > 0 {
+            assert_eq!(result[..size - 1], archive[..size - 1]);
+            assert!(new.contains(&result[size - 1]));
+        }
+    }
+}

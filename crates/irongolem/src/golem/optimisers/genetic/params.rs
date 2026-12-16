@@ -5,6 +5,7 @@ use std::time::Duration;
 use super::operators::base_mutations::MutationTypesEnum;
 use super::operators::crossover::CrossoverTypesEnum;
 use super::operators::elitism::ElitismTypesEnum;
+use super::operators::Inheritance;
 use crate::golem::adapter::{DirectAdapter, OptimizationAdapter};
 use crate::golem::dag::{
     has_no_cycle, has_no_isolated_components, has_no_isolated_nodes, has_no_self_cycled_nodes,
@@ -46,7 +47,7 @@ impl Default for GraphRequirements {
             show_progress: true,
             keep_history: true,
             start_depth: 3,
-            max_depth: 5,
+            max_depth: 10,
             min_arity: 1,
             max_arity: 4,
             static_individual_metadata: None,
@@ -233,6 +234,7 @@ pub struct GPAlgorithmParameters {
     pub crossover_types: Vec<CrossoverTypesEnum>,
     pub mutation_types: Vec<MutationTypesEnum>,
     pub elitism_type: ElitismTypesEnum,
+    pub inheritance: Inheritance,
     pub mutation_strength: f64,
     pub random_seed: Option<u64>,
 }
@@ -244,6 +246,7 @@ impl std::fmt::Debug for GPAlgorithmParameters {
             .field("multi_objective", &self.multi_objective)
             .field("crossover_prob", &self.crossover_prob)
             .field("mutation_prob", &self.mutation_prob)
+            .field("inheritance", &self.inheritance)
             .field("required_valid_ratio", &self.required_valid_ratio)
             .field("offspring_rate", &self.offspring_rate)
             .field("max_pop_size", &self.max_pop_size)
@@ -268,6 +271,7 @@ impl Default for GPAlgorithmParameters {
             crossover_types: vec![CrossoverTypesEnum::OnePoint],
             mutation_types: MutationTypesEnum::simple_mutation_set(),
             elitism_type: ElitismTypesEnum::KeepNBest,
+            inheritance: Inheritance::default(),
             mutation_strength: 1.0,
             random_seed: None,
         }
@@ -294,6 +298,11 @@ impl GPAlgorithmParameters {
 
     pub fn with_mutation_types(mut self, types: Vec<MutationTypesEnum>) -> Self {
         self.mutation_types = types;
+        self
+    }
+
+    pub fn with_inheritance(mut self, inheritance: Inheritance) -> Self {
+        self.inheritance = inheritance;
         self
     }
 

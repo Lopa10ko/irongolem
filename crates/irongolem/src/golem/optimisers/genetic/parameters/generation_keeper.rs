@@ -108,10 +108,15 @@ impl GenerationKeeper {
         ImprovementWatcher::is_complexity_improved(self)
     }
 
-    pub fn append(&mut self, population: &PopulationT) {
+    /// Update the archive without consuming a generation or changing stagnation.
+    pub fn update_archive(&mut self, population: &PopulationT) {
         let previous = self.archive_fitness();
         self.archive.update(population);
         self.update_improvements(&previous);
+    }
+
+    pub fn append(&mut self, population: &PopulationT) {
+        self.update_archive(population);
         self.generation_num += 1;
         if self.is_any_improved() || self.generation_num == 1 {
             self.stagnation_start = Instant::now();

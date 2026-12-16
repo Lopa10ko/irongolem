@@ -102,10 +102,10 @@ impl ReproductionController {
         evaluator: &EvaluationOperator,
     ) -> Result<PopulationT, EvaluationAttemptsError> {
         let total_target_size = self.parameters.pop_size;
-        let mut collected_next_population = std::collections::HashMap::new();
+        let mut collected = super::operator::PopulationByUid::default();
 
         for _ in 0..EVALUATION_ATTEMPTS_NUMBER {
-            let residual_size = total_target_size.saturating_sub(collected_next_population.len());
+            let residual_size = total_target_size.saturating_sub(collected.individuals.len());
             let mut batch_size = (residual_size as f64 / self.mean_success_rate()).floor() as usize;
             batch_size = batch_size.max(MIN_POP_SIZE);
             batch_size = batch_size.min(population.len());
@@ -122,30 +122,27 @@ impl ReproductionController {
                 }
             }
 
-            for ind in partial_next_population {
-                collected_next_population.insert(ind.uid.clone(), ind);
-            }
+            collected.extend(partial_next_population);
 
             let required_threshold =
                 total_target_size as f64 * self.parameters.required_valid_ratio;
-            if collected_next_population.len() as f64 >= required_threshold {
-                let mut result: Vec<_> = collected_next_population.into_values().collect();
-                result.truncate(total_target_size);
-                return Ok(result);
+            if collected.individuals.len() as f64 >= required_threshold {
+                collected.individuals.truncate(total_target_size);
+                return Ok(collected.individuals);
             }
         }
 
         let helpful_msg = "Check objective, constraints and evo operators. \
                            Possibly they return too few valid individuals.";
-        let collected_len = collected_next_population.len();
+        let collected_len = collected.individuals.len();
         let minimum_threshold = total_target_size as f64 * self.minimum_valid_ratio;
 
         if collected_len as f64 >= minimum_threshold {
-            return Ok(collected_next_population.into_values().collect());
+            return Ok(collected.individuals);
         }
 
         Err(EvaluationAttemptsError::new(format!(
-            "Could not collect valid individuals for next population.{helpful_msg}"
+            "Could not collect valid individuals for next population. {helpful_msg}"
         )))
     }
 }

@@ -7,11 +7,45 @@ use rayon::ThreadPoolBuilder;
 use serde_json::json;
 
 use super::fitness::Fitness;
+use super::genetic::{EvaluationRequest, EvaluationResult};
 use super::history::{GraphEvalResult, Individual};
 use super::timer::OptimisationTimer;
 use crate::golem::adapter::{DirectAdapter, OptimizationAdapter};
-use crate::golem::dag::GraphDelegate;
+use crate::golem::dag::{ConvertedGraph, GraphDelegate};
 use crate::golem::utilities::determine_n_jobs;
+
+/// A private, reusable worker pool for independent CPU objectives.
+pub struct CpuEvaluator(rayon::ThreadPool);
+
+impl CpuEvaluator {
+    pub fn new(workers: usize) -> Result<Self, String> {
+        if workers == 0 {
+            return Err("A CPU evaluator needs at least one worker".into());
+        }
+        ThreadPoolBuilder::new()
+            .num_threads(workers)
+            .build()
+            .map(Self)
+            .map_err(|error| error.to_string())
+    }
+
+    /// Preserves request order even when objectives finish out of order.
+    pub fn evaluate(
+        &self,
+        requests: &[EvaluationRequest],
+        objective: impl Fn(&ConvertedGraph) -> Result<f64, String> + Sync,
+    ) -> Vec<EvaluationResult> {
+        self.0.install(|| {
+            requests
+                .par_iter()
+                .map(|request| EvaluationResult {
+                    id: request.id,
+                    fitness: objective(&request.graph),
+                })
+                .collect()
+        })
+    }
+}
 
 pub type ObjectiveFn = Arc<dyn Fn(Arc<GraphDelegate>) -> Fitness + Send + Sync>;
 pub type Evaluator = Arc<dyn Fn(Vec<Individual>) -> Vec<Individual> + Send + Sync>;
@@ -139,19 +173,13 @@ fn evaluate_population_parallel(
     adapter: Arc<dyn OptimizationAdapter>,
     objective: ObjectiveFn,
     timer: Arc<Mutex<OptimisationTimer>>,
-    n_jobs: i32,
+    pool: &CpuEvaluator,
     population: Vec<Individual>,
 ) -> Vec<Individual> {
     let (individuals_to_evaluate, individuals_to_skip) =
         split_individuals_to_evaluate(population.clone());
 
-    let n_threads = determine_n_jobs(n_jobs).unwrap_or(1);
-    let pool = ThreadPoolBuilder::new()
-        .num_threads(n_threads)
-        .build()
-        .expect("rayon thread pool");
-
-    let evaluation_results: Vec<Option<GraphEvalResult>> = pool.install(|| {
+    let evaluation_results: Vec<Option<GraphEvalResult>> = pool.0.install(|| {
         individuals_to_evaluate
             .par_iter()
             .map(|ind| {
@@ -247,14 +275,15 @@ impl MultiprocessingDispatcher {
 impl EvaluationDispatcher for MultiprocessingDispatcher {
     fn dispatch(&self, objective: ObjectiveFn, timer: Option<OptimisationTimer>) -> Evaluator {
         let adapter = self.adapter.clone();
-        let n_jobs = self.n_jobs;
+        let pool = CpuEvaluator::new(determine_n_jobs(self.n_jobs).unwrap_or(1))
+            .expect("rayon thread pool");
         let timer = prepare_timer(timer);
         Arc::new(move |population| {
             evaluate_population_parallel(
                 adapter.clone(),
                 objective.clone(),
                 timer.clone(),
-                n_jobs,
+                &pool,
                 population,
             )
         })

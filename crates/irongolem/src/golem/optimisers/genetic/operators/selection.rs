@@ -1,7 +1,6 @@
 use std::cmp::Ordering;
-use std::collections::HashMap;
 
-use super::operator::{OperatorBase, PopulationT};
+use super::operator::{OperatorBase, PopulationByUid, PopulationT};
 use crate::golem::optimisers::genetic::params::{GPAlgorithmParameters, SelectionType};
 use crate::golem::optimisers::genetic::rng::GeneticRng;
 use crate::golem::optimisers::genetic::GraphRequirements;
@@ -40,11 +39,9 @@ impl Selection {
 }
 
 fn dedupe_by_uid(population: PopulationT) -> PopulationT {
-    let mut map: HashMap<String, Individual> = HashMap::new();
-    for ind in population {
-        map.insert(ind.uid.clone(), ind);
-    }
-    map.into_values().collect()
+    let mut unique = PopulationByUid::default();
+    unique.extend(population);
+    unique.individuals
 }
 
 pub(crate) fn tournament_winner<T: Clone>(

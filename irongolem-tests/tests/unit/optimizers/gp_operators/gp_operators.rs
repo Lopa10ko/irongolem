@@ -233,3 +233,34 @@ fn test_recover_pop_size_after_structure_check() {
     );
     assert_eq!(new_population.len(), MIN_POP_SIZE);
 }
+
+#[test]
+fn population_refill_clones_the_nodes_and_allocates_new_individuals() {
+    use std::sync::Arc;
+    let original = Individual::new(Arc::new(graph_first()));
+    let population = get_structure_unique_population(
+        vec![original.clone()],
+        identity_evaluator(),
+        &GeneticRng::seeded(13),
+    );
+    assert_eq!(population.len(), MIN_POP_SIZE);
+    assert_eq!(
+        population
+            .iter()
+            .map(|i| &i.uid)
+            .collect::<std::collections::HashSet<_>>()
+            .len(),
+        MIN_POP_SIZE
+    );
+    for (index, individual) in population.iter().enumerate() {
+        for other in &population[..index] {
+            assert!(!Arc::ptr_eq(&individual.graph, &other.graph));
+            for node in individual.graph.nodes() {
+                assert!(other.graph.nodes().iter().all(|n| !Arc::ptr_eq(&node, n)));
+            }
+        }
+    }
+    let before = original.graph.descriptive_id();
+    population[1].graph.nodes()[0].write().unwrap().content.name = "changed".into();
+    assert_eq!(original.graph.descriptive_id(), before);
+}

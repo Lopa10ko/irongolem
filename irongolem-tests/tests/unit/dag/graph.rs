@@ -53,3 +53,30 @@ fn test_add_detached_then_register() {
     assert_eq!(graph.length(), 2);
     assert_eq!(graph.depth(), 2);
 }
+
+#[test]
+fn deep_clone_preserves_shared_parents_and_cycles_without_aliasing_the_source() {
+    use std::sync::Arc;
+    let shared = LinkedGraphNode::from_name("shared");
+    let left = LinkedGraphNode::with_parents("left", vec![shared.clone()]);
+    let right = LinkedGraphNode::with_parents("right", vec![shared.clone()]);
+    let root = LinkedGraphNode::with_parents("root", vec![left, right]);
+    shared.write().unwrap().nodes_from.push(root.clone());
+    let graph = GraphImpl::new(root.clone());
+    let copied = graph.deep_clone();
+    let nodes = copied.nodes();
+    assert_eq!(nodes.len(), 4);
+    let cloned_root = nodes[0].clone();
+    let parents = cloned_root.read().unwrap().nodes_from.clone();
+    let first = parents[0].read().unwrap().nodes_from[0].clone();
+    let second = parents[1].read().unwrap().nodes_from[0].clone();
+    assert!(Arc::ptr_eq(&first, &second));
+    assert!(!Arc::ptr_eq(&first, &shared));
+    assert!(Arc::ptr_eq(
+        &first.read().unwrap().nodes_from[0],
+        &cloned_root
+    ));
+    assert!(!Arc::ptr_eq(&root, &cloned_root));
+    shared.write().unwrap().nodes_from.clear();
+    first.write().unwrap().nodes_from.clear();
+}

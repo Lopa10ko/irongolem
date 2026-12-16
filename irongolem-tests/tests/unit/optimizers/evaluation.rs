@@ -195,3 +195,27 @@ fn test_evaluate_missing_complexity_evaluator_is_invalid() {
     .with_evaluator("q", Arc::new(|_g| 1.0));
     assert!(!objective.evaluate(Arc::new(graph_first())).is_valid());
 }
+
+#[test]
+fn parallel_dispatch_reuses_the_worker_across_populations() {
+    use std::collections::HashSet;
+    use std::sync::Mutex;
+
+    let (adapter, population) = set_up_tests();
+    let dispatcher = MultiprocessingDispatcher::with_n_jobs(Arc::new(adapter), 1);
+    let threads = Arc::new(Mutex::new(HashSet::new()));
+    let recorded = threads.clone();
+    let evaluate = dispatcher.dispatch(
+        Arc::new(move |graph| {
+            recorded.lock().unwrap().insert(std::thread::current().id());
+            get_objective(graph)
+        }),
+        None,
+    );
+    for _ in 0..3 {
+        assert_eq!(evaluate(population.clone()).len(), population.len());
+    }
+    let ids = threads.lock().unwrap();
+    assert_eq!(ids.len(), 1);
+    assert!(!ids.contains(&std::thread::current().id()));
+}

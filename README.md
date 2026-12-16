@@ -9,7 +9,26 @@ Rust reimplementation of evolutionary graph optimization (spec derived from [GOL
 - [GOLEM glossary](docs/GOLEM-GLOSSARY.md)
 - [Program scope and performance goals](docs/IRONGOLEM-SCOPE.md)
 - [Development and agent workflow](docs/DEVELOPMENT-WORKFLOW.md)
+- [Rewrite milestones and remaining work](docs/IRONGOLEM-SCOPE.md#rewrite-milestones-and-remaining-work)
 - [Core graph search specification](specs/001-core-graph-search/spec.md)
+
+## Run a native search
+
+With the workspace toolchain installed, run the [two-node example](crates/irongolem/examples/native_search.rs).
+
+```sh
+cargo run --locked -p irongolem --example native_search
+```
+
+It starts with one graph, fills a population of five, then runs three
+generations with two CPU workers. Each node named anything other than
+`b` adds one to the objective. Lower scores win. The example uses
+steady-state inheritance. The default replaces the previous population
+with offspring before applying elitism.
+
+For independent restarts with a deterministic objective, see the
+[batch cache example](crates/irongolem/src/golem/optimisers/genetic/cache.rs)
+and [verification steps](specs/012-core-evaluation-cache/quickstart.md).
 
 ## Layout
 

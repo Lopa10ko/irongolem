@@ -5,6 +5,29 @@ use crate::golem::optimisers::history::Individual;
 pub type PopulationT = Vec<Individual>;
 pub type EvaluationOperator = std::sync::Arc<dyn Fn(PopulationT) -> PopulationT + Send + Sync>;
 
+/// Same ordering as a UID-keyed insertion-ordered dictionary. Repeated
+/// evaluations update the existing position, even across reproduction retries.
+#[derive(Default)]
+pub(super) struct PopulationByUid {
+    positions: std::collections::HashMap<String, usize>,
+    pub(super) individuals: PopulationT,
+}
+
+impl PopulationByUid {
+    pub(super) fn extend(&mut self, population: PopulationT) {
+        use std::collections::hash_map::Entry;
+        for individual in population {
+            match self.positions.entry(individual.uid.clone()) {
+                Entry::Occupied(index) => self.individuals[*index.get()] = individual,
+                Entry::Vacant(slot) => {
+                    slot.insert(self.individuals.len());
+                    self.individuals.push(individual);
+                }
+            }
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct OperatorBase {
     pub requirements: GraphRequirements,

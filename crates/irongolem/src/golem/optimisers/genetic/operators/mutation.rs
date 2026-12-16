@@ -27,9 +27,9 @@ impl Mutation {
     /// Apply mutation to a single individual or a population.
     pub fn call(&self, target: MutationTarget) -> MutationResult {
         match target {
-            MutationTarget::Individual(individual) => {
-                MutationResult::Individual(self.mutate_individual(individual))
-            }
+            MutationTarget::Individual(individual) => MutationResult::Individual(
+                self.mutate_individual(individual, self.base.parameters.mutation_prob),
+            ),
             MutationTarget::Population(population) => {
                 MutationResult::Population(self.mutate_population(population))
             }
@@ -44,17 +44,20 @@ impl Mutation {
     fn mutate_population(&self, population: PopulationT) -> PopulationT {
         population
             .into_iter()
-            .filter_map(|ind| self.mutate_individual(ind))
+            .filter_map(|ind| self.mutate_individual(ind, self.base.parameters.mutation_prob))
             .collect()
     }
 
-    fn mutate_individual(&self, individual: Individual) -> Option<Individual> {
+    pub(crate) fn mutate_for_extension(&self, parents: &[Individual]) -> Option<Individual> {
+        self.mutate_individual(self.base.rng.random_choice(parents)?, 1.0)
+    }
+
+    fn mutate_individual(&self, individual: Individual, probability: f64) -> Option<Individual> {
         let rng = &self.base.rng;
         let mutation_type = rng
             .random_choice(&self.base.parameters.mutation_types)
             .unwrap_or(MutationTypesEnum::SingleChange);
-        let is_applied = self.will_mutation_be_applied(mutation_type);
-        if !is_applied {
+        if rng.gen_f64() >= probability || mutation_type == MutationTypesEnum::None {
             return Some(individual);
         }
 
@@ -89,11 +92,6 @@ impl Mutation {
             );
             Some(result.with_parent_operator(op))
         }
-    }
-
-    fn will_mutation_be_applied(&self, mutation_type: MutationTypesEnum) -> bool {
-        self.base.rng.gen_f64() <= self.base.parameters.mutation_prob
-            && mutation_type != MutationTypesEnum::None
     }
 }
 

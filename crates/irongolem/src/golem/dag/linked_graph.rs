@@ -211,13 +211,16 @@ impl LinkedGraph {
             return cached.clone();
         }
         let guard = node.read().unwrap();
-        let parents: Vec<_> = guard
-            .nodes_from
+        let new_node = LinkedGraphNode::new(guard.content.clone());
+        let parents = guard.nodes_from.clone();
+        drop(guard);
+        // A shared ancestor or back edge must point to the same copy.
+        cache.insert(ptr, new_node.clone());
+        let copied = parents
             .iter()
             .map(|p| Self::clone_node_recursive(p, cache))
             .collect();
-        let new_node = LinkedGraphNode::with_parents(guard.content.clone(), parents);
-        cache.insert(ptr, new_node.clone());
+        new_node.write().unwrap().nodes_from = copied;
         new_node
     }
 }

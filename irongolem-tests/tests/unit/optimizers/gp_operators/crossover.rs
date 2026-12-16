@@ -197,3 +197,32 @@ fn test_crossover_with_single_node() {
         assert!(graphs_same(&new_graphs[1].graph, &graph_example_second));
     }
 }
+
+#[test]
+fn unchanged_pair_keeps_both_evaluations() {
+    use irongolem::golem::dag::{GraphDelegate, LinkedGraphNode};
+    use irongolem::golem::optimisers::{EvaluationDispatcher, SequentialDispatcher};
+    use test_support::fixtures::individual_with_primary_fitness;
+    let params = GPAlgorithmParameters::new(2)
+        .with_crossover_prob(1.0)
+        .with_crossover_types(vec![CrossoverTypesEnum::OnePoint])
+        .with_random_seed(42);
+    let crossover = Crossover::new(
+        params,
+        GraphRequirements::default(),
+        graph_generation_params(),
+    );
+    let mut parents = vec![
+        individual_with_primary_fitness(0.1),
+        individual_with_primary_fitness(0.2),
+    ];
+    parents[1].graph = Arc::new(GraphDelegate::new(LinkedGraphNode::from_name("other")));
+    let next = crossover.call(parents.clone());
+    assert_eq!(next, parents);
+    assert!(next
+        .iter()
+        .all(|i| i.fitness.is_valid() && i.parent_operator.is_none()));
+    let evaluate = SequentialDispatcher::default()
+        .dispatch(Arc::new(|_| panic!("redundant evaluation")), None);
+    assert_eq!(evaluate(next), parents);
+}

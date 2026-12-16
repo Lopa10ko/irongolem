@@ -325,3 +325,70 @@ fn test_light_history_is_significantly_lighter() {
     let _ = std::fs::remove_file(light_path);
     let _ = std::fs::remove_file(heavy_path);
 }
+
+#[test]
+fn extension_does_not_spend_a_generation_or_change_mutation_during_search() {
+    use irongolem::golem::optimisers::genetic::ElitismTypesEnum;
+    use std::collections::HashSet;
+
+    for (count, steps) in [(1, 3), (5, 3), (1, 0)] {
+        let initial = [
+            graph_first(),
+            graph_second(),
+            graph_third(),
+            graph_fourth(),
+            graph_fifth(),
+        ];
+        let objective = Objective::new(std::collections::HashMap::from([(
+            "size".into(),
+            "size".into(),
+        )]))
+        .with_evaluator("size", Arc::new(|g| g.nodes().len() as f64));
+        let requirements = GraphRequirements {
+            num_of_generations: Some(steps),
+            early_stopping_iterations: None,
+            ..Default::default()
+        };
+        let gen =
+            GraphGenerationParams::new(["a", "b", "c", "d", "e", "f"].map(String::from).to_vec());
+        let params = GPAlgorithmParameters::new(5)
+            .with_random_seed(42)
+            .with_mutation_types(vec![MutationTypesEnum::SingleChange])
+            .with_mutation_prob(0.0)
+            .with_crossover_prob(0.0)
+            .with_elitism_type(ElitismTypesEnum::None);
+        let mut opt = EvoGraphOptimizer::new(
+            objective.clone(),
+            Some(initial.into_iter().take(count).map(Arc::new).collect()),
+            requirements,
+            gen,
+            params,
+        );
+        opt.optimise(&ObjectiveEvaluate::new(objective)).unwrap();
+        let history = opt.history().unwrap();
+        let generations = &history.generations;
+        assert_eq!(
+            generations.iter().filter(|g| g.label.is_none()).count(),
+            steps
+        );
+        assert_eq!(generations.len(), steps + 2 + usize::from(count < 5));
+        assert_eq!(history.archive_history.len(), generations.len());
+        assert_eq!(history.initial_assumptions().unwrap().len(), count);
+        let start = &generations[usize::from(count < 5)];
+        if count < 5 {
+            assert_eq!(start.label.as_deref(), Some("extended_initial_assumptions"));
+        }
+        let graphs: HashSet<_> = start
+            .individuals
+            .iter()
+            .map(|i| i.graph.descriptive_id())
+            .collect();
+        assert_eq!(graphs.len(), 5);
+        let ids: HashSet<_> = start.individuals.iter().map(|i| &i.uid).collect();
+        for step in generations.iter().filter(|g| g.label.is_none()) {
+            assert_eq!(step.individuals.len(), 5);
+            assert!(step.individuals.iter().all(|i| ids.contains(&i.uid)));
+        }
+        assert!(history.final_choices().is_some());
+    }
+}
