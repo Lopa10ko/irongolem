@@ -146,6 +146,17 @@ peak RSS rose by 48 KiB, reaching a 600 KiB increase for 512 individuals
 with 16–18 nodes. See the [interactive time and memory comparison](specs/021-indexed-mutation/profile.html)
 and [reproduction guide](specs/021-indexed-mutation/quickstart.md).
 
+### Memory use in large searches
+
+[Spec 022](specs/022-allocation-reuse/progress.md) reuses mutation
+buffers and stores reverse edges in a contiguous list until an edit
+needs a map. At 512 individuals and 16–18 nodes, peak RSS fell in
+60/60 pairs against a fresh 021 control. The median reductions were
+**4.16 MiB of peak memory** and **5.61% of search time**. The smallest
+short-graph searches used a median 48 KiB more peak memory.
+Explore [timings and allocation lifetimes](specs/022-allocation-reuse/profile.html)
+or [reproduce the comparison](specs/022-allocation-reuse/quickstart.md).
+
 ## Layout
 
 ```

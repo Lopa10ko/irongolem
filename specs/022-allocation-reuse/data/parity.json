@@ -1,0 +1,13 @@
+{
+  "binaries": {
+    "baseline": "1ded7e05ead61619b0d990c9a29c867060bdead321c84524565d823945121c40",
+    "reuse": "5d2ab5772a4dee961033cc616454a0167046744ec5e439e91dc7a362c386e16f"
+  },
+  "device": 4294968474,
+  "runners": {
+    "019-search-profile": "96556ce5db2b1f743766c87751be00e9a4f8fdeb020709e195fe39a8b7c51f08",
+    "020-graph-equality": "ff6625e6d33069f9fc2c06fa4fc16cdb39cf8ca5223c1e81430dccd5172909b5",
+    "021-indexed-mutation": "68babac4ab7b428e0b616adef1bf6a49c66bb17fdedc2c53eacfcb00a10bb567",
+    "022-allocation-reuse": "949272bc1e59f0eb8c14cb19662582e481b877afc6040c8d378237a9eee7d3ae"
+  }
+}

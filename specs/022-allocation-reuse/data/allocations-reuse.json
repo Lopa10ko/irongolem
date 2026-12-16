@@ -1,0 +1,1081 @@
+{
+  "build": "reuse",
+  "binary_sha256": "8e3496bc6b9cecada9a88fddaa42f565700668a1498348fd40ef76cf97043444",
+  "backend": "cpu_8",
+  "population": 512,
+  "length": 16,
+  "seed": 1,
+  "prime": 0,
+  "trace": {
+    "best_loss": [
+      11.19970703125,
+      11.19970703125,
+      11.19970703125,
+      11.19970703125,
+      11.19970703125,
+      11.19970703125,
+      11.19970703125,
+      11.19970703125
+    ],
+    "front": [
+      [
+        11.19970703125,
+        16.0
+      ],
+      [
+        11.19970703125,
+        16.0
+      ],
+      [
+        11.19970703125,
+        16.0
+      ],
+      [
+        11.19970703125,
+        16.0
+      ],
+      [
+        11.19970703125,
+        16.0
+      ],
+      [
+        11.19970703125,
+        16.0
+      ],
+      [
+        11.19970703125,
+        16.0
+      ],
+      [
+        11.19970703125,
+        16.0
+      ],
+      [
+        11.19970703125,
+        16.0
+      ],
+      [
+        11.19970703125,
+        16.0
+      ],
+      [
+        11.19970703125,
+        16.0
+      ],
+      [
+        11.19970703125,
+        16.0
+      ],
+      [
+        11.19970703125,
+        16.0
+      ],
+      [
+        11.19970703125,
+        16.0
+      ],
+      [
+        11.19970703125,
+        16.0
+      ]
+    ],
+    "history": "5c144ddddba0a5f5",
+    "nodes": [
+      8703,
+      8509,
+      8513,
+      8513,
+      8501,
+      8504,
+      8434,
+      240
+    ]
+  },
+  "score_digest": "0ad72a153509c1e6",
+  "samples": [
+    {
+      "boundary": "recorded",
+      "sites": {
+        "exchange": {
+          "allocated": 0,
+          "counts_by_size": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "live": 0,
+          "peak": 0
+        },
+        "history": {
+          "allocated": 1014973,
+          "counts_by_size": [
+            3115,
+            1565,
+            1040,
+            11
+          ],
+          "live": 738239,
+          "peak": 850737
+        },
+        "index": {
+          "allocated": 0,
+          "counts_by_size": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "live": 0,
+          "peak": 0
+        },
+        "initial": {
+          "allocated": 11482310,
+          "counts_by_size": [
+            60482,
+            123064,
+            23207,
+            1028
+          ],
+          "live": 2207533,
+          "peak": 2211629
+        },
+        "links": {
+          "allocated": 0,
+          "counts_by_size": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "live": 0,
+          "peak": 0
+        },
+        "nodes": {
+          "allocated": 0,
+          "counts_by_size": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "live": 0,
+          "peak": 0
+        },
+        "restore": {
+          "allocated": 253928,
+          "counts_by_size": [
+            0,
+            683,
+            853,
+            0
+          ],
+          "live": 253928,
+          "peak": 253928
+        }
+      }
+    },
+    {
+      "boundary": "recorded",
+      "sites": {
+        "exchange": {
+          "allocated": 120355,
+          "counts_by_size": [
+            1536,
+            512,
+            512,
+            0
+          ],
+          "live": 50024,
+          "peak": 100090
+        },
+        "history": {
+          "allocated": 1537323,
+          "counts_by_size": [
+            8333,
+            3665,
+            2087,
+            13
+          ],
+          "live": 1159507,
+          "peak": 1166427
+        },
+        "index": {
+          "allocated": 2872,
+          "counts_by_size": [
+            5,
+            9,
+            5,
+            1
+          ],
+          "live": 0,
+          "peak": 1992
+        },
+        "initial": {
+          "allocated": 11482310,
+          "counts_by_size": [
+            60482,
+            123064,
+            23207,
+            1028
+          ],
+          "live": 2207533,
+          "peak": 2211629
+        },
+        "links": {
+          "allocated": 221376,
+          "counts_by_size": [
+            8675,
+            0,
+            512,
+            0
+          ],
+          "live": 34000,
+          "peak": 221376
+        },
+        "nodes": {
+          "allocated": 1766489,
+          "counts_by_size": [
+            8675,
+            8846,
+            9016,
+            0
+          ],
+          "live": 781236,
+          "peak": 1766489
+        },
+        "restore": {
+          "allocated": 507856,
+          "counts_by_size": [
+            0,
+            1366,
+            1706,
+            0
+          ],
+          "live": 378456,
+          "peak": 507856
+        }
+      }
+    },
+    {
+      "boundary": "recorded",
+      "sites": {
+        "exchange": {
+          "allocated": 240680,
+          "counts_by_size": [
+            3072,
+            1024,
+            1024,
+            0
+          ],
+          "live": 94055,
+          "peak": 150165
+        },
+        "history": {
+          "allocated": 2627577,
+          "counts_by_size": [
+            14543,
+            6023,
+            3142,
+            16
+          ],
+          "live": 1849000,
+          "peak": 2077132
+        },
+        "index": {
+          "allocated": 5744,
+          "counts_by_size": [
+            10,
+            18,
+            10,
+            2
+          ],
+          "live": 0,
+          "peak": 1992
+        },
+        "initial": {
+          "allocated": 11482310,
+          "counts_by_size": [
+            60482,
+            123064,
+            23207,
+            1028
+          ],
+          "live": 2207533,
+          "peak": 2211629
+        },
+        "links": {
+          "allocated": 437904,
+          "counts_by_size": [
+            17150,
+            0,
+            1024,
+            0
+          ],
+          "live": 63728,
+          "peak": 250528
+        },
+        "nodes": {
+          "allocated": 3492257,
+          "counts_by_size": [
+            17150,
+            17614,
+            17710,
+            0
+          ],
+          "live": 1464223,
+          "peak": 2507004
+        },
+        "restore": {
+          "allocated": 757128,
+          "counts_by_size": [
+            0,
+            2171,
+            2437,
+            0
+          ],
+          "live": 487440,
+          "peak": 627728
+        }
+      }
+    },
+    {
+      "boundary": "recorded",
+      "sites": {
+        "exchange": {
+          "allocated": 361032,
+          "counts_by_size": [
+            4608,
+            1536,
+            1536,
+            0
+          ],
+          "live": 129903,
+          "peak": 194175
+        },
+        "history": {
+          "allocated": 3183199,
+          "counts_by_size": [
+            21121,
+            8473,
+            4197,
+            18
+          ],
+          "live": 2252659,
+          "peak": 2262159
+        },
+        "index": {
+          "allocated": 8616,
+          "counts_by_size": [
+            15,
+            27,
+            15,
+            3
+          ],
+          "live": 0,
+          "peak": 1992
+        },
+        "initial": {
+          "allocated": 11482310,
+          "counts_by_size": [
+            60482,
+            123064,
+            23207,
+            1028
+          ],
+          "live": 2207533,
+          "peak": 2211629
+        },
+        "links": {
+          "allocated": 654144,
+          "counts_by_size": [
+            25614,
+            0,
+            1536,
+            0
+          ],
+          "live": 87960,
+          "peak": 279968
+        },
+        "nodes": {
+          "allocated": 5216300,
+          "counts_by_size": [
+            25614,
+            26368,
+            26396,
+            0
+          ],
+          "live": 2021057,
+          "peak": 3188266
+        },
+        "restore": {
+          "allocated": 1006496,
+          "counts_by_size": [
+            0,
+            2973,
+            3171,
+            0
+          ],
+          "live": 576240,
+          "peak": 736808
+        }
+      }
+    },
+    {
+      "boundary": "recorded",
+      "sites": {
+        "exchange": {
+          "allocated": 481411,
+          "counts_by_size": [
+            6144,
+            2048,
+            2048,
+            0
+          ],
+          "live": 157739,
+          "peak": 230001
+        },
+        "history": {
+          "allocated": 3744949,
+          "counts_by_size": [
+            27931,
+            10981,
+            5253,
+            21
+          ],
+          "live": 2641301,
+          "peak": 2650801
+        },
+        "index": {
+          "allocated": 11488,
+          "counts_by_size": [
+            20,
+            36,
+            20,
+            4
+          ],
+          "live": 0,
+          "peak": 1992
+        },
+        "initial": {
+          "allocated": 11482310,
+          "counts_by_size": [
+            60482,
+            123064,
+            23207,
+            1028
+          ],
+          "live": 2207533,
+          "peak": 2211629
+        },
+        "links": {
+          "allocated": 870672,
+          "counts_by_size": [
+            34093,
+            0,
+            2048,
+            0
+          ],
+          "live": 106768,
+          "peak": 304488
+        },
+        "nodes": {
+          "allocated": 6943365,
+          "counts_by_size": [
+            34093,
+            35143,
+            35091,
+            0
+          ],
+          "live": 2453254,
+          "peak": 3748122
+        },
+        "restore": {
+          "allocated": 1255864,
+          "counts_by_size": [
+            0,
+            3781,
+            3899,
+            0
+          ],
+          "live": 645160,
+          "peak": 825608
+        }
+      }
+    },
+    {
+      "boundary": "recorded",
+      "sites": {
+        "exchange": {
+          "allocated": 601809,
+          "counts_by_size": [
+            7680,
+            2560,
+            2560,
+            0
+          ],
+          "live": 183817,
+          "peak": 257884
+        },
+        "history": {
+          "allocated": 4307435,
+          "counts_by_size": [
+            34821,
+            13509,
+            6308,
+            23
+          ],
+          "live": 3026342,
+          "peak": 3035842
+        },
+        "index": {
+          "allocated": 14360,
+          "counts_by_size": [
+            25,
+            45,
+            25,
+            5
+          ],
+          "live": 0,
+          "peak": 1992
+        },
+        "initial": {
+          "allocated": 11482310,
+          "counts_by_size": [
+            60482,
+            123064,
+            23207,
+            1028
+          ],
+          "live": 2207533,
+          "peak": 2211629
+        },
+        "links": {
+          "allocated": 1086864,
+          "counts_by_size": [
+            42562,
+            0,
+            2560,
+            0
+          ],
+          "live": 124376,
+          "peak": 322960
+        },
+        "nodes": {
+          "allocated": 8668496,
+          "counts_by_size": [
+            42562,
+            43908,
+            43776,
+            0
+          ],
+          "live": 2857859,
+          "peak": 4178385
+        },
+        "restore": {
+          "allocated": 1504944,
+          "counts_by_size": [
+            0,
+            4589,
+            4627,
+            0
+          ],
+          "live": 709688,
+          "peak": 894240
+        }
+      }
+    },
+    {
+      "boundary": "recorded",
+      "sites": {
+        "exchange": {
+          "allocated": 722210,
+          "counts_by_size": [
+            9216,
+            3072,
+            3072,
+            0
+          ],
+          "live": 209946,
+          "peak": 283939
+        },
+        "history": {
+          "allocated": 4873441,
+          "counts_by_size": [
+            41871,
+            16077,
+            7363,
+            25
+          ],
+          "live": 3413143,
+          "peak": 3422643
+        },
+        "index": {
+          "allocated": 17232,
+          "counts_by_size": [
+            30,
+            54,
+            30,
+            6
+          ],
+          "live": 0,
+          "peak": 1992
+        },
+        "initial": {
+          "allocated": 11482310,
+          "counts_by_size": [
+            60482,
+            123064,
+            23207,
+            1028
+          ],
+          "live": 2207533,
+          "peak": 2211629
+        },
+        "links": {
+          "allocated": 1303176,
+          "counts_by_size": [
+            51032,
+            0,
+            3072,
+            0
+          ],
+          "live": 141872,
+          "peak": 340688
+        },
+        "nodes": {
+          "allocated": 10393820,
+          "counts_by_size": [
+            51032,
+            52682,
+            52454,
+            0
+          ],
+          "live": 3259732,
+          "peak": 4583183
+        },
+        "restore": {
+          "allocated": 1754096,
+          "counts_by_size": [
+            0,
+            5405,
+            5347,
+            0
+          ],
+          "live": 773880,
+          "peak": 958840
+        }
+      }
+    },
+    {
+      "boundary": "recorded",
+      "sites": {
+        "exchange": {
+          "allocated": 722210,
+          "counts_by_size": [
+            9216,
+            3072,
+            3072,
+            0
+          ],
+          "live": 209946,
+          "peak": 283939
+        },
+        "history": {
+          "allocated": 4904470,
+          "counts_by_size": [
+            42180,
+            16214,
+            7424,
+            27
+          ],
+          "live": 3423115,
+          "peak": 3432615
+        },
+        "index": {
+          "allocated": 17232,
+          "counts_by_size": [
+            30,
+            54,
+            30,
+            6
+          ],
+          "live": 0,
+          "peak": 1992
+        },
+        "initial": {
+          "allocated": 11482310,
+          "counts_by_size": [
+            60482,
+            123064,
+            23207,
+            1028
+          ],
+          "live": 2207533,
+          "peak": 2211629
+        },
+        "links": {
+          "allocated": 1303176,
+          "counts_by_size": [
+            51032,
+            0,
+            3072,
+            0
+          ],
+          "live": 141872,
+          "peak": 340688
+        },
+        "nodes": {
+          "allocated": 10393820,
+          "counts_by_size": [
+            51032,
+            52682,
+            52454,
+            0
+          ],
+          "live": 3259732,
+          "peak": 4583183
+        },
+        "restore": {
+          "allocated": 1754096,
+          "counts_by_size": [
+            0,
+            5405,
+            5347,
+            0
+          ],
+          "live": 773880,
+          "peak": 958840
+        }
+      }
+    },
+    {
+      "boundary": "returned",
+      "sites": {
+        "exchange": {
+          "allocated": 722210,
+          "counts_by_size": [
+            9216,
+            3072,
+            3072,
+            0
+          ],
+          "live": 209946,
+          "peak": 283939
+        },
+        "history": {
+          "allocated": 4904470,
+          "counts_by_size": [
+            42180,
+            16214,
+            7424,
+            27
+          ],
+          "live": 3423115,
+          "peak": 3432615
+        },
+        "index": {
+          "allocated": 17232,
+          "counts_by_size": [
+            30,
+            54,
+            30,
+            6
+          ],
+          "live": 0,
+          "peak": 1992
+        },
+        "initial": {
+          "allocated": 11482310,
+          "counts_by_size": [
+            60482,
+            123064,
+            23207,
+            1028
+          ],
+          "live": 2207533,
+          "peak": 2211629
+        },
+        "links": {
+          "allocated": 1303176,
+          "counts_by_size": [
+            51032,
+            0,
+            3072,
+            0
+          ],
+          "live": 141872,
+          "peak": 340688
+        },
+        "nodes": {
+          "allocated": 10393820,
+          "counts_by_size": [
+            51032,
+            52682,
+            52454,
+            0
+          ],
+          "live": 3259732,
+          "peak": 4583183
+        },
+        "restore": {
+          "allocated": 1754096,
+          "counts_by_size": [
+            0,
+            5405,
+            5347,
+            0
+          ],
+          "live": 773880,
+          "peak": 958840
+        }
+      }
+    },
+    {
+      "boundary": "history_released",
+      "sites": {
+        "exchange": {
+          "allocated": 722210,
+          "counts_by_size": [
+            9216,
+            3072,
+            3072,
+            0
+          ],
+          "live": 1762,
+          "peak": 283939
+        },
+        "history": {
+          "allocated": 4904470,
+          "counts_by_size": [
+            42180,
+            16214,
+            7424,
+            27
+          ],
+          "live": 0,
+          "peak": 3432615
+        },
+        "index": {
+          "allocated": 17232,
+          "counts_by_size": [
+            30,
+            54,
+            30,
+            6
+          ],
+          "live": 0,
+          "peak": 1992
+        },
+        "initial": {
+          "allocated": 11482310,
+          "counts_by_size": [
+            60482,
+            123064,
+            23207,
+            1028
+          ],
+          "live": 2207471,
+          "peak": 2211629
+        },
+        "links": {
+          "allocated": 1303176,
+          "counts_by_size": [
+            51032,
+            0,
+            3072,
+            0
+          ],
+          "live": 1152,
+          "peak": 340688
+        },
+        "nodes": {
+          "allocated": 10393820,
+          "counts_by_size": [
+            51032,
+            52682,
+            52454,
+            0
+          ],
+          "live": 26409,
+          "peak": 4583183
+        },
+        "restore": {
+          "allocated": 1754096,
+          "counts_by_size": [
+            0,
+            5405,
+            5347,
+            0
+          ],
+          "live": 9912,
+          "peak": 958840
+        }
+      }
+    },
+    {
+      "boundary": "optimizer_released",
+      "sites": {
+        "exchange": {
+          "allocated": 722210,
+          "counts_by_size": [
+            9216,
+            3072,
+            3072,
+            0
+          ],
+          "live": 0,
+          "peak": 283939
+        },
+        "history": {
+          "allocated": 4904470,
+          "counts_by_size": [
+            42180,
+            16214,
+            7424,
+            27
+          ],
+          "live": 0,
+          "peak": 3432615
+        },
+        "index": {
+          "allocated": 17232,
+          "counts_by_size": [
+            30,
+            54,
+            30,
+            6
+          ],
+          "live": 0,
+          "peak": 1992
+        },
+        "initial": {
+          "allocated": 11482310,
+          "counts_by_size": [
+            60482,
+            123064,
+            23207,
+            1028
+          ],
+          "live": 0,
+          "peak": 2211629
+        },
+        "links": {
+          "allocated": 1303176,
+          "counts_by_size": [
+            51032,
+            0,
+            3072,
+            0
+          ],
+          "live": 0,
+          "peak": 340688
+        },
+        "nodes": {
+          "allocated": 10393820,
+          "counts_by_size": [
+            51032,
+            52682,
+            52454,
+            0
+          ],
+          "live": 0,
+          "peak": 4583183
+        },
+        "restore": {
+          "allocated": 1754096,
+          "counts_by_size": [
+            0,
+            5405,
+            5347,
+            0
+          ],
+          "live": 0,
+          "peak": 958840
+        }
+      }
+    },
+    {
+      "boundary": "cache_released",
+      "sites": {
+        "exchange": {
+          "allocated": 722210,
+          "counts_by_size": [
+            9216,
+            3072,
+            3072,
+            0
+          ],
+          "live": 0,
+          "peak": 283939
+        },
+        "history": {
+          "allocated": 4904470,
+          "counts_by_size": [
+            42180,
+            16214,
+            7424,
+            27
+          ],
+          "live": 0,
+          "peak": 3432615
+        },
+        "index": {
+          "allocated": 17232,
+          "counts_by_size": [
+            30,
+            54,
+            30,
+            6
+          ],
+          "live": 0,
+          "peak": 1992
+        },
+        "initial": {
+          "allocated": 11482310,
+          "counts_by_size": [
+            60482,
+            123064,
+            23207,
+            1028
+          ],
+          "live": 0,
+          "peak": 2211629
+        },
+        "links": {
+          "allocated": 1303176,
+          "counts_by_size": [
+            51032,
+            0,
+            3072,
+            0
+          ],
+          "live": 0,
+          "peak": 340688
+        },
+        "nodes": {
+          "allocated": 10393820,
+          "counts_by_size": [
+            51032,
+            52682,
+            52454,
+            0
+          ],
+          "live": 0,
+          "peak": 4583183
+        },
+        "restore": {
+          "allocated": 1754096,
+          "counts_by_size": [
+            0,
+            5405,
+            5347,
+            0
+          ],
+          "live": 0,
+          "peak": 958840
+        }
+      }
+    }
+  ]
+}

@@ -75,6 +75,7 @@ capability also needs a Rust caller and focused tests.
 | [019 · Complete search profiles](../specs/019-search-profile/spec.md) | Complete search timing, memory, cache reuse, paired CPU and Metal controls, and a breakdown of offspring generation. |
 | [020 · Native graph equality](../specs/020-graph-equality/spec.md) | Exact structural comparison, live root lookup and separate measurements of the mutation and crossover changes. |
 | [021 · Indexed mutation](../specs/021-indexed-mutation/spec.md) | Private indexed topology for a single operation exchange, isolated candidates, custom verifier parity and paired time and memory measurements. |
+| [022 · Allocation reuse](../specs/022-allocation-reuse/spec.md) | Allocation lifetimes, reusable mutation buffers, compact reverse edges and paired peak RSS checks for large searches. |
 
 The [seven-way comparison](../specs/017-metal-kernel-optimization/progress.md)
 preserved CPU search decisions. On the M3 Pro the fastest GPU variant
@@ -96,8 +97,12 @@ work. CPU remains the default.
 
 [Indexed mutation](../specs/021-indexed-mutation/progress.md) preserved
 the 020 trajectories and cut median paired search time by 34.37%. Peak
-RSS increased on deeper graphs. The next measurement should separate
-temporary storage from the linked nodes and history kept after mutation.
+RSS increased on deeper graphs.
+
+[Buffer reuse and compact child lookup](../specs/022-allocation-reuse/progress.md)
+reduced peak RSS by a median 4.16 MiB against 021 for populations of 512
+with 16–18 nodes. All 60 paired histories matched. The next comparison
+should measure the first structural edit and active crossover.
 The remaining graph operators, tuning and Fedot.Industrial integration
 also need their own evidence.
 

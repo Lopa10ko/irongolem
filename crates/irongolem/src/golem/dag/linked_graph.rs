@@ -7,8 +7,10 @@ use super::graph_utils::{graph_has_cycle, ordered_subnodes_hierarchy};
 use super::linked_graph_node::{LinkedGraphNode, NodeContent};
 use super::reconnect::ReconnectType;
 
+mod children;
 mod indexed;
-pub(crate) use indexed::IndexedDag;
+use children::ChildIndex;
+pub(crate) use indexed::{IndexBuffers, IndexedDag};
 
 pub type GraphEdge = (Arc<RwLock<LinkedGraphNode>>, Arc<RwLock<LinkedGraphNode>>);
 
@@ -59,7 +61,7 @@ pub trait Graph {
 pub struct LinkedGraph {
     nodes: Vec<Arc<RwLock<LinkedGraphNode>>>,
     /// Parent pointer -> active children (adjacency index).
-    children_index: HashMap<usize, Vec<Arc<RwLock<LinkedGraphNode>>>>,
+    children_index: ChildIndex,
 }
 
 impl Clone for LinkedGraph {
@@ -78,26 +80,28 @@ pub fn add_detached(
 
 impl LinkedGraph {
     pub fn new(root: Arc<RwLock<LinkedGraphNode>>) -> Self {
-        let mut g = Self::default();
-        g.add_node(root);
-        g
+        Self::with_roots(vec![root])
     }
 
-    pub fn with_roots(roots: Vec<Arc<RwLock<LinkedGraphNode>>>) -> Self {
-        let mut g = Self::default();
-        for r in roots {
-            g.add_node(r);
+    pub fn with_roots(mut roots: Vec<Arc<RwLock<LinkedGraphNode>>>) -> Self {
+        // Match add_node's preorder and build the reverse index just once.
+        let mut seen = HashSet::new();
+        let mut nodes = Vec::new();
+        roots.reverse();
+        while let Some(node) = roots.pop() {
+            if seen.insert(node_ptr(&node)) {
+                roots.extend(node.read().unwrap().nodes_from.iter().rev().cloned());
+                nodes.push(node);
+            }
         }
-        g
+        Self::from_linked_nodes(nodes)
     }
 
     pub(super) fn from_linked_nodes(nodes: Vec<Arc<RwLock<LinkedGraphNode>>>) -> Self {
-        let mut graph = Self {
+        Self {
+            children_index: ChildIndex::from_nodes(&nodes),
             nodes,
-            children_index: HashMap::new(),
-        };
-        graph.rebuild_children_index();
-        graph
+        }
     }
 
     fn extend_parents_unique(
@@ -117,7 +121,11 @@ impl LinkedGraph {
         parent: &Arc<RwLock<LinkedGraphNode>>,
         child: &Arc<RwLock<LinkedGraphNode>>,
     ) {
-        let children = self.children_index.entry(node_ptr(parent)).or_default();
+        let children = self
+            .children_index
+            .edit()
+            .entry(node_ptr(parent))
+            .or_default();
         if !children.iter().any(|c| Arc::ptr_eq(c, child)) {
             children.push(child.clone());
         }
@@ -128,28 +136,17 @@ impl LinkedGraph {
         parent: &Arc<RwLock<LinkedGraphNode>>,
         child: &Arc<RwLock<LinkedGraphNode>>,
     ) {
-        if let Some(children) = self.children_index.get_mut(&node_ptr(parent)) {
+        if let Some(children) = self.children_index.edit().get_mut(&node_ptr(parent)) {
             children.retain(|c| !Arc::ptr_eq(c, child));
         }
     }
 
     fn remove_from_children_index(&mut self, node: &Arc<RwLock<LinkedGraphNode>>) {
-        self.children_index.remove(&node_ptr(node));
-    }
-
-    fn rebuild_children_index(&mut self) {
-        self.children_index.clear();
-        let nodes = self.nodes.clone();
-        for node in &nodes {
-            let parents = node.read().unwrap().nodes_from.clone();
-            for parent in parents {
-                self.register_child(&parent, node);
-            }
-        }
+        self.children_index.edit().remove(&node_ptr(node));
     }
 
     fn sync_children_of(&mut self, parent: &Arc<RwLock<LinkedGraphNode>>) {
-        self.children_index.remove(&node_ptr(parent));
+        self.children_index.edit().remove(&node_ptr(parent));
         let nodes = self.nodes.clone();
         for node in &nodes {
             if node
@@ -332,7 +329,7 @@ impl Graph for LinkedGraph {
         for n in &subtree_nodes {
             self.remove_from_children_index(n);
         }
-        for children in self.children_index.values_mut() {
+        for children in self.children_index.edit().values_mut() {
             children.retain(|c| !subtree_ptrs.contains(&node_ptr(c)));
         }
 
@@ -472,15 +469,13 @@ impl Graph for LinkedGraph {
                 // Preserve node_children's treatment of a still-linked indexed
                 // child even when that child is outside the active list.
                 !parents.contains(&ptr)
-                    && !self.children_index.get(&ptr).is_some_and(|children| {
-                        children.iter().any(|child| {
-                            child
-                                .read()
-                                .unwrap()
-                                .nodes_from
-                                .iter()
-                                .any(|p| Arc::ptr_eq(p, node))
-                        })
+                    && !self.children_index.children(ptr).any(|child| {
+                        child
+                            .read()
+                            .unwrap()
+                            .nodes_from
+                            .iter()
+                            .any(|p| Arc::ptr_eq(p, node))
                     })
             })
             .cloned()
@@ -520,23 +515,19 @@ impl Graph for LinkedGraph {
         node: &Arc<RwLock<LinkedGraphNode>>,
     ) -> Vec<Arc<RwLock<LinkedGraphNode>>> {
         let ptr = node_ptr(node);
-        let mut children = self
+        let mut children: Vec<_> = self
             .children_index
-            .get(&ptr)
-            .map(|indexed| {
-                indexed
+            .children(ptr)
+            .filter(|child| {
+                child
+                    .read()
+                    .unwrap()
+                    .nodes_from
                     .iter()
-                    .filter(|c| {
-                        c.read()
-                            .unwrap()
-                            .nodes_from
-                            .iter()
-                            .any(|p| Arc::ptr_eq(p, node))
-                    })
-                    .cloned()
-                    .collect::<Vec<_>>()
+                    .any(|p| Arc::ptr_eq(p, node))
             })
-            .unwrap_or_default();
+            .cloned()
+            .collect();
 
         let indexed_ptrs: HashSet<usize> = children.iter().map(node_ptr).collect();
         for candidate in &self.nodes {
