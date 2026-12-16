@@ -24,5 +24,5 @@ Specify 1.4.0 setup, Rust 1.85, pinned GOLEM and unchanged search fixture.
    on the [019 grid](../019-search-profile/spec.md) with the 021 seed
    and order schedule, enforcing the archived 021 trajectory per job.
 5. Verify the archive independently, including malformed records. Preserve
-   hashes and the reversible source delta. Check rebuilt binaries and
+   the revisions and hashes for both builds. Check the binaries and
    document the results in [progress](progress.md) and [quickstart](quickstart.md).

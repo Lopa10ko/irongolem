@@ -8,24 +8,41 @@ commands for its benchmark.
 | --- | --- |
 | Core graph search | [Python](bench_custom.py), [Rust](bench_custom.rs), [shared fixture](001-core-graph-search/data/core_graph_search.json) |
 | FEDOT classification | [Pilot and tests](fedot_pilot/), [setup](../specs/002-fedot-classification-pilot/quickstart.md), dataset pins in 004–012 |
-| Multi-objective search | [GOLEM reference](014-native-multi-objective/reference.py), [replay guide](../specs/014-native-multi-objective/quickstart.md) |
+| Multi-objective search | [GOLEM reference](014-native-multi-objective/reference.py), [reference checks](../specs/014-native-multi-objective/quickstart.md) |
 | Metal evaluation | [Rust runner](metal_eval/), [kernel audit](017-metal-kernel-optimization/audit.py), [async audit](018-async-evaluation/audit.py) |
 | Search profiling | [Rust runner](search_profile/), [first profile](019-search-profile/profile.html), [structural variation](023-structural-variation/profile.html) |
+
+The `metal_eval` and `search_profile` runners are repository-only Cargo examples.
+Build them on macOS from the workspace root with
+
+```sh
+cargo build --locked --release -p irongolem-bench --features metal --example metal_eval
+cargo build --locked --release -p irongolem-bench --features search-profile --example search_profile
+```
 
 Keep local runs in `benchmarks/results/`. Git ignores new files there,
 so links to raw run logs in older reports work only where those logs exist.
 The numbered directories hold dataset manifests, fixtures and saved
-measurements. Use Python 3.10 or later to check all seven saved comparisons
-from 017 through 023 without a GPU.
+measurements. To check the saved comparisons from 017 through 023, run
+the audits from the repository root with Python 3.10 or later.
 
 ```sh
-python3 -B benchmarks/test_replay.py
+set -e
+for audit in benchmarks/01[7-9]-*/audit.py benchmarks/02[0-3]-*/audit.py; do
+    python3 -B "$audit" > /dev/null
+done
+python3 -B benchmarks/023-structural-variation/test_audit.py
 ```
 
-The manifests and patches retain the original paths and hashes.
-For the eight pinned files that needed edits, the [replay helper](replay.py)
-checks each file against the corresponding [relocated SHA-256 hash](relocations.json).
-New runs record the current hashes.
+The audits read the saved observations directly. The original environment
+files record the tools used for each experiment. The audits check the
+retained data against the recorded hashes. They do not reconstruct old
+versions of the library.
+
+For a new measurement of the current code, follow the
+[search profiling guide](../specs/019-search-profile/quickstart.md#repeat-the-experiment).
+The comparison runners in 020–023 take independently built executables
+through `--bin-dir`.
 
 ## Core graph search
 

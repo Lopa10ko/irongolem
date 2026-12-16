@@ -70,11 +70,11 @@ median speedup was 1.051×. When 022 ran first it was 1.050×.
 
 ## Which allocations survived
 
-A separate diagnostic replayed the same cold, eight-worker seed 1
-search with 512 individuals and 16–18 nodes. The [counter](../../benchmarks/022-allocation-reuse/allocations.rs)
-records requests in seven selected scopes. These figures exclude
+A separate diagnostic measured the same cold, eight-worker seed 1
+search with 512 individuals and 16–18 nodes. The counter recorded
+requests in seven selected scopes. These figures exclude
 untracked allocations, the counter's tag and allocator overhead. They
-describe a single deterministic replay. The timed releases use normal
+describe one deterministic run. The timed releases use normal
 allocation. Both [original](../../benchmarks/022-allocation-reuse/data/allocations-baseline.json) and
 [optimized](../../benchmarks/022-allocation-reuse/data/allocations-reuse.json) diagnostic samples reproduced
 exactly in a second build.
@@ -141,10 +141,9 @@ The maintainer selected the 021 control, the allocation work and the full
 paired rerun. The main session ran `022-m3-pro` on macOS 26.6.2 with
 Rust 1.85, an M3 Pro with 12 CPU cores and 18 GPU cores, and 18 GiB of RAM.
 The local tree on `48c83b4` already contained earlier milestones.
-The [manifest](../../benchmarks/022-allocation-reuse/data/environment.json) and [patch](../../benchmarks/022-allocation-reuse/data/reuse.patch)
-pin the sources. The control matched the 70 recorded source hashes and
-the final 021 binary SHA-256. The [builder](../../benchmarks/020-graph-equality/build.py)
-reconstructed the 022 pair, the 021 pair and all four 020 releases in
+The [manifest](../../benchmarks/022-allocation-reuse/data/environment.json) records the source hashes.
+The control matched all 70 hashes and the final 021 binary SHA-256.
+The original experiment reconstructed the 022 pair, the 021 pair and all four 020 releases in
 temporary copies. All eight builds passed the six CPU preflight traces.
 
 - [Graph tests](../../irongolem-tests/tests/unit/dag/graph_comparison.rs)

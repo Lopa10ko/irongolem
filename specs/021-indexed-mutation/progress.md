@@ -126,8 +126,7 @@ session ran `021-m3-pro` on macOS 26.6.2 with Rust 1.85.0, an Apple M3 Pro,
 12 CPU cores, 18 GPU cores and 18 GiB of RAM. The local tree on `48c83b4`
 already contained earlier milestones. The [manifest](../../benchmarks/021-indexed-mutation/data/environment.json)
 pins the build inputs, runner and observations. The control matched all
-69 recorded sources and the final 020 binary digest. The extended
-[builder](../../benchmarks/020-graph-equality/build.py) reconstructed the two releases
+69 recorded sources and the final 020 binary digest. The original benchmark rebuilt both releases
 and all four original 020 variants in temporary copies. Each rebuilt
 variant reproduced the six CPU preflight traces.
 

@@ -290,47 +290,29 @@ impl Graph for LinkedGraph {
             return;
         }
 
-        let node_children_cached = self.node_children(node);
-        let node_parents = node.read().unwrap().nodes_from.clone();
+        let children = self.node_children(node);
+        let mut parents = node.read().unwrap().nodes_from.clone();
+        parents.retain(|p| !Arc::ptr_eq(p, node));
+        let reconnect = match reconnect {
+            ReconnectType::Single => children.len() == 1,
+            ReconnectType::All => true,
+            ReconnectType::None => false,
+        };
 
-        for child in &node_children_cached {
-            self.unregister_child(node, child);
-        }
-        self.remove_from_children_index(node);
-
+        self.children_index.remove_nodes(|id| id == node_ptr(node));
         self.nodes.retain(|n| !Arc::ptr_eq(n, node));
-        for child in &node_children_cached {
+        for child in &children {
             child
                 .write()
                 .unwrap()
                 .nodes_from
                 .retain(|p| !Arc::ptr_eq(p, node));
-            for parent in &node_parents {
-                self.unregister_child(parent, child);
-            }
-        }
-
-        match reconnect {
-            ReconnectType::Single => {
-                if !node_parents.is_empty() && node_children_cached.len() == 1 {
-                    let child = &node_children_cached[0];
-                    Self::extend_parents_unique(child, &node_parents);
-                    for parent in &node_parents {
-                        self.register_child(parent, child);
-                    }
+            if reconnect && !Arc::ptr_eq(child, node) {
+                Self::extend_parents_unique(child, &parents);
+                for parent in &parents {
+                    self.register_child(parent, child);
                 }
             }
-            ReconnectType::All => {
-                if !node_parents.is_empty() {
-                    for child in &node_children_cached {
-                        Self::extend_parents_unique(child, &node_parents);
-                        for parent in &node_parents {
-                            self.register_child(parent, child);
-                        }
-                    }
-                }
-            }
-            ReconnectType::None => {}
         }
     }
 
@@ -338,7 +320,8 @@ impl Graph for LinkedGraph {
         let subtree_nodes = ordered_subnodes_hierarchy(node).unwrap_or_else(|_| vec![node.clone()]);
         let subtree_ptrs: HashSet<usize> = subtree_nodes.iter().map(node_ptr).collect();
 
-        self.children_index.remove_subtree(&subtree_ptrs);
+        self.children_index
+            .remove_nodes(|id| subtree_ptrs.contains(&id));
         self.nodes.retain(|n| !subtree_ptrs.contains(&node_ptr(n)));
         for n in &self.nodes {
             n.write()

@@ -19,8 +19,7 @@ from 019 through 022 to identify the control.
 4. Give both releases the same profiling code. Record actual accepted
    edits independently of survivor counts. Check the ordered requests
    before scoring and follow intermediate crossover parents when checking
-   lineage. Rebuild both binaries from a reversible delta in temporary
-   source copies. Require preflight parity before the paired comparison.
+   lineage. Build each binary from its recorded revision. Require preflight parity before the paired comparison.
 5. Check every record and the coverage of the suite independently.
    Verify the earlier search fixture and repository checks. Archive the
    observations and build inputs in [benchmarks](../../benchmarks/023-structural-variation/).

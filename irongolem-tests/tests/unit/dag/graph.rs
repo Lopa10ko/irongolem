@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use irongolem::golem::dag::{
     add_detached, Graph, GraphImpl, GraphNode, LinkedGraphNode, NodeContent, ReconnectType,
 };
@@ -34,6 +36,96 @@ fn test_delete_intermediate_node() {
     assert_eq!(graph.depth(), 2);
 }
 
+fn check_child_index_after_delete(mode: ReconnectType, children: &[&str], expected: &[&str]) {
+    let parent = LinkedGraphNode::from_name("a");
+    let middle = LinkedGraphNode::with_parents("b", vec![parent.clone()]);
+    let roots = children
+        .iter()
+        .map(|&name| LinkedGraphNode::with_parents(name, vec![middle.clone()]))
+        .collect();
+    let mut graph = GraphImpl::with_roots(roots);
+
+    graph.delete_node(&middle, mode);
+
+    assert_eq!(graph.length(), children.len() + 1);
+    assert!(graph.node_children(&middle).is_empty());
+    let actual: Vec<_> = graph
+        .node_children(&parent)
+        .iter()
+        .map(|node| node.read().unwrap().content.name.clone())
+        .collect();
+    assert_eq!(actual, expected);
+    let edges: Vec<_> = graph
+        .get_edges()
+        .into_iter()
+        .map(|(from, to)| {
+            assert!(Arc::ptr_eq(&from, &parent));
+            to.read().unwrap().content.name.clone()
+        })
+        .collect();
+    assert_eq!(edges, expected);
+}
+
+#[test]
+fn delete_node_single_reconnects_only_one_child() {
+    check_child_index_after_delete(ReconnectType::Single, &["c"], &["c"]);
+    check_child_index_after_delete(ReconnectType::Single, &["c", "d"], &[]);
+}
+
+#[test]
+fn delete_node_all_reconnects_every_child() {
+    check_child_index_after_delete(ReconnectType::All, &["c"], &["c"]);
+    check_child_index_after_delete(ReconnectType::All, &["c", "d"], &["c", "d"]);
+}
+
+#[test]
+fn delete_node_none_leaves_children_disconnected() {
+    check_child_index_after_delete(ReconnectType::None, &["c"], &[]);
+    check_child_index_after_delete(ReconnectType::None, &["c", "d"], &[]);
+}
+
+#[test]
+fn delete_node_preserves_existing_edges_and_child_order() {
+    for mode in [
+        ReconnectType::Single,
+        ReconnectType::All,
+        ReconnectType::None,
+    ] {
+        let parent = LinkedGraphNode::from_name("a");
+        let middle = LinkedGraphNode::with_parents("b", vec![parent.clone()]);
+        let child = LinkedGraphNode::with_parents("c", vec![parent.clone(), middle.clone()]);
+        let sibling = LinkedGraphNode::with_parents("d", vec![parent.clone()]);
+        let mut graph = GraphImpl::default();
+        graph.add_node(child.clone());
+        graph.add_node(sibling.clone());
+
+        graph.delete_node(&middle, mode);
+
+        let children = graph.node_children(&parent);
+        assert_eq!(children.len(), 2);
+        assert!(Arc::ptr_eq(&children[0], &child));
+        assert!(Arc::ptr_eq(&children[1], &sibling));
+        assert_eq!(graph.get_edges().len(), 2);
+    }
+}
+
+#[test]
+fn delete_node_all_does_not_restore_a_self_loop() {
+    let parent = LinkedGraphNode::from_name("a");
+    let middle = LinkedGraphNode::with_parents("b", vec![parent.clone()]);
+    let child = LinkedGraphNode::with_parents("c", vec![middle.clone()]);
+    let mut graph = GraphImpl::new(child.clone());
+    graph.connect_nodes(&middle, &middle);
+
+    graph.delete_node(&middle, ReconnectType::All);
+
+    assert!(graph.node_children(&middle).is_empty());
+    let children = graph.node_children(&parent);
+    assert_eq!(children.len(), 1);
+    assert!(Arc::ptr_eq(&children[0], &child));
+    assert_eq!(graph.get_edges().len(), 1);
+}
+
 #[test]
 fn test_graph_copy_shallow() {
     let root = LinkedGraphNode::new(NodeContent::new("n1"));
@@ -56,7 +148,6 @@ fn test_add_detached_then_register() {
 
 #[test]
 fn deep_clone_preserves_shared_parents_and_cycles_without_aliasing_the_source() {
-    use std::sync::Arc;
     let shared = LinkedGraphNode::from_name("shared");
     let left = LinkedGraphNode::with_parents("left", vec![shared.clone()]);
     let right = LinkedGraphNode::with_parents("right", vec![shared.clone()]);

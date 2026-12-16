@@ -30,8 +30,8 @@ through 020 at base `48c83b4`. No dependency or public API changes.
    Run the [fixed comparison](spec.md) after the focused and workspace
    tests, CPU replay and live 24-search preflight. Use matching archived
    020 outputs as a correctness oracle and fresh 020 runs for timing.
-5. Audit the unfiltered records, recheck earlier milestones, preserve the
-   patch and hashes to reproduce the baseline, and document results and
+5. Audit the unfiltered records, recheck earlier milestones, record the
+   baseline revision and hashes, and document results and
    limits in [progress](progress.md) and [quickstart](quickstart.md).
 
 The compact storage has O(nodes + edges) scratch space. A linked result

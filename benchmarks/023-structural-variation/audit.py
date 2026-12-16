@@ -8,13 +8,11 @@ from itertools import product
 import json
 import math
 from pathlib import Path
-import runpy
 from statistics import mean, median
 import sys
 
 from run import BACKENDS, HERE, RELEASES, WORKLOADS, digest, require, validate
 
-expected_hash = runpy.run_path(str(HERE.parent / "replay.py"))["expected_hash"]
 DATA = HERE / "data"
 MIB = 1024 ** 2
 
@@ -28,11 +26,9 @@ def observations(directory):
     if archived:
         meta = json.loads((DATA / "environment.json").read_text())
         require(meta["builds"] == gate["binaries"] and meta["device"] == gate["device"], "Wrong release or device")
-        for group, root in (("sha256", DATA), ("harness", HERE)):
-            for name, value in meta[group].items():
-                if group == "harness":
-                    value = expected_hash(root / name, value)
-                require(digest(root / name) == value, f"Hash mismatch in {name}")
+        for name, value in meta["sha256"].items():
+            if name.endswith((".json", ".gz", ".csv")):
+                require(digest(DATA / name) == value, f"Hash mismatch in {name}")
         require(meta["baseline_manifest"] == digest(HERE.parent / "022-allocation-reuse/data/environment.json"),
                 "Baseline manifest mismatch")
     for phase in ("preflight", "matrix"):

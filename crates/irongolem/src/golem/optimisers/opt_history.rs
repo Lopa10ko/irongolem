@@ -320,7 +320,10 @@ fn parse_individuals_pool(value: &Value) -> HashMap<String, Individual> {
 }
 
 fn parse_generations(value: &Value, uid_map: &mut HashMap<String, Individual>) -> Vec<Generation> {
-    let Some(arr) = value.get("_generations").and_then(|v| v.as_array()) else {
+    let generations = value
+        .get("_generations")
+        .or_else(|| value.get("individuals"));
+    let Some(arr) = generations.and_then(Value::as_array) else {
         return Vec::new();
     };
     arr.iter()

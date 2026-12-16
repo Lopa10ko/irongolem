@@ -259,14 +259,6 @@ fn test_newly_generated_history() {
 }
 
 #[test]
-#[ignore = "visualisation deferred"]
-fn test_history_show_saving_plots() {}
-
-#[test]
-#[ignore = "visualisation deferred"]
-fn test_extra_history_visualizer() {}
-
-#[test]
 fn test_history_correct_serialization() {
     let history = generate_history(3, 4);
     let dumped = history.save(None, false).expect("save");
@@ -279,8 +271,36 @@ fn test_history_correct_serialization() {
 }
 
 #[test]
-fn test_collect_intermediate_metric() {
-    // deferred: requires intermediate metric callback wiring
+fn evaluation_preserves_intermediate_metrics_on_restored_nodes() {
+    use irongolem::golem::optimisers::fitness::to_fitness;
+    use irongolem::{EvaluationDispatcher, MultiprocessingDispatcher};
+
+    let adapter = MockAdapter;
+    let domain =
+        MockDomainStructure::new(vec![MockNode::with_parent("model", MockNode::new("scale"))]);
+    let individual = Individual::new(adapter.adapt(domain));
+    let dispatcher = MultiprocessingDispatcher::new(Arc::new(adapter.clone()));
+    let evaluate = dispatcher.dispatch(
+        Arc::new(|graph| {
+            for node in graph.nodes() {
+                let size = GraphDelegate::new(node.clone()).length();
+                node.write()
+                    .unwrap()
+                    .content
+                    .extra
+                    .insert("intermediate_metric".into(), size.into());
+            }
+            to_fitness(&[graph.length() as f64], false)
+        }),
+        None,
+    );
+
+    let evaluated = evaluate(vec![individual]);
+    assert_eq!(evaluated[0].fitness.values(), [2.0]);
+    let restored = adapter.restore(evaluated[0].graph.clone());
+    let model = &restored.nodes[0];
+    assert_eq!(model.content["intermediate_metric"], 2);
+    assert_eq!(model.nodes_from[0].content["intermediate_metric"], 1);
 }
 
 #[test]

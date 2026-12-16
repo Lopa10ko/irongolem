@@ -1,6 +1,6 @@
 //! Keep small edits in the packed reverse edge list. Bound shifting on large graphs.
 use super::{node_ptr, LinkedGraphNode};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
 type Node = Arc<RwLock<LinkedGraphNode>>;
@@ -92,14 +92,12 @@ impl ChildIndex {
         }
     }
 
-    pub(super) fn remove_subtree(&mut self, removed: &HashSet<usize>) {
+    pub(super) fn remove_nodes(&mut self, removed: impl Fn(usize) -> bool) {
         match self {
-            Self::Packed(edges) => {
-                edges.retain(|(p, c)| !removed.contains(p) && !removed.contains(&node_ptr(c)))
-            }
+            Self::Packed(edges) => edges.retain(|(p, c)| !removed(*p) && !removed(node_ptr(c))),
             Self::Editable(map) => map.retain(|p, children| {
-                children.retain(|c| !removed.contains(&node_ptr(c)));
-                !removed.contains(p) && !children.is_empty()
+                children.retain(|c| !removed(node_ptr(c)));
+                !removed(*p) && !children.is_empty()
             }),
         }
     }

@@ -1,42 +1,25 @@
-//! iterator
+use irongolem::golem::optimisers::{fibonacci_sequence, SequenceIterator};
 
 #[test]
-#[ignore = "deferred: SequenceIterator not ported"]
 fn test_iterator_without_constraints() {
-    // def test_iterator_without_constraints():
-    //     sequence_generation_function = fibonacci_sequence
-    //     iterator = SequenceIterator(sequence_func=sequence_generation_function)
-    //     num_of_values = 5
-    //     sequence_values = [iterator.next() for _ in range(num_of_values)]
-    //     assert sequence_values[0] == 0 and sequence_values[4] == 3
-    assert!(false);
+    let iterator = SequenceIterator::new(fibonacci_sequence, None, None, None);
+    let values = std::array::from_fn(|_| iterator.next_value());
+    assert_eq!(values, [0, 1, 1, 2, 3]);
 }
 
 #[test]
-#[ignore = "deferred: SequenceIterator not ported"]
 fn test_iterator_from_certain_index() {
-    // def test_iterator_from_certain_index():
-    //     sequence_generation_function = fibonacci_sequence
-    //     iterator = SequenceIterator(sequence_func=sequence_generation_function, start_value=3)
-    //     num_of_values = 5
-    //     sequence_values = [iterator.next() for _ in range(num_of_values)]
-    //     assert sequence_values[0] == 3 and sequence_values[4] == 21
-    assert!(false);
+    let iterator = SequenceIterator::new(fibonacci_sequence, Some(3), None, None);
+    let values = std::array::from_fn(|_| iterator.next_value());
+    assert_eq!(values, [3, 5, 8, 13, 21]);
 }
 
 #[test]
-#[ignore = "deferred: SequenceIterator not ported"]
 fn test_iterator_with_max_min_constraints() {
-    // def test_iterator_with_max_min_constraints():
-    //     sequence_generation_function = fibonacci_sequence
-    //     iterator = SequenceIterator(sequence_func=sequence_generation_function, min_sequence_value=10,
-    //                                 max_sequence_value=25)
-    //     assert not iterator.has_prev()
-    //     first_value = iterator.next()
-    //     second_value = iterator.next()
-    //     assert first_value == 13
-    //     assert second_value == 21
-    //     assert not iterator.has_next()
-    //     assert iterator.has_prev()
-    assert!(false);
+    let iterator = SequenceIterator::new(fibonacci_sequence, None, Some(25), Some(10));
+    assert!(!iterator.has_prev());
+    assert_eq!(iterator.next_value(), 13);
+    assert_eq!(iterator.next_value(), 21);
+    assert!(!iterator.has_next());
+    assert!(iterator.has_prev());
 }

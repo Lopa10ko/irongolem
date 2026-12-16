@@ -38,6 +38,10 @@ fn snapshot(graph: &GraphDelegate) -> String {
                 .collect()
         })
         .collect();
+    assert!(
+        children.iter().flatten().all(Option::is_some),
+        "node_children returned a node outside the graph"
+    );
     let ordered = ConvertedGraph::from_graph(graph).unwrap();
     format!("{ordered:?}{children:?}")
 }
@@ -53,7 +57,7 @@ fn isolated(a: &GraphDelegate, b: &GraphDelegate) {
 }
 
 #[test]
-fn seeded_structural_edits_match_022() {
+fn seeded_structural_edits_preserve_ordered_graphs() {
     let a = parent("a");
     let b = parent("b");
     let original = [snapshot(&a.graph), snapshot(&b.graph)];
@@ -108,7 +112,8 @@ fn seeded_structural_edits_match_022() {
         assert_eq!(original, [snapshot(&a.graph), snapshot(&b.graph)]);
         assert!(a.fitness.is_valid() && b.fitness.is_valid());
     }
-    assert_eq!(digest, 0x84a156f495d60a0d);
+    // The 022 snapshots included 40 deleted children in SingleDrop results.
+    assert_eq!(digest, 0xd7b48add463a19c9);
 }
 
 #[test]

@@ -1,4 +1,4 @@
-"""Reconcile a Spec 017 hardware replay and all seven arms from elapsed time."""
+"""Check the Spec 017 hardware results and calculate throughput for all seven arms."""
 
 import json
 import math
