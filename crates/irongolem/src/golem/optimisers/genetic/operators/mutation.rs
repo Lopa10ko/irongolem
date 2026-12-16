@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use super::base_mutations::{choose_exchange, mutation_fn, MutationTypesEnum};
 use super::operator::{OperatorBase, PopulationT};
-use crate::golem::dag::{same_candidate, GraphDelegate, IndexedDag};
+use crate::golem::dag::{same_candidate, GraphDelegate, IndexBuffers, IndexedDag};
 use crate::golem::optimisers::genetic::params::{
     GPAlgorithmParameters, GraphGenerationParams, DEFAULT_VERIFIER,
 };
@@ -30,9 +30,13 @@ impl Mutation {
     /// Apply mutation to a single individual or a population.
     pub fn call(&self, target: MutationTarget) -> MutationResult {
         match target {
-            MutationTarget::Individual(individual) => MutationResult::Individual(
-                self.mutate_individual(individual, self.base.parameters.mutation_prob),
-            ),
+            MutationTarget::Individual(individual) => {
+                MutationResult::Individual(self.mutate_individual(
+                    individual,
+                    self.base.parameters.mutation_prob,
+                    &mut IndexBuffers::default(),
+                ))
+            }
             MutationTarget::Population(population) => {
                 MutationResult::Population(self.mutate_population(population))
             }
@@ -45,24 +49,36 @@ impl Mutation {
     }
 
     fn mutate_population(&self, population: PopulationT) -> PopulationT {
+        let mut buffers = IndexBuffers::default();
         population
             .into_iter()
-            .filter_map(|ind| self.mutate_individual(ind, self.base.parameters.mutation_prob))
+            .filter_map(|ind| {
+                self.mutate_individual(ind, self.base.parameters.mutation_prob, &mut buffers)
+            })
             .collect()
     }
 
     pub(crate) fn mutate_for_extension(&self, parents: &[Individual]) -> Option<Individual> {
-        self.mutate_individual(self.base.rng.random_choice(parents)?, 1.0)
+        self.mutate_individual(
+            self.base.rng.random_choice(parents)?,
+            1.0,
+            &mut IndexBuffers::default(),
+        )
     }
 
-    fn indexed_change(&self, parent: &GraphDelegate) -> Option<GraphDelegate> {
-        let dag = profile_step!(clone_ns, IndexedDag::read(parent.operator()))?;
+    fn indexed_change(
+        &self,
+        parent: &GraphDelegate,
+        buffers: &mut IndexBuffers,
+    ) -> Option<GraphDelegate> {
+        let dag = profile_step!(clone_ns, IndexedDag::read(parent.operator(), buffers))?;
         let exchange = profile_step!(
             change_ns,
             choose_exchange(
                 dag.nodes(),
                 &self.graph_generation_params.node_factory,
-                &self.base.rng
+                &self.base.rng,
+                dag.choices
             )
         );
         // A custom verifier may edit even a candidate with no exchange.
@@ -71,7 +87,12 @@ impl Mutation {
         Some(candidate)
     }
 
-    fn mutate_individual(&self, individual: Individual, probability: f64) -> Option<Individual> {
+    fn mutate_individual(
+        &self,
+        individual: Individual,
+        probability: f64,
+        buffers: &mut IndexBuffers,
+    ) -> Option<Individual> {
         let rng = &self.base.rng;
         let mutation_type = rng
             .random_choice(&self.base.parameters.mutation_types)
@@ -83,7 +104,7 @@ impl Mutation {
         let mutation_func = mutation_fn(mutation_type);
         for _ in 0..self.base.parameters.max_num_of_operator_attempts {
             let indexed = if mutation_type == MutationTypesEnum::SingleChange {
-                self.indexed_change(&individual.graph)
+                self.indexed_change(&individual.graph, buffers)
             } else {
                 None
             };

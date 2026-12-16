@@ -1,0 +1,73 @@
+{
+  "overall": {
+    "baseline": {
+      "mean_ms": 59.41302256111111,
+      "median_ms": 30.645416500000003,
+      "total_s": 21.388688121999998,
+      "mean_peak_mib": 22.046354166666667,
+      "median_peak_mib": 17.4921875,
+      "max_peak_mib": 47.84375,
+      "mean_heap_mib": 7.420188988579644,
+      "median_heap_mib": 4.552238464355469,
+      "mutation_ms": 9.452088
+    },
+    "reuse": {
+      "mean_ms": 56.565713530555556,
+      "median_ms": 29.118958,
+      "total_s": 20.363656871,
+      "mean_peak_mib": 21.037196180555554,
+      "median_peak_mib": 17.375,
+      "max_peak_mib": 43.640625,
+      "mean_heap_mib": 6.5696690029568146,
+      "median_heap_mib": 4.073333740234375,
+      "mutation_ms": 9.0555115
+    },
+    "pairs": 360,
+    "wins": 341,
+    "speedup": 1.0508023045156976,
+    "median_saved_ms": 1.1245835,
+    "median_saved_pct": 4.834620565973613,
+    "total_speedup": 1.050336305384312,
+    "peak_rss_saved_mib": 0.4765625,
+    "peak_rss_wins": 284,
+    "heap_saved_mib": 0.4841461181640625,
+    "heap_wins": 360
+  },
+  "deep_512": {
+    "baseline": {
+      "mean_ms": 184.51546113333333,
+      "median_ms": 182.579917,
+      "total_s": 11.070927668,
+      "mean_peak_mib": 43.53828125,
+      "median_peak_mib": 43.484375,
+      "max_peak_mib": 47.84375,
+      "mean_heap_mib": 21.15458755493164,
+      "median_heap_mib": 21.139678955078125,
+      "mutation_ms": 53.7546675
+    },
+    "reuse": {
+      "mean_ms": 174.77432978333334,
+      "median_ms": 173.173396,
+      "total_s": 10.486459787,
+      "mean_peak_mib": 39.408854166666664,
+      "median_peak_mib": 39.421875,
+      "max_peak_mib": 43.640625,
+      "mean_heap_mib": 18.110758209228514,
+      "median_heap_mib": 18.056175231933594,
+      "mutation_ms": 51.6935385
+    },
+    "pairs": 60,
+    "wins": 59,
+    "speedup": 1.0594841786890783,
+    "median_saved_ms": 10.189604,
+    "median_saved_pct": 5.614339698632903,
+    "total_speedup": 1.055735481074801,
+    "peak_rss_saved_mib": 4.15625,
+    "peak_rss_wins": 60,
+    "heap_saved_mib": 3.041778564453125,
+    "heap_wins": 60
+  },
+  "consistent": 67,
+  "lower_target_peak": true,
+  "speed_held": true
+}

@@ -1,4 +1,4 @@
-"""Rebuild Spec 020 and 021 comparisons in a temporary source copy.
+"""Rebuild Spec 020, 021 or 022 comparisons in a temporary source copy.
 
 Start at the final implementation, verify every stage against the measured
 source hashes, and reverse one incremental patch at a time. Never modify
@@ -19,7 +19,7 @@ BASE = HERE.parent / "019-search-profile/data/environment.json"
 STAGES = ("crossover", "mutation", "equality", "baseline")
 
 
-def build(dest, compare_indexed=False):
+def build(dest, compare_indexed=False, compare_reuse=False):
     original = json.loads(BASE.read_text())["source_sha256"]
     manifest = json.loads((HERE / "data/environment.json").read_text())
     dest.mkdir(parents=True, exist_ok=False)
@@ -53,6 +53,7 @@ def build(dest, compare_indexed=False):
         graph = tmp / "crates/irongolem/src/golem/dag/linked_graph"
         for directory, name, present, selected in (
             ("021-indexed-mutation", "indexed", (graph / "indexed.rs").exists(), compare_indexed),
+            ("022-allocation-reuse", "reuse", (graph / "children.rs").exists(), compare_reuse),
         ):
             if not selected and not present:
                 continue
@@ -89,5 +90,7 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--compare-indexed", action="store_true",
                         help="Build Spec 021 and its final Spec 020 control only")
+    mode.add_argument("--compare-reuse", action="store_true",
+                      help="Build Spec 022 and its Spec 021 control only")
     args = parser.parse_args()
-    build(args.bin_dir.resolve(), args.compare_indexed)
+    build(args.bin_dir.resolve(), args.compare_indexed, args.compare_reuse)

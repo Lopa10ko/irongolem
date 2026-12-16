@@ -190,3 +190,69 @@ fn indexed_children_and_direct_parent_edits_agree_with_the_old_root_scan() {
     updated.write().unwrap().nodes_from.push(source);
     check_roots();
 }
+
+#[test]
+fn cloned_child_lookup_keeps_order_across_live_edits_and_replacement() {
+    let source = Node::from_name("shared");
+    let a = Node::with_parents("a", vec![source.clone(), source.clone()]);
+    let b = Node::with_parents("b", vec![source.clone()]);
+    let c = Node::from_name("c");
+    let original = GraphDelegate::with_roots(vec![a.clone(), b.clone(), c.clone()]);
+    let mut copy = original.clone();
+    let children = |g: &GraphDelegate| {
+        g.node_children(&source)
+            .iter()
+            .map(|x| x.read().unwrap().content.name.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(children(&copy), ["a", "b"]);
+    a.write().unwrap().nodes_from.clear();
+    c.write().unwrap().nodes_from.push(source.clone());
+    assert_eq!(children(&copy), ["b", "c"]);
+    let replacement = Node::from_name("replacement");
+    copy.update_node(&b, &replacement);
+    // The displaced child is observable. Newly linked, unindexed children follow it.
+    assert_eq!(children(&copy), ["b", "replacement", "c"]);
+    copy.disconnect_nodes(&source, &replacement, false);
+    assert_eq!(children(&copy), ["b", "c"]);
+    copy.connect_nodes(&source, &a);
+    // Reconnecting a directly edited child restores its original indexed position.
+    assert_eq!(children(&copy), ["a", "b", "c"]);
+    assert_eq!(children(&copy.clone()), ["a", "c"]);
+}
+
+#[test]
+fn bulk_construction_preserves_incremental_link_order() {
+    fn pointers(nodes: Vec<Link>) -> Vec<usize> {
+        nodes.iter().map(|n| Arc::as_ptr(n) as usize).collect()
+    }
+    for mask in 0..1024 {
+        let nodes: Vec<_> = (0..5).map(|_| Node::from_name("same")).collect();
+        let mut bit = 1;
+        for (i, n) in nodes.iter().enumerate() {
+            for p in nodes[..i].iter().rev() {
+                if mask & bit != 0 {
+                    n.write().unwrap().nodes_from.push(p.clone());
+                }
+                bit <<= 1;
+            }
+        }
+        let roots: Vec<_> = nodes.iter().rev().chain(&nodes[..1]).cloned().collect();
+        let bulk = GraphDelegate::with_roots(roots.clone());
+        let mut incremental = GraphDelegate::empty();
+        for r in roots {
+            incremental.add_node(r);
+        }
+        assert_eq!(pointers(bulk.nodes()), pointers(incremental.nodes()));
+        assert_eq!(
+            pointers(bulk.root_nodes()),
+            pointers(incremental.root_nodes())
+        );
+        for n in nodes {
+            assert_eq!(
+                pointers(bulk.node_children(&n)),
+                pointers(incremental.node_children(&n))
+            );
+        }
+    }
+}

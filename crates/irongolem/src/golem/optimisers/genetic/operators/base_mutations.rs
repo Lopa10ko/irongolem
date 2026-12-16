@@ -317,7 +317,7 @@ pub(crate) fn change_node_operation(
     rng: &GeneticRng,
 ) -> bool {
     let nodes = graph.nodes();
-    if let Some((i, new_node)) = choose_exchange(&nodes, factory, rng) {
+    if let Some((i, new_node)) = choose_exchange(&nodes, factory, rng, &mut Vec::new()) {
         graph.update_node(&nodes[i], &new_node);
         return true;
     }
@@ -328,11 +328,14 @@ pub(super) fn choose_exchange(
     nodes: &[Arc<RwLock<LinkedGraphNode>>],
     factory: &OptNodeFactory,
     rng: &GeneticRng,
+    indices: &mut Vec<usize>,
 ) -> Option<(usize, Arc<RwLock<LinkedGraphNode>>)> {
-    let mut indices: Vec<_> = (0..nodes.len()).collect();
-    rng.shuffle(&mut indices);
+    indices.clear();
+    indices.extend(0..nodes.len());
+    rng.shuffle(indices);
     indices
-        .into_iter()
+        .iter()
+        .copied()
         .find_map(|i| factory.exchange_node(&nodes[i]).map(|new| (i, new)))
 }
 

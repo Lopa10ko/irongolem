@@ -206,3 +206,54 @@ fn default_rules_and_explicit_verification_agree_on_small_dags() {
         assert_eq!(observe(&builtin), observe(&checked), "mask {mask}");
     }
 }
+
+#[test]
+fn mixed_population_retries_do_not_share_links_or_reorder_draws() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let parents: Vec<_> = (0..5)
+        .map(|_| {
+            let repeated = fork();
+            let dup = repeated.nodes()[1].clone();
+            repeated.nodes()[0].write().unwrap().nodes_from.push(dup);
+            [
+                fork(),
+                GraphDelegate::new(Node::from_name("a")),
+                repeated,
+                GraphDelegate::empty(),
+                GraphDelegate::with_roots(vec![Node::from_name("a"), Node::from_name("b")]),
+            ]
+        })
+        .flatten()
+        .map(|g| Individual::new(Arc::new(g)))
+        .collect();
+    let op = || {
+        let calls = AtomicUsize::new(0);
+        let mut generation = GraphGenerationParams::new(vec!["x".into(), "y".into()]);
+        generation.verifier = Arc::new(move |g| {
+            if calls.fetch_add(1, Ordering::Relaxed) % 2 == 0 {
+                if let Some(first) = g.nodes().first() {
+                    first.write().unwrap().nodes_from.clear();
+                }
+                return false;
+            }
+            true
+        });
+        Mutation::new(params(), GraphRequirements::default(), generation)
+    };
+    let batch = op().call_population(parents.clone());
+    let single = op();
+    let separate: Vec<_> = parents
+        .iter()
+        .flat_map(|p| single.call_population(vec![p.clone()]))
+        .collect();
+    assert_eq!(batch.len(), 20);
+    assert_eq!(batch.len(), separate.len());
+    for (a, b) in batch.iter().zip(&separate) {
+        assert_eq!(a.parents()[0].uid, b.parents()[0].uid);
+        assert_eq!(snapshot(&a.graph), snapshot(&b.graph));
+        assert_isolated(&a.graph.nodes(), &a.parents()[0].graph.nodes());
+    }
+    for pair in batch.windows(2) {
+        assert_isolated(&pair[0].graph.nodes(), &pair[1].graph.nodes());
+    }
+}
