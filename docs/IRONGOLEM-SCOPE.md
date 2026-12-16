@@ -71,14 +71,19 @@ capability also needs a Rust caller and focused tests.
 | [015 · Batched multi-objective evaluation](../specs/015-batched-multi-objective/spec.md) | CPU batches, reusable score vectors across restarts, numeric graph buffers and a device callback checked against 014. |
 | [016 · Metal evaluation](../specs/016-metal-evaluation/spec.md) | Explicit device selection, capped buffers and measured arithmetic DAG evaluation against two CPU pools. |
 | [017 · GPU kernel optimization](../specs/017-metal-kernel-optimization/spec.md) | Vectorized arithmetic evaluation, multiple threadgroups per graph, streamed samples, bounded cache entries and smaller temporary graph buffers. |
+| [018 · Asynchronous evaluation](../specs/018-async-evaluation/spec.md) | Two in-flight batches per population, one aggregate Metal memory limit and a matched comparison with synchronous evaluation. |
 
 The [seven-way comparison](../specs/017-metal-kernel-optimization/progress.md)
 preserved CPU search decisions. On the M3 Pro the fastest GPU variant
 more than doubled median throughput versus the original Metal kernel.
 Eight CPU workers still led when packing, transfers and synchronization
-were included. CPU evaluation remains the default. A useful next test
-would overlap preparation and GPU execution across independent batches
-while holding the total memory budget fixed.
+were included for a single batch.
+
+For [eight consecutive batches](../specs/018-async-evaluation/progress.md),
+asynchronous Metal at 64 groups achieved 1.58× the synchronous median
+and 2.06× the eight-worker CPU median. CPU remains the default. The
+next question is how much of this gain survives during a complete
+evolutionary search with variable populations and cache hits.
 The remaining graph operators, tuning and Fedot.Industrial integration
 also need their own evidence.
 

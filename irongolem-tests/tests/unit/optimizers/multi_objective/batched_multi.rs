@@ -488,6 +488,16 @@ fn extension_skips_valid_parents_and_preserves_history_order() {
             ..Default::default()
         }
     );
+    let mut queued = build();
+    let mut q = Queue::default();
+    let mut asynchronous = MultiObjectiveEvaluator::asynchronous(&obj, 2, &mut q).unwrap();
+    let result = queued.optimise_batched(&mut asynchronous).unwrap();
+    assert_eq!(labels(&result), labels(&reference));
+    assert_eq!(asynchronous.counts(), eval.counts());
+    assert_eq!(
+        labels(&queued.history().unwrap().generations[1].individuals),
+        labels(&plain.history().unwrap().generations[1].individuals)
+    );
 }
 
 #[test]
@@ -653,4 +663,134 @@ fn bounded_cache_skips_failed_and_duplicate_keys_before_reaching_capacity() {
     assert!(!rows[0].metadata.contains_key("cache_source_id"));
     assert_eq!(rows[1].metadata["cache_source_id"], 1);
     assert_eq!(rows[2].metadata["cache_source_id"], 3);
+}
+
+#[derive(Default)]
+struct Queue {
+    pending: std::collections::VecDeque<Vec<MultiObjectiveResult>>,
+    events: Vec<String>,
+    fault: Option<&'static str>,
+}
+
+impl irongolem::golem::optimisers::AsyncBatchEvaluator for Queue {
+    fn pending(&self) -> usize {
+        self.pending.len()
+    }
+    fn submit(&mut self, b: MultiObjectiveBatch<'_>) -> Result<(), String> {
+        assert!(self.pending.len() < 2);
+        let id = b.requests[0].id;
+        self.events.push(format!("+{id}"));
+        if self.fault == Some("submit") && id == 2 {
+            return Err("submit".into());
+        }
+        self.pending.push_back(device(b)?);
+        Ok(())
+    }
+    fn collect(&mut self) -> Result<Vec<MultiObjectiveResult>, String> {
+        let mut rows = self.pending.pop_front().unwrap();
+        let id = rows.last().unwrap().id;
+        self.events.push(format!("-{id}"));
+        if id == 2 {
+            match self.fault {
+                Some("collect") => return Err("collect".into()),
+                Some("id") => rows[0].id = 0,
+                Some("width") => rows[0].fitness = Ok(vec![0.]),
+                Some("row") => rows[0].fitness = Err("bad graph".into()),
+                _ => {}
+            }
+        }
+        Ok(rows)
+    }
+}
+
+#[test]
+fn asynchronous_populations_overlap_and_drain_before_selection() {
+    let obj = objective();
+    let mut q = Queue::default();
+    let mut cache = MultiObjectiveCache::new(1, &obj).unwrap();
+    for restart in 1..=2 {
+        let mut opt = optimizer(obj.clone(), 1, true);
+        let mut eval = MultiObjectiveEvaluator::asynchronous(&obj, 2, &mut q)
+            .unwrap()
+            .with_cache(&mut cache, &1, restart)
+            .unwrap();
+        let choices = opt.optimise_batched(&mut eval).unwrap();
+        check_trace(&opt, &choices);
+        assert_eq!(eval.counts().hits, if restart == 1 { 0 } else { 12 });
+        assert_eq!(eval.counts().submitted, if restart == 1 { 12 } else { 0 });
+    }
+    assert_eq!(
+        q.events,
+        ["+0", "+2", "-0", "+4", "-2", "-4", "+6", "+8", "-6", "+10", "-8", "-10"]
+    );
+    assert!(q.pending.is_empty());
+}
+
+#[test]
+fn asynchronous_failures_drain_and_rollback_the_population() {
+    let obj = objective();
+    for fault in ["submit", "collect", "id", "width"] {
+        let mut q = Queue {
+            fault: Some(fault),
+            ..Queue::default()
+        };
+        let mut cache = MultiObjectiveCache::bounded(1, &obj, 3).unwrap();
+        let mut opt = initial(&obj, &[0, 1, 2, 3, 4, 5]);
+        let mut eval = MultiObjectiveEvaluator::asynchronous(&obj, 2, &mut q)
+            .unwrap()
+            .with_cache(&mut cache, &1, 1)
+            .unwrap();
+        assert!(opt.optimise_batched(&mut eval).is_err());
+        drop(eval);
+        assert!(q.pending.is_empty());
+        assert!(cache.is_empty());
+        assert!(opt.history().unwrap().generations.is_empty());
+    }
+}
+
+#[test]
+fn asynchronous_tail_and_mixed_hits_preserve_first_success() {
+    let obj = objective();
+    let mut q = Queue {
+        fault: Some("row"),
+        ..Queue::default()
+    };
+    let mut cache = MultiObjectiveCache::bounded(1, &obj, 3).unwrap();
+    for restart in 1..=2 {
+        let mut opt = initial(&obj, &[0, 1, 2, 3, 4]);
+        let mut eval = MultiObjectiveEvaluator::asynchronous(&obj, 2, &mut q)
+            .unwrap()
+            .with_cache(&mut cache, &1, restart)
+            .unwrap();
+        opt.optimise_batched(&mut eval).unwrap();
+        let rows = &opt.history().unwrap().generations[0].individuals;
+        if restart == 1 {
+            assert_eq!(labels(rows), [0, 1, 2, 4]);
+            assert_eq!(eval.counts().failed, 1);
+        } else {
+            assert_eq!(labels(rows), [0, 1, 2, 3, 4]);
+            assert_eq!(eval.counts().hits, 3);
+            assert_eq!(rows[2].metadata["cache_source_id"], 2);
+        }
+    }
+    assert_eq!(q.events, ["+0", "+2", "-0", "+4", "-2", "-4", "+3", "-3"]);
+}
+
+#[test]
+fn asynchronous_queue_must_be_idle_and_respect_the_deadline() {
+    let obj = objective();
+    let mut q = Queue::default();
+    q.pending.push_back(Vec::new());
+    assert!(MultiObjectiveEvaluator::asynchronous(&obj, 2, &mut q).is_err());
+    assert_eq!(q.pending.len(), 1);
+    q.pending.clear();
+    assert!(MultiObjectiveEvaluator::asynchronous(&obj, 0, &mut q).is_err());
+    let mut opt = initial(&obj, &[0, 1, 2]);
+    opt.populational.timer =
+        irongolem::golem::optimisers::OptimisationTimer::new(std::time::Duration::ZERO);
+    let mut eval = MultiObjectiveEvaluator::asynchronous(&obj, 2, &mut q).unwrap();
+    assert!(opt.optimise_batched(&mut eval).is_err());
+    assert_eq!(eval.counts(), BatchCounts::default());
+    drop(eval);
+    assert!(q.events.is_empty());
 }

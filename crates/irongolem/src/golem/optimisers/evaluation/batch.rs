@@ -17,7 +17,17 @@ use crate::golem::optimisers::{
 type Dispatch<'a> =
     dyn FnMut(MultiObjectiveBatch<'_>) -> Result<Vec<MultiObjectiveResult>, String> + 'a;
 
+/// A FIFO for two in-flight batches. Submit copies any borrowed input it needs
+/// and returns before completion. A failed submit adds nothing. Collect consumes
+/// the oldest submission even on error. Rows within a batch can be in any order.
+pub trait AsyncBatchEvaluator {
+    fn pending(&self) -> usize;
+    fn submit(&mut self, batch: MultiObjectiveBatch<'_>) -> Result<(), String>;
+    fn collect(&mut self) -> Result<Vec<MultiObjectiveResult>, String>;
+}
+
 enum Backend<'a> {
+    Async(&'a mut dyn AsyncBatchEvaluator),
     Cpu(CpuEvaluator),
     External(Box<Dispatch<'a>>),
 }
@@ -109,6 +119,19 @@ impl<'a> MultiObjectiveEvaluator<'a> {
         })
     }
 
+    /// Pipeline adjacent batches within each population. The optimizer waits
+    /// for the entire population before updating selection, history or cache.
+    pub fn asynchronous(
+        objective: &'a Objective,
+        limit: usize,
+        queue: &'a mut dyn AsyncBatchEvaluator,
+    ) -> Result<Self, String> {
+        if queue.pending() != 0 {
+            return Err("The evaluation queue must start empty".into());
+        }
+        Self::new(objective, limit, || Ok(Backend::Async(queue)))
+    }
+
     fn new(
         objective: &'a Objective,
         limit: usize,
@@ -157,6 +180,24 @@ impl<'a> MultiObjectiveEvaluator<'a> {
         adapter: &dyn OptimizationAdapter,
         timer: &mut OptimisationTimer,
     ) -> Result<PopulationT, String> {
+        let result = self.evaluate_population(population, adapter, timer);
+        if result.is_err() {
+            if let Backend::Async(queue) = &mut self.backend {
+                // Preserve the original error while releasing later submissions.
+                for _ in 0..queue.pending() {
+                    let _ = queue.collect();
+                }
+            }
+        }
+        result
+    }
+
+    fn evaluate_population(
+        &mut self,
+        population: PopulationT,
+        adapter: &dyn OptimizationAdapter,
+        timer: &mut OptimisationTimer,
+    ) -> Result<PopulationT, String> {
         if timer.is_time_limit_reached(None) {
             return Err("Time limit reached before population evaluation".into());
         }
@@ -166,10 +207,14 @@ impl<'a> MultiObjectiveEvaluator<'a> {
         self.counts.requests += pending.len();
         let mut remaining = pending.iter_mut().enumerate();
         let capacity = self.limit.min(remaining.len());
-        let indexed = self.cache.is_some() || matches!(self.backend, Backend::External(_));
+        let indexed = self.cache.is_some() || !matches!(self.backend, Backend::Cpu(_));
         let mut fresh = Vec::with_capacity(capacity);
         let mut requests = Vec::new();
+        let mut prior = Vec::new();
+        let mut prior_requests = Vec::new();
         let mut staged = HashMap::new();
+        let (metric_names, quality_count) = self.objective.metric_layout();
+
         loop {
             for (i, ind) in remaining.by_ref() {
                 ind.graph = Arc::new(adapter.restore_graph(ind.graph.clone()));
@@ -196,38 +241,54 @@ impl<'a> MultiObjectiveEvaluator<'a> {
                     break;
                 }
             }
-            if fresh.is_empty() {
+            if fresh.is_empty() && prior.is_empty() {
                 break;
             }
-            if timer.is_time_limit_reached(None) {
-                return Err("Time limit reached before batch dispatch".into());
+            if !fresh.is_empty() {
+                if timer.is_time_limit_reached(None) {
+                    return Err("Time limit reached before batch dispatch".into());
+                }
+                self.counts.batches += 1;
+                self.counts.submitted += fresh.len();
             }
-            self.counts.batches += 1;
-            self.counts.submitted += fresh.len();
-            match &mut self.backend {
+            let batch = MultiObjectiveBatch {
+                requests: &requests,
+                metric_names,
+                quality_count,
+            };
+            let replies = match &mut self.backend {
                 Backend::Cpu(workers) => {
                     let objective = self.objective;
                     workers.0.install(|| {
                         fresh.par_iter_mut().for_each(|ind| {
                             ind.set_fitness(objective.evaluate(ind.graph.clone()));
                         });
-                    })
+                    });
+                    None
                 }
-                Backend::External(dispatch) => {
-                    let (metric_names, quality_count) = self.objective.metric_layout();
-                    let replies = dispatch(MultiObjectiveBatch {
-                        requests: &requests,
-                        metric_names,
-                        quality_count,
-                    })?;
-                    let replies = align_results(&requests, replies, |row| row.id)?;
-                    for (ind, reply) in fresh.iter_mut().zip(replies) {
-                        if let Ok(row) = reply.fitness {
-                            if row.len() != metric_names.len() {
-                                return Err(format!("Wrong metric count for request {}", reply.id));
-                            }
-                            ind.set_fitness(to_fitness(&row, true));
+                Backend::External(dispatch) => Some(dispatch(batch)?),
+                Backend::Async(queue) => {
+                    if !fresh.is_empty() {
+                        queue.submit(batch)?;
+                    }
+                    // Collect the previous batch while the new one runs. An empty
+                    // input at the end brings back the last outstanding batch.
+                    std::mem::swap(&mut prior, &mut fresh);
+                    std::mem::swap(&mut prior_requests, &mut requests);
+                    if fresh.is_empty() {
+                        continue;
+                    }
+                    Some(queue.collect()?)
+                }
+            };
+            if let Some(replies) = replies {
+                let replies = align_results(&requests, replies, |row| row.id)?;
+                for (ind, reply) in fresh.iter_mut().zip(replies) {
+                    if let Ok(row) = reply.fitness {
+                        if row.len() != metric_names.len() {
+                            return Err(format!("Wrong metric count for request {}", reply.id));
                         }
+                        ind.set_fitness(to_fitness(&row, true));
                     }
                 }
             }

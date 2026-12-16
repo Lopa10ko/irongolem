@@ -86,6 +86,24 @@ with eight CPU workers. **CPU remains the default.** The
 [usage guide](specs/017-metal-kernel-optimization/quickstart.md) covers
 sample streaming, memory limits and bounded caching.
 
+### Overlap preparation and evaluation
+
+For consecutive batches, `MultiObjectiveEvaluator::asynchronous` lets the
+optimizer submit a second batch while Metal evaluates the first. Selection
+waits for the whole population. The two data buffers share one limit.
+
+```sh
+runner=target/release/examples/metal_eval
+"$runner" --verify-async --device "$DEVICE" --memory-bytes 1048576 &&
+  "$runner" --benchmark-async --device "$DEVICE" --memory-bytes 1048576
+```
+
+In the [eight-batch comparison](specs/018-async-evaluation/progress.md)
+on the same Mac, asynchronous Metal with 64 groups reached 732,160 median
+graphs/s, compared with 464,791 synchronously and 355,831 on eight CPU
+workers. See the [optimizer example](specs/018-async-evaluation/quickstart.md)
+for the opt-in API and its limits.
+
 ## Layout
 
 ```

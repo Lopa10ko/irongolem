@@ -6,10 +6,10 @@ use super::{
 };
 use serde_json::{json, Value};
 
-const SAMPLES: usize = 16_384;
-const GRAPHS: usize = 256;
-const WARMUPS: usize = 2;
-const ROUNDS: usize = 10;
+pub(super) const SAMPLES: usize = 16_384;
+pub(super) const GRAPHS: usize = 256;
+pub(super) const WARMUPS: usize = 2;
+pub(super) const ROUNDS: usize = 10;
 const BACKENDS: [&str; 7] = [
     "cpu_2",
     "cpu_8",
@@ -22,7 +22,7 @@ const BACKENDS: [&str; 7] = [
 
 // Four independent operation choices encoded by the eight bits of the ID.
 // The two branches share a primary node. Alternate the merge and chain depth.
-fn requests() -> Vec<EvaluationRequest> {
+pub(super) fn requests() -> Vec<EvaluationRequest> {
     let unary = ["double", "increment", "half", "negate"];
     (0..GRAPHS)
         .map(|i| {
@@ -45,7 +45,7 @@ fn requests() -> Vec<EvaluationRequest> {
         .collect()
 }
 
-fn dataset() -> Result<RegressionData, String> {
+pub(super) fn dataset() -> Result<RegressionData, String> {
     RegressionData::new(
         (0..SAMPLES)
             .map(|i| {
