@@ -12,6 +12,14 @@ commands for its benchmark.
 | Metal evaluation | [Rust runner](metal_eval/), [kernel audit](017-metal-kernel-optimization/audit.py), [async audit](018-async-evaluation/audit.py) |
 | Search profiling | [Rust runner](search_profile/), [first profile](019-search-profile/profile.html), [structural variation](023-structural-variation/profile.html) |
 
+The `metal_eval` and `search_profile` runners are repository-only Cargo examples.
+Build them on macOS from the workspace root with
+
+```sh
+cargo build --locked --release -p irongolem-bench --features metal --example metal_eval
+cargo build --locked --release -p irongolem-bench --features search-profile --example search_profile
+```
+
 Keep local runs in `benchmarks/results/`. Git ignores new files there,
 so links to raw run logs in older reports work only where those logs exist.
 The numbered directories hold dataset manifests, fixtures and saved
@@ -26,6 +34,12 @@ The manifests and patches retain the original paths and hashes.
 For the eight pinned files that needed edits, the [replay helper](replay.py)
 checks each file against the corresponding [relocated SHA-256 hash](relocations.json).
 New runs record the current hashes.
+
+Historical builds for 019–023 use the [Cargo files](019-search-profile/workspace/)
+from the benchmark relocation at `233c841`. The helper restores those manifests
+and the 0.1.0 lockfile only in temporary workspaces. This keeps the original
+dependency versions and example targets available to the build scripts.
+Release builds use the current workspace files.
 
 ## Core graph search
 

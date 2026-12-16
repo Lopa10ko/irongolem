@@ -4,6 +4,13 @@ from pathlib import Path
 import shutil
 
 HERE = Path(__file__).resolve().parent
+WORKSPACE = HERE / "019-search-profile/workspace"
+CARGO_INPUTS = {
+    "Cargo.toml": "workspace.toml",
+    "Cargo.lock": "Cargo.lock",
+    "crates/irongolem/Cargo.toml": "irongolem.toml",
+    "benchmarks/Cargo.toml": "benchmarks.toml",
+}
 RELOCATIONS = json.loads((HERE / "relocations.json").read_text())
 
 
@@ -17,7 +24,10 @@ def expected_hash(path, recorded):
 
 def original_sources():
     manifest = json.loads((HERE / "019-search-profile/data/environment.json").read_text())
-    sources = {}
+    # The 019 manifest omits the benchmark package. Pin its manifest from 233c841.
+    sources = {
+        "benchmarks/Cargo.toml": "0bf84df9b5eb82d30ba13fb052bf9cd2cd1cbdd94b733e81ce29e3658089aa25",
+    }
     for name, value in manifest["source_sha256"].items():
         name = name.replace("crates/irongolem/examples/", "benchmarks/").replace("specs/", "benchmarks/")
         sources[name] = expected_hash(HERE.parent / name, value)
@@ -34,7 +44,8 @@ def copy_workspace(dest):
             skipped.add(dest.name)
         return skipped
 
-    for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"):
-        shutil.copyfile(root / name, dest / name)
+    shutil.copyfile(root / "rust-toolchain.toml", dest / "rust-toolchain.toml")
     for name in ("crates", "irongolem-tests", "benchmarks"):
         shutil.copytree(root / name, dest / name, ignore=exclude)
+    for name, saved in CARGO_INPUTS.items():
+        shutil.copyfile(WORKSPACE / saved, dest / name)

@@ -1,0 +1,40 @@
+[package]
+name = "irongolem"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Graph Optimiser for Learning and Evolution of Models"
+authors = ["Georgii Lopatenko <lopa10ko@itmo.ru>"]
+readme = "../../README.md"
+repository.workspace = true
+rust-version = "1.85"
+keywords = ["optimization", "graphs", "evolutionary"]
+categories = ["science", "algorithms"]
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+metal = ["dep:metal-rs"]
+search-profile = ["metal", "dep:libc"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = { version = "0.2", optional = true }
+metal-rs = { package = "metal", version = "0.31", optional = true }
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+rand.workspace = true
+rayon.workspace = true
+
+[[example]]
+name = "metal_eval"
+path = "../../benchmarks/metal_eval/main.rs"
+required-features = ["metal"]
+
+[[example]]
+name = "search_profile"
+path = "../../benchmarks/search_profile/main.rs"
+required-features = ["search-profile"]

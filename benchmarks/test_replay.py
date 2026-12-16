@@ -1,18 +1,34 @@
 """Check archived benchmark outputs without a GPU or a Rust build."""
 from hashlib import sha256
+from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 
-from replay import HERE, RELOCATIONS, expected_hash
+from replay import HERE, RELOCATIONS, copy_workspace, expected_hash, original_sources
 
 
 class ReplayTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.workspace = Path(temp.name)
+        copy_workspace(cls.workspace)
+
+    def test_rebuild_uses_the_archived_cargo_inputs(self):
+        expected = original_sources()
+        for name in ("Cargo.toml", "Cargo.lock", "crates/irongolem/Cargo.toml", "benchmarks/Cargo.toml"):
+            with self.subTest(name=name):
+                self.assertEqual(sha256((self.workspace / name).read_bytes()).hexdigest(), expected[name])
+        self.assertFalse((self.workspace / "benchmarks/results").exists())
+
     def test_only_the_recorded_file_and_hash_are_translated(self):
         for name, pins in RELOCATIONS.items():
             with self.subTest(name=name):
                 path = HERE.parent / name
-                current = sha256(path.read_bytes()).hexdigest()
+                current = sha256((self.workspace / name).read_bytes()).hexdigest()
                 recorded = pins["recorded"]
                 self.assertEqual(expected_hash(path, recorded), current)
                 self.assertEqual(expected_hash(path, current), current)

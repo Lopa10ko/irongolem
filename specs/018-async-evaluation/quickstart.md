@@ -60,7 +60,7 @@ requires no device work.
 Build in release mode from the workspace root on a Mac with Metal access.
 
 ```sh
-cargo build --locked --release -p irongolem --features metal --example metal_eval
+cargo build --locked --release -p irongolem-bench --features metal --example metal_eval
 runner=target/release/examples/metal_eval
 "$runner" --list
 ```
@@ -93,7 +93,7 @@ cargo test --locked --workspace --features irongolem/metal -- --test-threads=1
 cargo test --locked --release --workspace --features irongolem/metal -- --test-threads=1
 cargo fmt --all -- --check
 cargo clippy --locked -p irongolem -p test-support -p irongolem-bench --all-targets -- -D warnings
-cargo clippy --locked -p irongolem -p test-support -p irongolem-bench --features irongolem/metal --all-targets -- -D warnings
+cargo clippy --locked -p irongolem -p test-support -p irongolem-bench --features irongolem-bench/metal --all-targets -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --locked -p irongolem --features metal --no-deps
 ```
 

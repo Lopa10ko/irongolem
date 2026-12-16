@@ -31,8 +31,8 @@ The measured M3 Pro was available only outside the sandbox.
 
 ```sh
 set -e
-cargo build --locked --release -p irongolem --features search-profile --example search_profile
-cargo run --quiet --locked --release -p irongolem --features metal --example metal_eval -- --list
+cargo build --locked --release -p irongolem-bench --features search-profile --example search_profile
+cargo run --quiet --locked --release -p irongolem-bench --features metal --example metal_eval -- --list
 ```
 
 Use a new directory and an otherwise idle machine. The runner refuses
@@ -100,8 +100,8 @@ cargo test --locked --workspace --features irongolem/metal -- --test-threads=1
 cargo test --locked --release --workspace --features irongolem/metal -- --test-threads=1
 cargo test --locked --workspace --features irongolem/search-profile -- --test-threads=1
 cargo test --locked --release --workspace --features irongolem/search-profile -- --test-threads=1
-cargo test --locked --release -p irongolem --features search-profile --example search_profile
+cargo test --locked --release -p irongolem-bench --features search-profile --example search_profile
 cargo fmt --all -- --check
-cargo clippy --locked -p irongolem -p test-support -p irongolem-bench --features irongolem/search-profile --all-targets -- -D warnings
+cargo clippy --locked -p irongolem -p test-support -p irongolem-bench --features irongolem-bench/search-profile --all-targets -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --locked -p irongolem --features search-profile --no-deps
 ```

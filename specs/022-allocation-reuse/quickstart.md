@@ -71,7 +71,7 @@ set -e
 bench=benchmarks/022-allocation-reuse
 out=$(mktemp -d)
 python3 benchmarks/020-graph-equality/build.py --compare-reuse --bin-dir "$out/bin"
-cargo run --locked --release -p irongolem --features metal --example metal_eval -- --list
+cargo run --locked --release -p irongolem-bench --features metal --example metal_eval -- --list
 ```
 
 Use a listed numeric registry ID as `DEVICE`. Use the same binaries
@@ -109,7 +109,7 @@ for feature in metal search-profile; do
   cargo clippy --locked -p irongolem -p test-support -p irongolem-bench --all-targets --features "irongolem/$feature" -- -D warnings
   RUSTDOCFLAGS="-D warnings" cargo doc --locked -p irongolem --features "$feature" --no-deps
 done
-cargo test --locked --release -p irongolem --features search-profile --example search_profile
+cargo test --locked --release -p irongolem-bench --features search-profile --example search_profile
 ```
 
 The [021 checks](../021-indexed-mutation/quickstart.md) and

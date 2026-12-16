@@ -45,7 +45,7 @@ set -e
 bench=benchmarks/021-indexed-mutation
 out=$(mktemp -d)
 python3 benchmarks/020-graph-equality/build.py --compare-indexed --bin-dir "$out/bin"
-cargo run --locked --release -p irongolem --features metal --example metal_eval -- --list
+cargo run --locked --release -p irongolem-bench --features metal --example metal_eval -- --list
 ```
 
 Set `DEVICE` to a listed registry ID and keep the same shell and binaries.
@@ -85,7 +85,7 @@ for feature in metal search-profile; do
   cargo clippy --locked -p irongolem -p test-support -p irongolem-bench --all-targets --features "irongolem/$feature" -- -D warnings
   RUSTDOCFLAGS="-D warnings" cargo doc --locked -p irongolem --features "$feature" --no-deps
 done
-cargo test --locked --release -p irongolem --features search-profile --example search_profile
+cargo test --locked --release -p irongolem-bench --features search-profile --example search_profile
 ```
 
 For the reference checks, follow the [014 setup](../014-native-multi-objective/quickstart.md)

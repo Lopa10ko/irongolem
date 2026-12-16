@@ -4,6 +4,17 @@ Graph Optimiser for Learning and Evolution of Models
 
 Rust reimplementation of evolutionary graph optimization (spec derived from [GOLEM](https://github.com/aimclub/GOLEM)).
 
+## Use the library
+
+The [crate guide](crates/irongolem/README.md) shows how to build a graph with
+the 0.2.0 API. To try the current source directly from a Rust project, run
+
+```sh
+cargo add irongolem --git https://github.com/Lopa10ko/irongolem.git
+```
+
+The commands below run from the root of this repository.
+
 ## Rewrite project
 
 - [GOLEM glossary](docs/GOLEM-GLOSSARY.md)
@@ -56,10 +67,12 @@ and [verification steps](specs/012-core-evaluation-cache/quickstart.md).
 
 ## Evaluate arithmetic graphs on Metal
 
-On macOS, build the optional GPU backend and list visible devices.
+The `metal_eval` and `search_profile` examples belong to the private
+`irongolem-bench` package. Run them from a repository checkout. On macOS,
+build the optional GPU backend and list visible devices.
 
 ```sh
-cargo build --locked --release -p irongolem --features metal --example metal_eval
+cargo build --locked --release -p irongolem-bench --features metal --example metal_eval
 target/release/examples/metal_eval --list
 ```
 

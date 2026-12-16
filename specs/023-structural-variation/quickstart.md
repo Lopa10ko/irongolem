@@ -98,7 +98,7 @@ set -e
 bench=benchmarks/023-structural-variation
 out=$(mktemp -d)
 python3 "$bench/build.py" --bin-dir "$out/bin"
-cargo run --locked --release -p irongolem --features metal --example metal_eval -- --list
+cargo run --locked --release -p irongolem-bench --features metal --example metal_eval -- --list
 ```
 
 Set `DEVICE` to a listed registry ID. The recorded host used `4294968474`.
