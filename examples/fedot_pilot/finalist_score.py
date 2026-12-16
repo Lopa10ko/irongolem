@@ -3,6 +3,7 @@ from statistics import mean, median
 
 from branching_benchmark import fmt, gain_kind
 from cv_benchmark import interval_direction, paired_bounds, score_frozen, verified_scores
+from cv_data import DIVERSITY_MODE
 
 POLICIES = {"confirmation": "Rust with confirmation", "rust": "Current Rust", "golem": "Native GOLEM"}
 TRIALS = range(1, 11)
@@ -10,6 +11,13 @@ PRIMARY = {"Confirmation vs current Rust": ("confirmation", "rust"),
            "Confirmation vs GOLEM": ("confirmation", "golem"),
            "Confirmation vs best starter": ("confirmation", "starter")}
 CONTRASTS = PRIMARY | {"Confirmation vs provisional CV": ("confirmation", "provisional")}
+DIVERSITY_POLICIES = {"existing": "Rust with existing shortlist", "diversity": "Rust with diversity-aware shortlist",
+                      "rust": POLICIES["rust"], "golem": POLICIES["golem"]}
+DIVERSITY_PRIMARY = {"Diversity vs existing shortlist": ("diversity", "existing"),
+                     "Diversity vs current Rust": ("diversity", "rust"),
+                     "Diversity vs GOLEM": ("diversity", "golem"),
+                     "Diversity vs best starter": ("diversity", "starter")}
+DIVERSITY_CONTRASTS = DIVERSITY_PRIMARY | {"Diversity vs provisional CV": ("diversity", "provisional")}
 COVERAGE = ("attempted", "successful", "distinct_graphs", "distinct_predictions")
 WORK = ("reused", "failed", "incomplete", "late", "root_fit_invocations", "unknown_root_fits", "node_fits")
 
@@ -29,12 +37,12 @@ def counts_text(counts, keys):
     return " / ".join(str(counts[key]) for key in keys)
 
 
-def write_summaries(lines, trial_runs, scores, starter):
+def write_summaries(lines, trial_runs, scores, starter, *, policies=POLICIES):
     lines.extend(["", "### Mean and median per trial", "",
                   "| Policy | Valid trials | F1 available | Test F1 | Admitted | Completed | Distinct graphs | "
                   "Distinct CV vectors | Confirmed search root fits |",
                   "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"])
-    for arm, title in POLICIES.items():
+    for arm, title in policies.items():
         eligible = [runs[arm] for runs in trial_runs if runs[arm]["valid_timing"]]
         values = [value[arm] for value in scores if value[arm] is not None]
         stats = [mean_median([run["counts"][key] for run in eligible]) for key in (*COVERAGE, "root_fit_invocations")]
@@ -44,7 +52,7 @@ def write_summaries(lines, trial_runs, scores, starter):
     lines.append(f"| Best starter | — | {int(starter is not None)} | {fmt(starter)} | — | — | — | — | — |")
     lines.extend(["", "| Policy | Reused | Failed | Incomplete | Late | Unknown root fits | Node fits |",
                   "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"])
-    for arm, title in POLICIES.items():
+    for arm, title in policies.items():
         eligible = [runs[arm]["counts"] for runs in trial_runs if runs[arm]["valid_timing"]]
         stats = [mean_median([counts[key] for counts in eligible]) for key in WORK if key != "root_fit_invocations"]
         lines.append(f"| {title} | {' | '.join(stats)} |")
@@ -58,15 +66,20 @@ def write_summaries(lines, trial_runs, scores, starter):
             "successful", "distinct_graphs", "distinct_predictions",
         )]
         lines.append(f"| {POLICIES[arm]} | {len(checkpoints)} | {' | '.join(values)} |")
-    stages = [runs["confirmation"]["confirmation"] for runs in trial_runs if runs["confirmation"]["valid_timing"]]
-    lines.extend(["", "| Valid trials | Shortlisted | Admitted | Completed | Failed | Incomplete | Late | "
+    shared = "existing" in policies
+    lines.extend(["", ("| Policy " if shared else "")
+                  + "| Valid trials | Shortlisted | Admitted | Completed | Failed | Incomplete | Late | "
                   "Confirmed root fits | Unknown root fits | Node fits |",
-                  "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"])
-    values = [mean_median([row[key] for row in stages]) for key in ("shortlisted", "attempted", "successful", *WORK[1:])]
-    lines.append(f"| {len(stages)} | {' | '.join(values)} |")
+                  ("| --- " if shared else "") + "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"])
+    for arm in ("existing", "diversity") if shared else ("confirmation",):
+        stages = [runs[arm]["confirmation"] for runs in trial_runs if runs[arm]["valid_timing"]]
+        values = [mean_median([row[key] for row in stages])
+                  for key in ("shortlisted", "attempted", "successful", *WORK[1:])]
+        prefix = f"| {policies[arm]} " if shared else ""
+        lines.append(f"{prefix}| {len(stages)} | {' | '.join(values)} |")
 
 
-def write_trial_work(lines, trial_runs, scores, test_groups):
+def write_trial_work(lines, trial_runs, scores, test_groups, *, policies=POLICIES):
     lines.extend(["", "### Terminal work", "",
                   f"Holdout uncertainty is sampled across {len(set(test_groups))} groups.", "",
                   "| Trial | Policy | Admitted / completed / distinct graphs / distinct CV vectors | "
@@ -75,7 +88,7 @@ def write_trial_work(lines, trial_runs, scores, test_groups):
                   "unknown root fits / node fits | Confirmation outcome | Weighted test F1 | Timing |",
                   "| ---: | --- | ---: | ---: | ---: | --- | ---: | --- |"])
     for trial, (runs, values) in enumerate(zip(trial_runs, scores, strict=True), 1):
-        for arm, title in POLICIES.items():
+        for arm, title in policies.items():
             run = runs[arm]
             counts = run["counts"]
             stage = run.get("confirmation")
@@ -90,30 +103,36 @@ def write_trial_work(lines, trial_runs, scores, test_groups):
             lines.append(f"| {trial} | {title} | {counts_text(counts, COVERAGE)} | {counts_text(counts, WORK)} | "
                          f"{counts_confirmation} | {status} | {fmt(values[arm])} | {timing} |")
 
+    shared = "existing" in policies
+    physical_policies = {"existing": "Shared Rust", "rust": policies["rust"], "golem": policies["golem"]} if shared else policies
     lines.extend(["", "<details>", "<summary>Search restart counts</summary>", "",
                   "| Trial | Policy | Restart | Seed | Admitted / completed / distinct graphs / distinct CV vectors | "
-                  "Reused / failed / incomplete / late / confirmed / unknown root fits / node fits |",
-                  "| ---: | --- | ---: | ---: | ---: | ---: |"])
+                  "Reused / failed / incomplete / late / confirmed / unknown root fits / node fits |"
+                  + (" Elapsed / allocated / cleanup seconds |" if shared else ""),
+                  "| ---: | --- | ---: | ---: | ---: | ---: |" + (" ---: |" if shared else "")])
     for trial, runs in enumerate(trial_runs, 1):
-        for arm, title in POLICIES.items():
+        for arm, title in physical_policies.items():
             for restart in runs[arm]["restarts"]:
                 counts = restart["counts"]
+                time = " / ".join(seconds(restart[key]) for key in ("elapsed_ns", "allocated_ns", "cleanup_ns")) if shared else ""
                 lines.append(f"| {trial} | {title} | {restart['restart']} | {restart['seed']} | "
-                             f"{counts_text(counts, COVERAGE)} | {counts_text(counts, WORK)} |")
+                             f"{counts_text(counts, COVERAGE)} | {counts_text(counts, WORK)} |"
+                             + (f" {time} |" if shared else ""))
     lines.extend(["", "</details>"])
 
 
-def write_contrasts(lines, scores, pairs, heldout, predictions, starter):
+def write_contrasts(lines, scores, pairs, heldout, predictions, starter, *, primary=PRIMARY, contrasts=CONTRASTS,
+                    family_size=6):
     effects = {name: [row[left] - row[right] if row[left] is not None and row[right] is not None else None
-                      for row in scores] for name, (left, right) in CONTRASTS.items()}
-    complete = {name: PRIMARY[name] for name in PRIMARY if all(delta is not None for delta in effects[name])}
+                      for row in scores] for name, (left, right) in contrasts.items()}
+    complete = {name: primary[name] for name in primary if all(delta is not None for delta in effects[name])}
     bounds = paired_bounds(heldout["targets"], {gid: row["labels"] for gid, row in predictions["graphs"].items()
                                                if "labels" in row}, starter, pairs, groups=heldout["groups"],
-                           contrasts=complete, two_sided=True) if complete else {}
+                           contrasts=complete, two_sided=True, family_size=family_size) if complete else {}
     lines.extend(["", "### Paired held-out F1 differences", "",
-                  "| Trial | " + " | ".join(CONTRASTS) + " |", "| ---: | " + " | ".join(["---:"] * len(CONTRASTS)) + " |"])
+                  "| Trial | " + " | ".join(contrasts) + " |", "| ---: | " + " | ".join(["---:"] * len(contrasts)) + " |"])
     for i, trial in enumerate(TRIALS):
-        lines.append(f"| {trial} | " + " | ".join(fmt(effects[name][i], delta=True) for name in CONTRASTS) + " |")
+        lines.append(f"| {trial} | " + " | ".join(fmt(effects[name][i], delta=True) for name in contrasts) + " |")
     lines.extend(["", "| Contrast | Wins / ties / losses / unavailable | Mean / median paired difference | Adjusted interval |",
                   "| --- | ---: | ---: | --- |"])
     for name, values in effects.items():
@@ -121,19 +140,104 @@ def write_contrasts(lines, scores, pairs, heldout, predictions, starter):
         available = [value for value in values if value is not None]
         interval = bounds.get(name)
         horizon = f"[{interval[0]:+.10f}, {interval[1]:+.10f}] ({interval_direction(interval)})" if interval else (
-            "unavailable" if name in PRIMARY else "descriptive"
+            "unavailable" if name in primary else "descriptive"
         )
         lines.append(f"| {name} | {counts_text(tally, ('win', 'tie', 'loss', 'unavailable'))} | "
                      f"{mean_median(available, delta=True)} | {horizon} |")
     return bounds
 
 
+def seconds(value_ns):
+    return fmt(value_ns / 1_000_000_000)
+
+
+def write_diversity(lines, trial_runs, pairs, predictions, starter):
+    arms = ("existing", "diversity")
+    lines.extend(["", "### Prediction diversity", "",
+                  "Disagreement is the fraction of labels that differ between two row-aligned prediction vectors.",
+                  "Each disagreement summary gives the mean / median of the per-trial minimum or median.", "",
+                  "| Policy | Starter selected / valid trials | CV fallback / valid trials | Distinct reserve vectors | "
+                  "CV minimum disagreement | CV median disagreement | Reserve minimum disagreement | Reserve median disagreement |",
+                  "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"])
+    for arm in arms:
+        eligible = [runs[arm] for runs in trial_runs if runs[arm]["valid_timing"]]
+        stages = [run["confirmation"] for run in eligible]
+        started = sum(run["winner"] is not None and run["winner"]["graph_id"] == starter for run in eligible)
+        fallback = sum(stage["fallback"] for stage in stages)
+        statistics = [mean_median([stage["distinct_predictions"] for stage in stages])]
+        statistics.extend(mean_median([stat(stage[key]) for stage in stages if stage[key]])
+                          for key in ("cv_disagreements", "reserve_disagreements") for stat in (min, median))
+        lines.append(f"| {DIVERSITY_POLICIES[arm]} | {started} / {len(eligible)} | {fallback} / {len(eligible)} | "
+                     f"{' | '.join(statistics)} |")
+
+    lines.extend(["", "Paired differences are diversity minus existing. A pair is eligible when both arms scored "
+                  "their complete shortlists of equal size and both trials have valid timing.", "",
+                  "| Comparable trials | Distinct reserve vectors | Minimum reserve disagreement | Median reserve disagreement |",
+                  "| ---: | ---: | ---: | ---: |"])
+    complete = []
+    for runs in trial_runs:
+        existing, diversity = (runs[arm]["confirmation"] for arm in arms)
+        if (all(runs[arm]["valid_timing"] for arm in arms)
+                and 0 < existing["shortlisted"] == existing["successful"] == diversity["shortlisted"] == diversity["successful"]):
+            complete.append((existing, diversity))
+    statistics = [mean_median([new["distinct_predictions"] - old["distinct_predictions"] for old, new in complete], delta=True)]
+    statistics.extend(mean_median([stat(new["reserve_disagreements"]) - stat(old["reserve_disagreements"])
+                                   for old, new in complete if old["reserve_disagreements"] and new["reserve_disagreements"]],
+                                  delta=True) for stat in (min, median))
+    lines.append(f"| {len(complete)} | {' | '.join(statistics)} |")
+
+    lines.extend(["", "| Policy | Trials with holdout predictions | Distinct holdout prediction vectors |",
+                  "| --- | ---: | ---: |"])
+    vectors = {gid: bytes(row["labels"]) for gid, row in predictions["graphs"].items() if "labels" in row}
+    for arm, title in DIVERSITY_POLICIES.items():
+        observed = [vectors[pair[arm]] for pair in pairs if pair[arm] in vectors]
+        lines.append(f"| {title} | {len(observed)} | {len(set(observed))} |")
+
+    lines.extend(["", "| Trial | Policy | Finished / shortlisted | Distinct reserve vectors | "
+                  "CV disagreements | Reserve disagreements | Shared shortlist graphs | "
+                  "Shortlist / confirmation elapsed / confirmation allowance (s) |",
+                  "| ---: | --- | ---: | ---: | --- | --- | ---: | ---: |"])
+    for trial, runs in enumerate(trial_runs, 1):
+        old, new = (runs[arm]["confirmation"] for arm in arms)
+        overlap = len(set(old["shortlist_graphs"]) & set(new["shortlist_graphs"]))
+        for arm, stage in zip(arms, (old, new), strict=True):
+            cv, reserve = (" / ".join(map(fmt, stage[key])) or "—" for key in ("cv_disagreements", "reserve_disagreements"))
+            time = " / ".join(seconds(stage[key]) for key in ("shortlist_ns", "elapsed_ns", "allocated_ns"))
+            lines.append(f"| {trial} | {DIVERSITY_POLICIES[arm]} | {stage['successful']} / {stage['shortlisted']} | "
+                         f"{stage['distinct_predictions']} | {cv} | {reserve} | {overlap} | {time} |")
+
+
+def write_work_totals(lines, trial_runs):
+    lines.extend(["", "## Timed work accounting", "",
+                  "Policy totals count the shared five Rust searches in both confirmation arms. Physical totals count "
+                  "that work once. Elapsed time excludes scheduling and process cleanup.", "",
+                  "| Scope | Search allowance (s) | Confirmation allowance (s) | Search elapsed (s) | "
+                  "Confirmation and shortlist elapsed (s) | Completed search evaluations | Completed confirmations |",
+                  "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"])
+    stages = [runs[arm]["confirmation"] for runs in trial_runs for arm in ("existing", "diversity")]
+    confirmation_budget = seconds(len(stages)*30_000_000_000)
+    confirmation_elapsed = seconds(sum(stage["shortlist_ns"] + stage["elapsed_ns"] for stage in stages))
+    confirmed = sum(stage["successful"] for stage in stages)
+    for scope, arms in (("Physical", ("existing", "rust", "golem")), ("Policy totals", DIVERSITY_POLICIES)):
+        search_runs = [runs[arm] for runs in trial_runs for arm in arms]
+        restarts = [row for run in search_runs for row in run["restarts"]]
+        allocated, elapsed = (seconds(sum(row[key] for row in restarts)) for key in ("allocated_ns", "elapsed_ns"))
+        completed = sum(run["counts"]["successful"] for run in search_runs)
+        lines.append(f"| {scope} | {allocated} | {confirmation_budget} | {elapsed} | {confirmation_elapsed} | "
+                     f"{completed} | {confirmed} |")
+
+
 def report(selection, receipt, splits, scores, predictions):
-    lines = ["# FEDOT finalist confirmation benchmark", "", f"Selection SHA-256 `{receipt}`.", "",
+    diverse = selection.get("suite_profile") == DIVERSITY_MODE
+    policies = DIVERSITY_POLICIES if diverse else POLICIES
+    primary = DIVERSITY_PRIMARY if diverse else PRIMARY
+    contrasts = DIVERSITY_CONTRASTS if diverse else CONTRASTS
+    title = "FEDOT diversity-aware shortlisting benchmark" if diverse else "FEDOT finalist confirmation benchmark"
+    lines = [f"# {title}", "", f"Selection SHA-256 `{receipt}`.", "",
              "Each policy received 330 seconds per trial. F1 is weighted on the 0–1 scale. Cells with two statistics "
              "show the mean followed by the median. Invalid timing remains in the terminal record and is excluded "
              "from summaries. A completed confirmation is one held-out development evaluation."]
-    intervals = {}
+    intervals, all_trials = {}, []
     for dataset, split in splits.items():
         frozen, heldout = selection["datasets"][dataset], scores[dataset]
         parts = split.manifest["splits"]
@@ -141,7 +245,7 @@ def report(selection, receipt, splits, scores, predictions):
                       f"{len(parts['confirmation'])} confirmation rows, and {len(parts['test'])} holdout rows."])
         starter = frozen["starter"]["graph_id"]
         trial_runs, trial_f1, pairs = [], [], []
-        arms = (*POLICIES, "provisional")
+        arms = (*policies, "provisional")
         graph_f1 = {gid: row.get("independent_test_f1") for gid, row in heldout["graphs"].items()}
         for trial in TRIALS:
             runs = {arm: frozen["runs"][f"{arm}-{trial}.json"] for arm in arms}
@@ -150,23 +254,35 @@ def report(selection, receipt, splits, scores, predictions):
             trial_runs.append(runs)
             pairs.append(pair)
             trial_f1.append({arm: graph_f1.get(gid) for arm, gid in pair.items()} | {"starter": graph_f1[starter]})
-        comparable = [pair for pair in pairs if pair["confirmation"] is not None and pair["provisional"] is not None]
-        changed = sum(pair["confirmation"] != pair["provisional"] for pair in comparable)
-        lines.append(f"Confirmation chose a different graph from the provisional CV choice in {changed} of "
-                     f"{len(comparable)} comparable trials.")
-        write_summaries(lines, trial_runs, trial_f1, graph_f1[starter])
-        write_trial_work(lines, trial_runs, trial_f1, heldout["groups"])
-        intervals[dataset] = write_contrasts(lines, trial_f1, pairs, heldout, predictions[dataset], starter)
+        if not diverse:
+            comparable = [pair for pair in pairs if pair["confirmation"] is not None and pair["provisional"] is not None]
+            changed = sum(pair["confirmation"] != pair["provisional"] for pair in comparable)
+            lines.append(f"Confirmation chose a different graph from the provisional CV choice in {changed} of "
+                         f"{len(comparable)} comparable trials.")
+        write_summaries(lines, trial_runs, trial_f1, graph_f1[starter], policies=policies)
+        write_trial_work(lines, trial_runs, trial_f1, heldout["groups"], policies=policies)
+        if diverse:
+            write_diversity(lines, trial_runs, pairs, predictions[dataset], starter)
+            all_trials.extend(trial_runs)
+        intervals[dataset] = write_contrasts(lines, trial_f1, pairs, heldout, predictions[dataset], starter,
+                                             primary=primary, contrasts=contrasts, family_size=8 if diverse else 6)
         for gid, row in heldout["graphs"].items():
             if error := row.get("error"):
                 message = error["message"].replace("\n", " ")
                 lines.append(f"- Held-out graph `{gid}` failed during {error['stage']} ({message}).")
 
+    if diverse:
+        write_work_totals(lines, all_trials)
     lines.extend(["", "## Reliability decision", "",
                   "Bootstrap intervals use 10,000 shared paired-trial and group draws with seed 104729. Two-sided "
-                  "intervals use linear percentiles at 0.05 / (2 × 6) and its complement across six primary comparisons.", ""])
-    for name in PRIMARY:
-        gain = "reliable gain" if all(intervals[key].get(name, (0, 0))[0] > 0 for key in splits) else "unestablished"
+                  "intervals use linear percentiles at " + ("0.05 / (2 × 8) and its complement across eight" if diverse else
+                                                           "0.05 / (2 × 6) and its complement across six") + " primary comparisons.", ""])
+    for name in primary:
+        gain = "unestablished"
+        if all(intervals[key].get(name, (0, 0))[0] > 0 for key in splits):
+            gain = "reliable gain"
+        elif diverse and all(intervals[key].get(name, (0, 0))[1] < 0 for key in splits):
+            gain = "reliable decrease"
         lines.append(f"- {name} **{gain}** across both datasets.")
     return "\n".join(lines) + "\n"
 

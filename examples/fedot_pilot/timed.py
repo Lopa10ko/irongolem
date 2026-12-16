@@ -438,14 +438,15 @@ def run_file(suite, dataset, driver, seed):
 
 
 def finalist_window(dataset, arm, trial, restart):
-    from cv_data import FINALIST_DATASETS
+    from cv_data import DIVERSITY_MODE, FINALIST_MODE, finalist_mode
 
-    require(dataset in FINALIST_DATASETS and arm in ("confirmation", "rust", "golem")
+    shared = {FINALIST_MODE: "confirmation", DIVERSITY_MODE: "shared"}.get(finalist_mode(dataset))
+    require(shared is not None and arm in (shared, "rust", "golem")
             and type(trial) is int and 1 <= trial <= 10 and type(restart) is int and 1 <= restart <= 5,
             "Invalid finalist window identity")
     return {"dataset": dataset, "arm": arm, "trial": trial, "restart": restart,
             "driver": "golem" if arm == "golem" else "rust", "seed": 5 * (trial - 1) + restart,
-            "time_budget_ns": (90 if arm != "confirmation" and restart == 5 else 60) * NANOSECOND}
+            "time_budget_ns": (90 if arm != shared and restart == 5 else 60) * NANOSECOND}
 
 
 def validate_window(window):
@@ -457,10 +458,17 @@ def validate_window(window):
 
 
 def finalist_driver_window(journal, manifest, driver, *, seed=None):
+    from cv_data import DIVERSITY_MODE, FINALIST_MODE, finalist_mode
+
     inputs_path = journal.path.with_name("run-inputs.json") if journal is not None else None
     inputs = read_json(inputs_path) if inputs_path is not None and inputs_path.exists() else {}
     window = inputs.get("window")
-    if manifest.get("suite_profile") != "finalist_confirmation":
+    expected_mode = finalist_mode(manifest.get("dataset_id"))
+    mode = manifest.get("suite_profile")
+    if expected_mode is not None or mode in (FINALIST_MODE, DIVERSITY_MODE):
+        require(mode == expected_mode and journal is not None,
+                "Finalist split requires its assigned profile and timed window")
+    else:
         require(window is None, "Finalist window requires the finalist profile")
         return None
     validate_window(window)
@@ -484,16 +492,18 @@ def window_file(suite, window):
 
 
 def _window_inputs(suite, pin, window, host_sha):
+    from cv_data import finalist_mode
     from frozen_data import FrozenSplit
 
     validate_window(window)
+    mode = finalist_mode(window["dataset"])
     budget_field = "control_time_budget_ns" if window["time_budget_ns"] == 90 * NANOSECOND else "time_budget_ns"
-    require(pin["mode"] == "finalist_confirmation" and window["dataset"] in pin["datasets"]
+    require(pin["mode"] == mode and window["dataset"] in pin["datasets"]
             and window["seed"] in pin["seeds"]
             and window["time_budget_ns"] == pin[budget_field],
             "Finalist window disagrees with the pinned suite policy")
     split = FrozenSplit(suite / window["dataset"] / "development" / "split.json").manifest
-    require(split["dataset_id"] == window["dataset"] and split["suite_profile"] == "finalist_confirmation"
+    require(split["dataset_id"] == window["dataset"] and split["suite_profile"] == mode
             and split["policy_sha256"] == sha((suite / "policy.json").read_bytes()),
             "Finalist split differs from the pinned window")
     driver, seed = window["driver"], window["seed"]

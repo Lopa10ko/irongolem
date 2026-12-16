@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import time
+from itertools import combinations
 from pathlib import Path
 
 from timed import Journal, read_events, read_json, require, sha, supervise, write_json
@@ -30,7 +31,13 @@ def rank(row):
     return row["fitness"], row["restart"], row["id"]
 
 
-def shortlist(runs, starter, starter_vector, order):
+def disagreement(left, right):
+    return sum(a != b for a, b in zip(left, right, strict=True))
+
+
+def shortlist(runs, starter, starter_vector, order, *, arm=None):
+    require(arm in (None, "existing", "diversity"), "Unknown shortlist arm")
+    starter_vector = bytes(starter_vector)
     representatives = {}
     for restart, run in enumerate(runs, 1):
         if not run["timed"]["valid"]:
@@ -39,13 +46,41 @@ def shortlist(runs, starter, starter_vector, order):
             if "fitness" not in row:
                 continue
             vector = prediction_vector(row, order)
-            if vector == bytes(starter_vector):
+            if vector == starter_vector:
                 continue
             choice = selected_row(row, restart)
             if vector not in representatives or rank(choice) < rank(representatives[vector]):
                 representatives[vector] = choice | {"prediction_sha256": sha(vector)}
-    return [starter | {"prediction_sha256": sha(bytes(starter_vector))},
-            *sorted(representatives.values(), key=rank)[:3]]
+    starter = starter | {"prediction_sha256": sha(starter_vector)}
+    ranked = sorted(representatives, key=lambda vector: rank(representatives[vector]))
+    if arm is None:
+        return [starter, *(representatives[vector] for vector in ranked[:3])]
+    selected = list(range(min(3, len(ranked))))
+    if arm == "diversity" and ranked:
+        selected = [0]
+        remaining = list(range(1, min(10, len(ranked))))
+        while remaining and len(selected) < 3:
+            compared = [starter_vector, *(ranked[index] for index in selected)]
+            best = max(remaining, key=lambda index: min(disagreement(ranked[index], vector) for vector in compared))
+            selected.append(best)
+            remaining.remove(best)
+    rows = [starter | {"cv_rank": 0, "cv_disagreements": []}]
+    earlier = [starter_vector]
+    for index in sorted(selected):
+        vector = ranked[index]
+        rows.append(representatives[vector] | {"cv_rank": index+1,
+                                               "cv_disagreements": [disagreement(vector, other) for other in earlier]})
+        earlier.append(vector)
+    return rows
+
+
+def confirmation_metrics(short, outcome, cv_rows):
+    rows = short["candidates"]
+    successful = [bytes(row["labels"]) for row in outcome["outcomes"] if "fitness" in row]
+    return {"shortlist_graphs": [row["graph_id"] for row in rows],
+            "cv_disagreements": [count/cv_rows for row in rows for count in row["cv_disagreements"]],
+            "reserve_disagreements": [disagreement(a, b)/len(a) for a, b in combinations(successful, 2)],
+            "distinct_predictions": len(set(successful))}
 
 
 def checked_json(path, expected):
@@ -57,7 +92,7 @@ def checked_json(path, expected):
 def shortlist_worker(inputs, journal):
     runs = [checked_json(item["path"], item["sha256"]) for item in inputs["windows"]]
     require(len(runs) == 5, "Confirmation requires five search windows")
-    rows = shortlist(runs, inputs["starter"], inputs["starter_vector"], inputs["order"])
+    rows = shortlist(runs, inputs["starter"], inputs["starter_vector"], inputs["order"], arm=inputs.get("arm"))
     journal.emit("shortlist", candidates=rows)
 
 
@@ -65,12 +100,14 @@ def confirmation_worker(inputs, journal):
     from evaluator import DeadlineReached, Evaluator
     from finalist_data import open_confirmation
 
+    phase = None
     if inputs.get("phase"):
-        phase = inputs["phase"]
-        checked_json(phase["path"], phase["sha256"])
+        receipt = inputs["phase"]
+        phase = checked_json(receipt["path"], receipt["sha256"])
     evaluator = Evaluator(inputs["fedot_root"], inputs["golem_root"],
                           os.environ["IRONGOLEM_TIMED_CACHE"], inputs["split"], branching=True)
     from cv_benchmark import timed_environment
+    from cv_data import DIVERSITY_MODE
     from dag_evaluator import DagExecution
     from threadpoolctl import threadpool_info
 
@@ -80,6 +117,19 @@ def confirmation_worker(inputs, journal):
     manifest = evaluator.frozen.manifest
     require(manifest["frozen_split_sha256"] == inputs["split_sha256"],
             "Confirmation split changed before reserve access")
+    identity = inputs.get("identity")
+    if manifest.get("suite_profile") == DIVERSITY_MODE:
+        require(identity is not None and phase is not None, "Diversity confirmation requires a frozen shortlist")
+        dataset, trial, arm = (identity[key] for key in ("dataset", "trial", "arm"))
+        key = f"{dataset}/{trial}/{arm}"
+        bound = inputs["shortlist"]
+        require(dataset == manifest["dataset_id"] and arm in ("existing", "diversity")
+                and phase["shortlists"].get(key) == bound["sha256"], "Confirmation identity differs from frozen shortlist")
+        short = checked_json(bound["path"], bound["sha256"])
+        require(short["identity"] == identity and short["candidates"] == inputs["candidates"],
+                "Confirmation input differs from frozen shortlist")
+    else:
+        require(identity is None, "Confirmation identity requires the diversity profile")
     if inputs.get("runtime") is not None:
         require(timed_environment(evaluator.manifest, "finalist confirmation") == inputs["runtime"],
                 "Confirmation runtime differs from live parity")

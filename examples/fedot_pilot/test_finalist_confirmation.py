@@ -3,10 +3,38 @@ import sys
 import unittest
 from pathlib import Path
 
-from finalist_confirmation import confirmation_result, fold_order, shortlist
+from finalist_confirmation import confirmation_metrics, confirmation_result, fold_order, shortlist
 
 
 class ConfirmationTests(unittest.TestCase):
+    def test_diversity_ranks_vectors_inside_the_first_ten_then_restores_cv_order(self):
+        def evaluation(index, labels, fitness=None):
+            return {"id": index, "graph_id": f"g{index}", "fitness": -.9 + .01*index if fitness is None else fitness,
+                    "folds": [{"labels": list(map(int, labels))}]}
+
+        patterns = ["100000", "010000", "001000", "000100", "000010", "000001", "110000",
+                    "111100", "001111", "110011", "011111"]
+        starter = {"id": 0, "graph_id": "starter", "fitness": -.2}
+        runs = [{"timed": {"valid": True}, "evaluations": [evaluation(i, pattern) for i, pattern in enumerate(patterns, 1)]},
+                {"timed": {"valid": True}, "evaluations": [evaluation(0, patterns[0], -.89),
+                                                               evaluation(1, "000000", -.2)]},
+                {"timed": {"valid": False}, "evaluations": [evaluation(0, "111111", -1.)]}]
+        existing = shortlist(runs, starter, [0]*6, range(6), arm="existing")
+        diverse = shortlist(runs, starter, [0]*6, range(6), arm="diversity")
+        self.assertEqual([row["graph_id"] for row in existing], ["starter", "g1", "g2", "g3"])
+        self.assertEqual([row["graph_id"] for row in diverse], ["starter", "g1", "g8", "g9"])
+        self.assertEqual([row["cv_rank"] for row in diverse], [0, 1, 8, 9])
+        self.assertEqual([row["cv_disagreements"] for row in diverse], [[], [1], [4, 3], [4, 5, 4]])
+        self.assertEqual(diverse[1]["restart"], 1)
+
+    def test_diversity_allows_an_empty_or_short_candidate_pool(self):
+        starter = {"id": 0, "graph_id": "starter", "fitness": -.2}
+        row = {"id": 1, "graph_id": "other", "fitness": -.1, "folds": [{"labels": [1, 0]}]}
+        self.assertEqual(len(shortlist([], starter, [0, 0], range(2), arm="diversity")), 1)
+        runs = [{"timed": {"valid": True}, "evaluations": [row]}]
+        self.assertEqual([candidate["graph_id"] for candidate in shortlist(
+            runs, starter, [0, 0], range(2), arm="diversity")], ["starter", "other"])
+
     def test_prediction_deduplication_and_cross_restart_ties(self):
         def evaluation(index, graph, fitness, labels):
             return {"id": index, "graph_id": graph, "fitness": fitness,
@@ -58,12 +86,22 @@ class ConfirmationTests(unittest.TestCase):
         self.assertEqual(result["counts"]["late"], 1)
         self.assertTrue(result["counts"]["fallback"])
 
+    def test_confirmation_metrics_exclude_failed_and_count_identical_reserve_vectors_once(self):
+        short = {"candidates": [{"graph_id": f"g{i}", "cv_disagreements": [i]*i} for i in range(4)]}
+        outcome = {"outcomes": [{"fitness": -.5, "labels": [0, 0]}, {"fitness": -.5, "labels": [0, 0]},
+                                 {"error": {"stage": "confirmation"}}, {"fitness": -.8, "labels": [0, 1]}]}
+        self.assertEqual(confirmation_metrics(short, outcome, 4), {
+            "shortlist_graphs": ["g0", "g1", "g2", "g3"],
+            "cv_disagreements": [.25, .5, .5, .75, .75, .75],
+            "reserve_disagreements": [0., .5, .5], "distinct_predictions": 2,
+        })
+
 
 def rehearse(args):
     import numpy as np
     from sklearn import __version__
 
-    from cv_data import load_pins
+    from cv_data import DIVERSITY_DATASETS, DIVERSITY_MODE, load_pins
     from finalist_confirmation import ALLOWANCE_NS, confirmation_record, run_stage, shortlist_record
     from frozen_data import FrozenSplit, digest, json_bytes, write_sealed_split
     from graph_catalogue import build_catalogue
@@ -82,17 +120,22 @@ def rehearse(args):
     reserve = root / "rehearsal-reserve"
     for dataset, pin in load_pins(args.pins).items():
         folder = root / dataset
+        arm = "diversity" if dataset in DIVERSITY_DATASETS else None
         train, reserved = (pin["partition_sizes"][key] for key in ("search", "confirmation"))
-        width, classes = pin["encoded_predictors"], len(pin["class_map"])
+        width = (pin["encoding"] if arm else pin)["encoded_predictors"]
+        classes = len(pin["class_map"])
         n = train + reserved + classes
         targets = np.arange(n) % classes
         x = rng.normal(size=(n, width))
         x[:, 0] += targets / classes
         fit, validation = list(range(train)), list(range(train, train+reserved))
+        metadata = {"dataset_id": dataset, "n_rows": n, "n_features": width, "n_classes": classes,
+                    "scikit_learn": __version__}
+        if arm:
+            metadata["suite_profile"] = DIVERSITY_MODE
         split_path = write_sealed_split(folder, x, targets, {
             "development": fit, "confirmation": validation, "test": list(range(train+reserved, n)),
-        }, {"dataset_id": dataset, "n_rows": n, "n_features": width, "n_classes": classes,
-            "scikit_learn": __version__}, reserve=reserve / dataset, holdout=root / "rehearsal-test" / dataset)
+        }, metadata, reserve=reserve / dataset, holdout=root / "rehearsal-test" / dataset)
         split = FrozenSplit(split_path)
         shared = {"id": 0, "graph_id": starter, "fitness": -.1}
         rows = [targets[:train].copy() for _ in range(4)]
@@ -107,14 +150,23 @@ def rehearse(args):
             write_json(path, {"timed": {"valid": True}, "evaluations": scored})
             windows.append({"path": str(path), "sha256": digest(path)})
         inputs = {"windows": windows, "starter": shared, "starter_vector": rows[0], "order": fit}
+        if arm:
+            inputs["arm"] = arm
         run_stage(folder / "shortlist", "shortlist", inputs, ALLOWANCE_NS)
-        expected = shortlist([{"timed": {"valid": True}, "evaluations": scored}], shared, rows[0], fit)
+        expected = shortlist([{"timed": {"valid": True}, "evaluations": scored}], shared, rows[0], fit, arm=arm)
         short = shortlist_record(folder / "shortlist", expected)
         assert len(short["candidates"]) == 4 and short["remaining_ns"] > 0, short
         inputs = {"candidates": short["candidates"], "reserve_root": str(reserve),
                   "split": str(split.path), "split_sha256": split.manifest["frozen_split_sha256"],
                   "catalogue": str(catalogue_path), "catalogue_sha256": digest(catalogue_path),
                   "fedot_root": str(args.fedot_root), "golem_root": str(args.golem_root)}
+        if arm:
+            identity = {"dataset": dataset, "trial": 1, "arm": arm, "shared_sha256": windows[0]["sha256"]}
+            result_path, phase_path = folder / "shortlist.json", folder / "shortlists.json"
+            write_json(result_path, short | {"identity": identity})
+            write_json(phase_path, {"shortlists": {f"{dataset}/1/{arm}": digest(result_path)}})
+            inputs.update(identity=identity, shortlist={"path": str(result_path), "sha256": digest(result_path)},
+                          phase={"path": str(phase_path), "sha256": digest(phase_path)})
         run_stage(folder / "confirmation", "confirmation", inputs, short["remaining_ns"])
         actual = confirmation_record(short, folder / "confirmation", shared, split.manifest)
         write_json(folder / "terminal.json", actual)

@@ -128,7 +128,20 @@ pub fn timed_profile(manifest: &Value) -> bool {
 }
 
 pub fn finalist_profile(manifest: &Value) -> bool {
-    manifest["suite_profile"] == "finalist_confirmation"
+    matches!(
+        manifest["suite_profile"].as_str(),
+        Some("finalist_confirmation" | "diversity_shortlisting")
+    )
+}
+
+fn finalist_profile_for_dataset(dataset: &Value) -> Option<(&'static str, &'static str)> {
+    match dataset.as_str()? {
+        "uci-cmc" | "uci-deterding-vowel" => Some(("finalist_confirmation", "confirmation")),
+        "uci-emg-gestures" | "uci-mice-protein-expression" => {
+            Some(("diversity_shortlisting", "shared"))
+        }
+        _ => None,
+    }
 }
 
 fn finalist_budget(window: &Value, dataset: &Value, seed: u64) -> Option<u64> {
@@ -138,14 +151,14 @@ fn finalist_budget(window: &Value, dataset: &Value, seed: u64) -> Option<u64> {
     let restart = window["restart"]
         .as_u64()
         .filter(|restart| (1..=5).contains(restart))?;
+    let (_, shared) = finalist_profile_for_dataset(dataset)?;
     let budget = match window["arm"].as_str()? {
-        "confirmation" => TIME_BUDGET_NS,
+        arm if arm == shared => TIME_BUDGET_NS,
         "rust" if restart == 5 => 90_000_000_000,
         "rust" => TIME_BUDGET_NS,
         _ => return None,
     };
     (window.as_object()?.len() == 7
-        && matches!(dataset.as_str(), Some("uci-cmc" | "uci-deterding-vowel"))
         && window["dataset"] == *dataset
         && window["driver"] == "rust"
         && window["seed"] == seed
@@ -159,6 +172,13 @@ pub fn finalist_window(
     manifest: &Value,
     seed: Option<u64>,
 ) -> Result<Option<Value>, String> {
+    let expected =
+        finalist_profile_for_dataset(&manifest["dataset_id"]).map(|(profile, _)| profile);
+    if (expected.is_some() || finalist_profile(manifest))
+        && manifest["suite_profile"].as_str() != expected
+    {
+        return Err("Finalist split dataset does not match the profile".into());
+    }
     let mut inputs = Value::Null;
     if journal.is_some() {
         let directory = std::env::var_os("IRONGOLEM_TIMED_DIR").ok_or("Missing timed directory")?;
@@ -356,6 +376,29 @@ mod tests {
         assert_eq!(finalist_budget(&window, &dataset, 50), Some(TIME_BUDGET_NS));
         window["driver"] = json!("golem");
         assert_eq!(finalist_budget(&window, &dataset, 50), None);
+    }
+
+    #[test]
+    fn diversity_shared_window_has_its_own_profile_and_60_seconds() {
+        let dataset = json!("uci-emg-gestures");
+        let mut window = json!({"dataset": dataset, "arm": "shared", "trial": 10, "restart": 5,
+                                "driver": "rust", "seed": 50, "time_budget_ns": TIME_BUDGET_NS});
+        assert_eq!(finalist_budget(&window, &dataset, 50), Some(TIME_BUDGET_NS));
+        window["arm"] = json!("confirmation");
+        assert_eq!(finalist_budget(&window, &dataset, 50), None);
+        window["arm"] = json!("rust");
+        assert_eq!(finalist_budget(&window, &dataset, 50), None);
+        window["time_budget_ns"] = json!(90_000_000_000_u64);
+        assert_eq!(finalist_budget(&window, &dataset, 50), Some(90_000_000_000));
+
+        let mut manifest =
+            json!({"dataset_id": dataset, "suite_profile": "diversity_shortlisting"});
+        assert!(finalist_window(None, &manifest, None).unwrap().is_none());
+        assert!(finalist_window(None, &manifest, Some(50)).is_err());
+        manifest["suite_profile"] = json!("finalist_confirmation");
+        assert!(finalist_window(None, &manifest, None).is_err());
+        manifest["suite_profile"] = Value::Null;
+        assert!(finalist_window(None, &manifest, None).is_err());
     }
 
     #[test]

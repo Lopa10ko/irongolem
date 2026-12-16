@@ -14,8 +14,8 @@ from branching_benchmark import (
     winner_of, write_record,
 )
 from cv_data import (
-    CATALOGUE_SHA256, CV_PROFILE, DATASETS, DISTINCT_DATASETS, DISTINCT_POLICY, FIT_BUDGET,
-    FINALIST_DATASETS, FOLD_COUNT, GOLEM_POLICY, PIN_DIR, TIMED_DATASETS, cv_folds, load_pins, prepare_suite, read_policy,
+    CATALOGUE_SHA256, CV_PROFILE, DATASETS, DISTINCT_DATASETS, DISTINCT_POLICY, DIVERSITY_DATASETS,
+    FINALIST_DATASETS, FIT_BUDGET, FOLD_COUNT, GOLEM_POLICY, PIN_DIR, TIMED_DATASETS, cv_folds, load_pins, prepare_suite, read_policy,
     row_hash, sha,
 )
 from evaluator import Evaluator, FEDOT_REVISION, FIT_SEED, GOLEM_REVISION, THREAD_VARS
@@ -25,6 +25,7 @@ from graph_catalogue import canonical_id, parse_catalogue
 SCHEDULE = {f"{driver}-{seed}.json": (driver, seed) for seed in SEEDS for driver in DRIVERS}
 ENVIRONMENT = ("host", "python", "python_executable", "dependencies", "fedot_source", "golem_source")
 LIMITS = ("evaluation_limit", "generation_limit")
+RESERVED_DATASETS = FINALIST_DATASETS + DIVERSITY_DATASETS
 REFITS = "test-refits.json"
 PREDICTIONS = "test-predictions.json"
 SCORES = "test-results.json"
@@ -337,10 +338,10 @@ def verify_parity(args):
     split = FrozenSplit(args.development / "split.json")
     manifest = split.manifest
     dataset = manifest["dataset_id"]
-    if dataset not in (*TIMED_DATASETS, *FINALIST_DATASETS):
+    datasets = next((cohort for cohort in (TIMED_DATASETS, FINALIST_DATASETS, DIVERSITY_DATASETS) if dataset in cohort), ())
+    if not datasets:
         verify_live(args)
         return
-    datasets = FINALIST_DATASETS if dataset in FINALIST_DATASETS else TIMED_DATASETS
     work = args.development.resolve().parent
     suite = work.parent
     require(all(not (suite / key / "sealed").exists() for key in datasets),
@@ -570,7 +571,7 @@ def open_labels(directory, dataset, manifest):
     require(sha(payload) == manifest["partition_sha256"]["test_labels"], f"{dataset} holdout label fingerprint changed")
     with np.load(io.BytesIO(payload), allow_pickle=False) as arrays:
         require(np.array_equal(arrays["rows"], manifest["splits"]["test"]), f"{dataset} holdout label rows changed")
-        return arrays["targets"], arrays["groups"] if dataset in ("har", *FINALIST_DATASETS) else None
+        return arrays["targets"], arrays["groups"] if dataset in ("har", *RESERVED_DATASETS) else None
 
 
 def validate_targets(targets, groups, dataset, manifest):
@@ -578,7 +579,7 @@ def validate_targets(targets, groups, dataset, manifest):
     classes = manifest["n_classes"]
     require(labels_valid(targets, row_count, classes) and set(targets) == set(range(classes)),
             f"Invalid {dataset} test targets")
-    if dataset in ("har", *FINALIST_DATASETS):
+    if dataset in ("har", *RESERVED_DATASETS):
         minimum = 1 if dataset == "har" else 0
         valid_groups = isinstance(groups, list) and len(groups) == row_count and all(
             type(group) is int and group >= minimum for group in groups
@@ -590,7 +591,7 @@ def validate_targets(targets, groups, dataset, manifest):
 
 def refit_rows(manifest):
     splits = manifest["splits"]
-    if manifest["dataset_id"] in FINALIST_DATASETS:
+    if manifest["dataset_id"] in RESERVED_DATASETS:
         return sorted(splits["development"] + splits["confirmation"])
     return splits["development"]
 
@@ -616,10 +617,10 @@ def score_frozen(args, selection, receipt, splits, catalogue, holdout_root, *, r
             evaluator = evaluators[dataset] = Evaluator(args.fedot_root, args.golem_root, cache, split.path,
                                                         branching=True)
             require(evaluator.frozen.manifest == split.manifest, f"{dataset} split changed during scorer startup")
-            if dataset in (*TIMED_DATASETS, *FINALIST_DATASETS):
+            if dataset in (*TIMED_DATASETS, *RESERVED_DATASETS):
                 require(timed_environment(evaluator.manifest, f"{dataset} scorer") == selection["datasets"][dataset]["runtime"],
                         f"{dataset} scorer differs from the pinned runtime")
-            if dataset in FINALIST_DATASETS:
+            if dataset in RESERVED_DATASETS:
                 require(read_confirmation is not None, "Finalist refits require the reserved development input")
                 reserved = split.manifest["splits"]["confirmation"]
                 features, targets = read_confirmation(split.manifest)
@@ -769,7 +770,7 @@ def verified_scores(suite, selection, receipt, splits):
 
 
 def paired_bounds(targets, predictions, starter, paired, *, groups=None, replicates=10000,
-                  contrasts=STARTER_CONTRASTS, two_sided=False):
+                  contrasts=STARTER_CONTRASTS, two_sided=False, family_size=6):
     import numpy as np
 
     labels = np.asarray(targets)
@@ -808,7 +809,7 @@ def paired_bounds(targets, predictions, starter, paired, *, groups=None, replica
         sampled[driver] = np.take_along_axis(scores, sampled_graphs, axis=1)
     effects = {name: (sampled[left] - sampled[right]).mean(axis=1) for name, (left, right) in contrasts.items()}
     if two_sided:
-        tail = 0.05 / (2 * 6)
+        tail = 0.05 / (2 * family_size)
         return {name: tuple(np.quantile(effect, (tail, 1 - tail), method="linear").tolist())
                 for name, effect in effects.items()}
     return {name: float(np.quantile(effect, 0.0125, method="linear")) for name, effect in effects.items()}

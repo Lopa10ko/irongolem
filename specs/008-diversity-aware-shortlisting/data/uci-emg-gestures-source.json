@@ -1,0 +1,315 @@
+{
+  "archive_filename": "uci-emg-gestures.zip",
+  "archive_sha256": "e82247b6478e5a1c5ad621c1f2cc1bb878547c51f01f4e6226abb2a4819ce4ee",
+  "archive_url": "https://archive.ics.uci.edu/static/public/481/emg+data+for+gestures.zip",
+  "citation": "Krilova, Kastalskiy, Kazantsev, Makarov, and Lobov (2018)",
+  "class_counts": {
+    "confirmation": {
+      "0": 48,
+      "1": 48,
+      "2": 48,
+      "3": 48,
+      "4": 48,
+      "5": 48
+    },
+    "fold_0": {
+      "0": 40,
+      "1": 40,
+      "2": 40,
+      "3": 40,
+      "4": 40,
+      "5": 40
+    },
+    "fold_1": {
+      "0": 40,
+      "1": 40,
+      "2": 40,
+      "3": 40,
+      "4": 40,
+      "5": 40
+    },
+    "fold_2": {
+      "0": 32,
+      "1": 32,
+      "2": 32,
+      "3": 32,
+      "4": 32,
+      "5": 32
+    },
+    "fold_3": {
+      "0": 32,
+      "1": 32,
+      "2": 32,
+      "3": 32,
+      "4": 32,
+      "5": 32
+    },
+    "fold_4": {
+      "0": 32,
+      "1": 32,
+      "2": 32,
+      "3": 32,
+      "4": 32,
+      "5": 32
+    },
+    "search": {
+      "0": 176,
+      "1": 176,
+      "2": 176,
+      "3": 176,
+      "4": 176,
+      "5": 176
+    },
+    "test": {
+      "0": 64,
+      "1": 64,
+      "2": 64,
+      "3": 64,
+      "4": 64,
+      "5": 64
+    }
+  },
+  "class_map": {
+    "1": 0,
+    "2": 1,
+    "3": 2,
+    "4": 3,
+    "5": 4,
+    "6": 5
+  },
+  "class_names": [
+    "hand at rest",
+    "hand clenched in a fist",
+    "wrist flexion",
+    "wrist extension",
+    "radial deviation",
+    "ulnar deviation"
+  ],
+  "dataset": "uci-emg-gestures",
+  "duplicate_groups_with_conflicting_labels": 0,
+  "duplicate_predictor_groups": 0,
+  "effective_group_count": 36,
+  "encoding": {
+    "channel_columns_zero_based": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "class_column_zero_based": 9,
+    "encoded_predictors": 8,
+    "max_windows_per_class_per_recording": 4,
+    "sample_window_rows": 64,
+    "source_amplitude_multiplier": 100000,
+    "statistic": "Mean absolute amplitude in source units multiplied by 100000, computed as exact integer absolute-sample sum / 64.",
+    "window_choice": "Take full non-overlapping 64-row windows within each maximal run of retained source label. For each recording and class, index the ascending list of M windows at floor(j*(M-1)/max(1,K-1)) for j in 0..K-1, K=min(4,M)."
+  },
+  "excluded_unlabelled_trailing_rows": {
+    "EMG_data_for_gestures-master/34/1_raw_data_10-51_07.04.16.txt": [
+      79764
+    ]
+  },
+  "group_counts": {
+    "confirmation": 6,
+    "search": 22,
+    "test": 8,
+    "validation_folds": [
+      5,
+      5,
+      4,
+      4,
+      4
+    ]
+  },
+  "group_definition": "Participant directory ID. Union participants linked by exact model predictors and label each component by its smallest participant ID.",
+  "group_ids": {
+    "confirmation": [
+      11,
+      14,
+      20,
+      28,
+      29,
+      31
+    ],
+    "search": [
+      1,
+      3,
+      4,
+      5,
+      6,
+      7,
+      12,
+      13,
+      16,
+      17,
+      18,
+      19,
+      22,
+      24,
+      25,
+      26,
+      27,
+      32,
+      33,
+      34,
+      35,
+      36
+    ],
+    "test": [
+      2,
+      8,
+      9,
+      10,
+      15,
+      21,
+      23,
+      30
+    ],
+    "validation_folds": [
+      [
+        6,
+        12,
+        18,
+        32,
+        34
+      ],
+      [
+        7,
+        19,
+        22,
+        26,
+        35
+      ],
+      [
+        3,
+        4,
+        5,
+        17
+      ],
+      [
+        13,
+        24,
+        33,
+        36
+      ],
+      [
+        1,
+        16,
+        25,
+        27
+      ]
+    ]
+  },
+  "license": "CC BY 4.0",
+  "members_sha256": {
+    "EMG_data_for_gestures-master/01/1_raw_data_13-12_22.03.16.txt": "fefe876b6514eab85f1fb4bcd6100470c024daa83a75022b1fad275ffe5e7f33",
+    "EMG_data_for_gestures-master/01/2_raw_data_13-13_22.03.16.txt": "f531f64db33c786650e8bb353f5bedd57a7fa431ae1585f22b6fb7668d9d9537",
+    "EMG_data_for_gestures-master/02/1_raw_data_14-19_22.03.16.txt": "be6e139d6ef74c9e047808016f219642d233f87c13405c0de21662515f337087",
+    "EMG_data_for_gestures-master/02/2_raw_data_14-21_22.03.16.txt": "d15f973a9f4f3cfd4b9e9b32e3f357797588522a949c1394bce3ca57d8a781fb",
+    "EMG_data_for_gestures-master/03/1_raw_data_09-32_11.04.16.txt": "c4f7b26af6019b4fa54a0d6f75c337947d40152bd9e3cb02a8c69beecbf14178",
+    "EMG_data_for_gestures-master/03/2_raw_data_09-34_11.04.16.txt": "106ad0cbb9d05986155087eb8ff05866b6215c6b411fe03c678305a98d885a7c",
+    "EMG_data_for_gestures-master/04/1_raw_data_18-02_24.04.16.txt": "fa9a31faf6568cd4ed5b9af5b44498897c6aa379a4558afe4e2b29f41bc01323",
+    "EMG_data_for_gestures-master/04/2_raw_data_18-03_24.04.16.txt": "8e56af815e61dc23f54af3a9098f2fd8c8fce63dde17cf190c6fb59a0917628e",
+    "EMG_data_for_gestures-master/05/1_raw_data_10-28_30.03.16.txt": "c6dddcd8fea8000872ed5d09a571cd55f547494265c6286383ed2853b625ff53",
+    "EMG_data_for_gestures-master/05/2_raw_data_10-29_30.03.16.txt": "d47884cdb251e0f5eecc6a0d6c517a184bc18862ba9357f8c91f2fe032e4e30c",
+    "EMG_data_for_gestures-master/06/1_raw_data_10-38_11.04.16.txt": "6fef5295840bfc17b90a38fb2145b78bd78d6376bb697e430eedb8188b97ab71",
+    "EMG_data_for_gestures-master/06/2_raw_data_10-40_11.04.16.txt": "8ba55a1b25f785dbe162c0b745d1c8c3856d7284a5afefc26271786378d80b8b",
+    "EMG_data_for_gestures-master/07/1_raw_data_18-48_22.03.16.txt": "10185e6882ecd2f17d6f887212743ca07af8d8e8ae0eb01111e848862dc5cc22",
+    "EMG_data_for_gestures-master/07/2_raw_data_18-50_22.03.16.txt": "4bebb1a44b9567761d452c2c13f99e83d65ab5313fe6342085707e5e55bb577b",
+    "EMG_data_for_gestures-master/08/1_raw_data_12-14_23.03.16.txt": "061fad1aaa65149824667313390ed338b370a91695dcf492bf3b2ab4f739b2e0",
+    "EMG_data_for_gestures-master/08/2_raw_data_12-16_23.03.16.txt": "f9327d9197f2e9d86e3f657136ce97faf9d287a5537ddd76a58759df1930c20d",
+    "EMG_data_for_gestures-master/09/1_raw_data_12-41_23.03.16.txt": "71e5d223992b71bb20cfa712a76f3be9af9ba9faa1a41b426486305334124723",
+    "EMG_data_for_gestures-master/09/2_raw_data_12-43_23.03.16.txt": "0475780d66628da0d6fafa183c69cfbf37629eff9acda25765dd08e16ba04ffa",
+    "EMG_data_for_gestures-master/10/1_raw_data_11-08_21.03.16.txt": "873e22aa9dbf56a92beb686ce19826e8633571f8ceb0024bc193f4a5ae87e38d",
+    "EMG_data_for_gestures-master/10/2_raw_data_11-10_21.03.16.txt": "a34dffc14e1f6f55f819039411cacefc671700811a8b0a73ff60a713c15747e6",
+    "EMG_data_for_gestures-master/11/1_raw_data_13-11_18.03.16.txt": "0e341f998949a2222e8e675568cdd128f93eddfdbf9426cd5142ba35bb9e172d",
+    "EMG_data_for_gestures-master/11/2_raw_data_13-13_18.03.16.txt": "4e38e511d72b04f46d8d5913fd75c007531974d421d37612d7d650484279d713",
+    "EMG_data_for_gestures-master/12/1_raw_data_11-35_28.03.16.txt": "657bc65f4f49a21ce6e923adb35312bda7056911603b4616f2c289dc34bb736e",
+    "EMG_data_for_gestures-master/12/2_raw_data_11-36_28.03.16.txt": "ce33f6dc33f5fcb8c365065f77dfdaf2defa7911cf5d9c7ad7ce4f8e8600cf72",
+    "EMG_data_for_gestures-master/13/1_raw_data_13-26_21.03.16.txt": "a8405a8b993463708acbb0142cb1fe71d2b5a9f4d22bf26b83f46c0216ee2d4f",
+    "EMG_data_for_gestures-master/13/2_raw_data_13-29_21.03.16.txt": "875f6f40fde232a4b77b672fcfe5662fafbaef910d027326df857234188c704d",
+    "EMG_data_for_gestures-master/14/1_raw_data_09-50_15.04.16.txt": "9e3b65300aeb259beba42465a949ab6e6c0d8085ff25182f08b6d1faf80fae74",
+    "EMG_data_for_gestures-master/14/2_raw_data_09-51_15.04.16.txt": "3b71b600c4097a68a0ac6419d8f402b70d9382808fd3c9a4c94e30bc5a29e5f9",
+    "EMG_data_for_gestures-master/15/1_raw_data_08-49_13.04.16.txt": "8d397672396ed3321451007b8134f7cd29c6143e7114ff99b17b9fd93a8e2cc9",
+    "EMG_data_for_gestures-master/15/2_raw_data_08-51_13.04.16.txt": "0bdeac01fc81ce0a23d2f3d463c18d74a1756a5d2ec6409ba503efb94ca19a84",
+    "EMG_data_for_gestures-master/16/1_raw_data_12-12_25.04.16.txt": "dd32908a6ee14bd58719b5212edc4c56bd981c02b923212c96fd55d9194ea532",
+    "EMG_data_for_gestures-master/16/2_raw_data_12-14_25.04.16.txt": "eb75b98d55f3bf58e55c9c4a0a1c1b4797549bd863903a0e6878a2cc60827527",
+    "EMG_data_for_gestures-master/17/1_raw_data_11-19_23.03.16.txt": "74a9324ae13cfcc2f1508e70dec58e78c865862531b6501a725eca71c94caa44",
+    "EMG_data_for_gestures-master/17/2_raw_data_11-20_23.03.16.txt": "2cf609273b6c41bfeda5571ad49f7c8c32f0cc8f7862467ba398c0cea6c91f3b",
+    "EMG_data_for_gestures-master/18/1_raw_data_12-35_21.03.16.txt": "5e114d3dea3e7e02e82985a2cfd17c3ea352a627d84ef336ee4ab172101a5c85",
+    "EMG_data_for_gestures-master/18/2_raw_data_12-37_21.03.16.txt": "59c71fc7bcf0eef7af3b8adfb33ed5f6ae8668eeded77708677be42a8b0fa625",
+    "EMG_data_for_gestures-master/19/1_raw_data_12-10_26.04.16.txt": "b9db2905194d44bbabf267f8e0c72e0cdd4a25873e95fc20961082d1a62c9fe6",
+    "EMG_data_for_gestures-master/19/2_raw_data_12-11_26.04.16.txt": "3262f5ea30d3eed46354bae0afcd37a608e25706b392cb6ad74fb969997db5b5",
+    "EMG_data_for_gestures-master/20/1_raw_data_11-41_22.03.16.txt": "6935a92656f1a2dfb9416916833ed280037486ae35580259777f3b175457a262",
+    "EMG_data_for_gestures-master/20/2_raw_data_11-43_22.03.16.txt": "d99ba1d824132940d03934874e73b9f44b69855be80250f18ebac680c40c5526",
+    "EMG_data_for_gestures-master/21/1_raw_data_20-28_24.04.16.txt": "bf22351fcf3f38297a747322c952a399ce32ebe271be90957a604f42b0473e2a",
+    "EMG_data_for_gestures-master/21/2_raw_data_20-30_24.04.16.txt": "f3e9886ba00939915857865cd110202ecfb063c9daaf31be1a616a2114e36cf1",
+    "EMG_data_for_gestures-master/22/1_raw_data_12-37_28.03.16.txt": "c32040e3f452e01a9628fca43c09542fe4abe1e8d840ee2fb61822f109f89c96",
+    "EMG_data_for_gestures-master/22/2_raw_data_12-39_28.03.16.txt": "f8fe873a855ff7f5e6088d296885e0b200d1008bc5353b49847fc5f6f75e740b",
+    "EMG_data_for_gestures-master/23/1_raw_data_13-18_05.04.16.txt": "fcfbd193e329cac5cef08b320243faa57783656380399c0ab9dffb2d94034c22",
+    "EMG_data_for_gestures-master/23/2_raw_data_13-19_05.04.16.txt": "e0bd693297e7e566ac3afc4254dbe94f4e8abcc312365b151f04f28fab8c77e1",
+    "EMG_data_for_gestures-master/24/1_raw_data_10-16_12.04.16.txt": "b25285f4b2938f78180d45b6057dcd8ecf5c1279cf2c022f28d4bb147b52b129",
+    "EMG_data_for_gestures-master/24/2_raw_data_10-17_12.04.16.txt": "1e826021929ad4bb7711312c79842eaeb29d77a5f698fc82fe4ab7f39f49bb17",
+    "EMG_data_for_gestures-master/25/1_raw_data_14-51_24.04.16.txt": "d989d9a97f3ed50782d0a197f7f6767f9d198a48c3a9169dc776dc5d80bc6c5b",
+    "EMG_data_for_gestures-master/25/2_raw_data_14-53_24.04.16.txt": "e75a03738054f68242c2606d8234c18ea70ce8bae9083452fe24558aea6780a1",
+    "EMG_data_for_gestures-master/26/1_raw_data_10-22_29.03.16.txt": "407ed72b334bafffca19f1e5aa2f6a91ce56cec4cbe9dc639e67eb9545896e8f",
+    "EMG_data_for_gestures-master/26/2_raw_data_10-23_29.03.16.txt": "5837ee3d9be07607be081542799b999562cb20db4770b1e4baac7ab90ce22a3b",
+    "EMG_data_for_gestures-master/27/1_raw_data_12-19_06.04.16.txt": "14d069e1f396070dbb7b9edd14383fcc9be5b187c8dc745c9614184d04fc90d2",
+    "EMG_data_for_gestures-master/27/2_raw_data_12-20_06.04.16.txt": "15852cf12ead444e3f7aab534b57b2ffdd27dac5b8562aee1af3b54e1d44b0dc",
+    "EMG_data_for_gestures-master/28/1_raw_data_12-10_15.04.16.txt": "adf4dc5a0582ad204a0438fed1c177a6c6c2f4c89e0a43a43f6a24e04313ab40",
+    "EMG_data_for_gestures-master/28/2_raw_data_12-11_15.04.16.txt": "0fb45e941777dad4c94352b359c2092ba478e1314cf9a87cb7eff74893f58009",
+    "EMG_data_for_gestures-master/29/1_raw_data_10-17_15.04.16.txt": "975067ed55b8ffa9bafddd4cdcf77bdebcffbf817b9dd84921e7ba899b07c2d7",
+    "EMG_data_for_gestures-master/29/2_raw_data_10-18_15.04.16.txt": "e0a4b005b8d935ad3ef9a17fd208a0e57c0315330a211c8e90ef54ce349e1126",
+    "EMG_data_for_gestures-master/30/1_raw_data_09-49_21.03.16.txt": "d601822019fac62020f38d39c7450f5db0679923dda044660fd70d73d1704469",
+    "EMG_data_for_gestures-master/30/2_raw_data_09-50_21.03.16.txt": "906558606cd8fd37e711e9519261d24798d48e8a93aa3ed099bc5a7c3f505c52",
+    "EMG_data_for_gestures-master/31/1_raw_data_11-15_11.04.16.txt": "8856de63baae7dcfb75fd49281decfd6c315bf9e93734f632e60358a76fac82f",
+    "EMG_data_for_gestures-master/31/2_raw_data_11-16_11.04.16.txt": "f91ed76be153a59f5f7c4948358d800273cc722e2b711e2e966203e91df479d5",
+    "EMG_data_for_gestures-master/32/1_raw_data_12-04_27.04.16.txt": "c8f25343aa1831118d2af34bc18c2b47b8bba5d1dd1c5415776c4538a8107575",
+    "EMG_data_for_gestures-master/32/2_raw_data_12-06_27.04.16.txt": "858ecac76e8491ad8a2803d9ac69c6368631e3f2c96c92ca20f9d15e20e6393b",
+    "EMG_data_for_gestures-master/33/1_raw_data_09-49_12.04.16.txt": "bf1bfd636db1c1ab33c4074e09ec458e19cdcd0c7d2a8177955ac981ea022a89",
+    "EMG_data_for_gestures-master/33/2_raw_data_09-50_12.04.16.txt": "b0d6fa98a3f1d0fc32deb430bc59a77552a5c9dae7539fe6b743dbacc392a67e",
+    "EMG_data_for_gestures-master/34/1_raw_data_10-51_07.04.16.txt": "3033d3418f830aceafe9864191e4021126885e38132823943a9ef40063a4ef9b",
+    "EMG_data_for_gestures-master/34/2_raw_data_10-53_07.04.16.txt": "39e66b6ef9b2a2af7c191a35d0c2dffa5c23a343555508aaad85a95f3832393f",
+    "EMG_data_for_gestures-master/35/1_raw_data_10-03_13.04.16.txt": "d7ba10a89b413893c5b891ffebbb73acc143aad3fbf3eb3e293a87af8d8440f3",
+    "EMG_data_for_gestures-master/35/2_raw_data_10-05_13.04.16.txt": "c547f83420f1a7ac1ed1124c3b3a87e8ee1585516b9914ab31499b324bdf57bc",
+    "EMG_data_for_gestures-master/36/1_raw_data_13-03_15.04.16.txt": "5b2beeef584a0a239dfabd76e3703721654cb538b2873f61b77750a237f04c71",
+    "EMG_data_for_gestures-master/36/2_raw_data_13-04_15.04.16.txt": "fd040c51dd15950f7cb45fca6c059b7b9c4cbf6c8366774f1e7566c255f3effb"
+  },
+  "original_group_count": 36,
+  "partition_sizes": {
+    "confirmation": 288,
+    "search": 1056,
+    "test": 384,
+    "validation_folds": [
+      240,
+      240,
+      192,
+      192,
+      192
+    ]
+  },
+  "predictor_target_group_sha256": "998b0c4d734a816861d2101681eb2ada6d5f7e5d9ba456166a474ed3ecc4f271",
+  "raw_recordings": 72,
+  "raw_sample_rows": 4237908,
+  "reference": "https://doi.org/10.24432/C5ZP5C",
+  "row_id_definition": "Zero-based index after ordering archive member paths lexically, then retained window start offsets numerically within each member.",
+  "row_map_sha256": "b37bf8798068774aefb3329420b49aca5fca742f5f3ec1630a2c6a1c9ce1ecfb",
+  "source_row_count": 1728,
+  "source_sha256": "e82247b6478e5a1c5ad621c1f2cc1bb878547c51f01f4e6226abb2a4819ce4ee",
+  "source_url": "https://archive.ics.uci.edu/static/public/481/emg+data+for+gestures.zip",
+  "split_rule": {
+    "assignment": "Take the first 8 groups for test, next 6 for confirmation, and the rest for search. Take positions i modulo 5 in the ordered search groups for validation fold i.",
+    "confirmation_groups": 6,
+    "group_sort_key": "SHA-256 of ASCII uci-emg-gestures:groups:008:42:{component_id}, then integer ID",
+    "search_fold_count": 5,
+    "test_groups": 8
+  },
+  "splits_file": "uci-emg-gestures-splits.json",
+  "splits_sha256": "9eb8a566c83b4f2c63f7971adb1c57bb6c3fe02e5f9f6466253d3cf8f04e86b5",
+  "title": "UCI EMG Data for Gestures (64-sample windows)",
+  "version": 1
+}
