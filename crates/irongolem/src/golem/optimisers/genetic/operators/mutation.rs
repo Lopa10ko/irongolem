@@ -71,19 +71,16 @@ impl Mutation {
         parent: &GraphDelegate,
         buffers: &mut IndexBuffers,
     ) -> Option<GraphDelegate> {
-        let dag = profile_step!(clone_ns, IndexedDag::read(parent.operator(), buffers))?;
-        let exchange = profile_step!(
-            change_ns,
-            choose_exchange(
-                dag.nodes(),
-                &self.graph_generation_params.node_factory,
-                &self.base.rng,
-                dag.choices
-            )
+        let dag = IndexedDag::read(parent.operator(), buffers)?;
+        let exchange = choose_exchange(
+            dag.nodes(),
+            &self.graph_generation_params.node_factory,
+            &self.base.rng,
+            dag.choices,
         );
         // A custom verifier may edit even a candidate with no exchange.
         let mut candidate = GraphDelegate::empty();
-        *candidate.operator_mut() = profile_step!(clone_ns, dag.materialize(exchange));
+        *candidate.operator_mut() = dag.materialize(exchange);
         Some(candidate)
     }
 
@@ -137,38 +134,33 @@ impl Mutation {
             // Only a single exchange leaves the validated indexed topology intact.
             let verified = indexed.is_some() && Arc::ptr_eq(verifier, &DEFAULT_VERIFIER);
             let new_graph = indexed.unwrap_or_else(|| {
-                let (copy, named_dag) = profile_step!(
-                    clone_ns,
+                let (copy, named_dag) =
                     match self.structural_copy(&individual.graph, mutation_type, buffers) {
                         Some(copy) => (copy, true),
                         None => (individual.graph.deep_clone(), false),
-                    }
-                );
-                profile_step!(
-                    change_ns,
-                    if named_dag && mutation_type == MutationTypesEnum::SingleAdd {
-                        insert_into_dag(
-                            copy,
-                            &self.base.requirements,
-                            &self.graph_generation_params.node_factory,
-                            rng,
-                        )
-                    } else {
-                        mutation_func(
-                            copy,
-                            &self.base.requirements,
-                            &self.graph_generation_params,
-                            &self.base.parameters,
-                            rng,
-                        )
-                    }
-                )
+                    };
+                if named_dag && mutation_type == MutationTypesEnum::SingleAdd {
+                    insert_into_dag(
+                        copy,
+                        &self.base.requirements,
+                        &self.graph_generation_params.node_factory,
+                        rng,
+                    )
+                } else {
+                    mutation_func(
+                        copy,
+                        &self.base.requirements,
+                        &self.graph_generation_params,
+                        &self.base.parameters,
+                        rng,
+                    )
+                }
             });
 
-            if !verified && !profile_step!(verify_ns, verifier(&new_graph)) {
+            if !verified && !verifier(&new_graph) {
                 continue;
             }
-            if profile_step!(equality_ns, same_candidate(&new_graph, &individual.graph)) {
+            if same_candidate(&new_graph, &individual.graph) {
                 return None;
             }
             let op = crate::golem::optimisers::history::ParentOperator::new(

@@ -3,7 +3,7 @@
 The integrated working tree extends `48c83b4` and the local changes
 through Spec 013. One reviewer implemented the independent Python
 [replay](../../benchmarks/014-native-multi-objective/reference.py) and [fixture](../../benchmarks/014-native-multi-objective/data/reference.json). The main
-session wrote the spec, Rust library changes, example and tests, reran
+session wrote the spec, Rust library changes and tests, reran
 the comparison and checked the earlier milestones. All assignments are
 complete. See the [reproduction steps](quickstart.md).
 
@@ -61,8 +61,7 @@ The more isolated candidate wins. Both outcomes remain in the fixture.
 - The pinned Python suites passed 85 tests with 300 warnings. All
   30 fixed core traces agreed. The 013 reproduction check printed
   `342a2095835f714d` in 20 separate processes. The previous native example
-  still completed three generations. The new example evolved a three-node
-  chain with zero error that was absent from the starting graphs.
+  still completed three generations.
 - Earlier FEDOT checks passed 84 policy and protocol tests, 28 baseline
   and evaluator tests, and 35 pinned data checks. With FEDOT at
   `d1875e7a1ba49c94d13c51d97ec78829bf459ca8`, the rebuilt Rust pilot

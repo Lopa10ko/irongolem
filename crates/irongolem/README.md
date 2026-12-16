@@ -28,14 +28,14 @@ fn main() {
 
 ## Run a search
 
-The [single-objective example](https://github.com/Lopa10ko/irongolem/blob/main/crates/irongolem/examples/native_search.rs)
-evolves a two-node graph for three generations. The
-[multi-objective example](https://github.com/Lopa10ko/irongolem/blob/main/crates/irongolem/examples/multi_objective.rs)
-trades prediction error against graph size. Both examples ship with the crate.
+The [native search example](https://github.com/Lopa10ko/irongolem/blob/main/crates/irongolem/examples/native_search.rs)
+evolves a two-node graph for three generations.
 
-CPU evaluation is the default. The optional `metal` feature enables the
-macOS Metal backend for arithmetic graphs. The `search-profile` feature
-adds search timers and enables `metal`. The `metal_eval` and `search_profile`
-runners live in the [repository benchmark package](https://github.com/Lopa10ko/irongolem/tree/main/benchmarks).
+For batched fitness evaluation, use `MultiObjectiveEvaluator::cpu` with
+a worker count and batch size. To supply your own evaluator, use
+`MultiObjectiveEvaluator::external` for a callback or
+`MultiObjectiveEvaluator::asynchronous` for a queue.
+The [batch evaluation guide](https://github.com/Lopa10ko/irongolem/blob/main/specs/015-batched-multi-objective/quickstart.md)
+covers request IDs, caching and failure handling.
 
 Licensed under BSD-3-Clause.

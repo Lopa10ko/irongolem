@@ -68,45 +68,12 @@ capability also needs a Rust caller and focused tests.
 | [012 · Library evaluation](../specs/012-core-evaluation-cache/spec.md) | Workload isolation, batch dispatch, reusable CPU workers and a second development split. |
 | [013 · Native evolution](../specs/013-native-evolution/spec.md) | Generation accounting, reproducible population ordering, inheritance and elitism. |
 | [014 · Multi-objective search](../specs/014-native-multi-objective/spec.md) | Scored Pareto archives, SPEA2 survivor selection and a live GOLEM 0.5.0 reference generation. |
-| [015 · Batched multi-objective evaluation](../specs/015-batched-multi-objective/spec.md) | CPU batches, reusable score vectors across restarts, numeric graph buffers and a device callback checked against 014. |
-| [016 · Metal evaluation](../specs/016-metal-evaluation/spec.md) | Explicit device selection, capped buffers and measured arithmetic DAG evaluation against two CPU pools. |
-| [017 · GPU kernel optimization](../specs/017-metal-kernel-optimization/spec.md) | Vectorized arithmetic evaluation, multiple threadgroups per graph, streamed samples, bounded cache entries and smaller temporary graph buffers. |
-| [018 · Asynchronous evaluation](../specs/018-async-evaluation/spec.md) | Two in-flight batches per population, one aggregate Metal memory limit and a matched comparison with synchronous evaluation. |
-| [019 · Complete search profiles](../specs/019-search-profile/spec.md) | Complete search timing, memory, cache reuse, paired CPU and Metal controls, and a breakdown of offspring generation. |
-| [020 · Native graph equality](../specs/020-graph-equality/spec.md) | Exact structural comparison, live root lookup and separate measurements of the mutation and crossover changes. |
-| [021 · Indexed mutation](../specs/021-indexed-mutation/spec.md) | Private indexed topology for a single operation exchange, isolated candidates, custom verifier parity and paired time and memory measurements. |
-| [022 · Allocation reuse](../specs/022-allocation-reuse/spec.md) | Allocation lifetimes, reusable mutation buffers, compact reverse edges and paired peak RSS checks for large searches. |
+| [015 · Batched multi-objective evaluation](../specs/015-batched-multi-objective/quickstart.md) | CPU workers, reusable scores across restarts, numeric graph buffers, external callbacks and asynchronous queues. |
+| [020 · Native graph equality](../specs/020-graph-equality/spec.md) | Exact structural comparison and root lookup after live edits. |
+| [021 · Indexed mutation](../specs/021-indexed-mutation/spec.md) | Private indexed topology for a single operation exchange, isolated candidates and custom verifier parity. |
+| [022 · Allocation reuse](../specs/022-allocation-reuse/spec.md) | Reusable mutation buffers and compact reverse edges. |
 | [023 · Structural variation](../specs/023-structural-variation/spec.md) | Private DAG edits, packed child lookup and subtree exchange with seeded mutation, crossover and mixed search checks. |
 
-The [seven-way comparison](../specs/017-metal-kernel-optimization/progress.md)
-preserved CPU search decisions. On the M3 Pro the fastest GPU variant
-more than doubled median throughput versus the original Metal kernel.
-Eight CPU workers still led when packing, transfers and synchronization
-were included for a single batch.
-
-For [eight consecutive batches](../specs/018-async-evaluation/progress.md),
-asynchronous Metal at 64 groups achieved 1.58× the synchronous median
-and 2.06× the eight-worker CPU median. In the
-[complete searches](../specs/019-search-profile/progress.md), neither
-Metal path consistently beat both CPU pools.
-
-The [four-build comparison](../specs/020-graph-equality/progress.md)
-found a 1.49× median paired speedup over a fresh 019 control with the
-same scores and search histories. In the final build, asynchronous Metal
-beat both CPU pools consistently in one of 12 settings with uncached
-work. CPU remains the default.
-
-[Indexed mutation](../specs/021-indexed-mutation/progress.md) preserved
-the 020 trajectories and cut median paired search time by 34.37%. Peak
-RSS increased on deeper graphs.
-
-[Buffer reuse and compact child lookup](../specs/022-allocation-reuse/progress.md)
-reduced peak RSS by a median 4.16 MiB against 021 for populations of 512
-with 16–18 nodes. All 60 paired histories matched. [Spec 023](../specs/023-structural-variation/progress.md)
-preserved all structural search traces against 022 and reduced time in
-359 of 360 measured pairs. Peak RSS fell in 318 pairs, including all 120
-at population 512. The 32-node arithmetic limit leaves the performance
-of edits above 64 links open.
 The remaining graph operators, tuning and Fedot.Industrial integration
 also need their own evidence.
 
@@ -124,10 +91,11 @@ changes once model fitting dominates.
 | FEDOT and Fedot.Industrial | Use the same datasets, splits, metric direction, model backends, hardware and resource budget. Report time to a predeclared quality target, quality after a fixed evaluation budget and after a fixed wall-clock budget, and fitting, conversion and search times. Keep the final test set outside the search. |
 | GPU | Record device, precision, seeds, batch and worker limits, memory and transfer costs. Verify execution on the selected device and attribute the result to the measured stage. Compare with a resource-matched reference where available. Report CPU-to-GPU gains separately from language and algorithm changes. |
 
-The optional Metal evaluator requires an explicit device and memory limit.
-An unavailable device returns an error. Port another graph or evolution kernel to the GPU when
-profiling and an equivalent-work comparison show an advantage for the target
-workload.
+Optimize CPU execution and support portable GPU evaluators through the
+[batch interface](../specs/015-batched-multi-objective/quickstart.md).
+Keep device selection, memory management and runtime dependencies in the
+caller's evaluator. Verify any speedup on the target workload, including
+the cost of preparing batches and collecting results.
 
 Measure equivalent Rust and Python search before changing operators or search
 policies. Test algorithm improvements against both the pinned Python search and

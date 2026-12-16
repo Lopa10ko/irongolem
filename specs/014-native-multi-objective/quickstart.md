@@ -1,24 +1,12 @@
 # Run a native multi-objective search
 
 Run from the workspace root with Rust 1.85.0 and the workspace lockfile.
-The [example](../../crates/irongolem/examples/multi_objective.rs) and the
-[Rust tests](../../irongolem-tests/tests/unit/optimizers/multi_objective.rs)
+The [Rust tests](../../irongolem-tests/tests/unit/optimizers/multi_objective.rs)
 run without Python.
 
 ```sh
-cargo run --locked --release -p irongolem --example multi_objective
 cargo test --locked -p irongolem-tests --test unit optimizers::multi_objective
 ```
-
-The example minimizes mean squared error and node count. It runs six
-generations with two CPU workers. Seed 42 yielded these distinct chains
-on the five inputs from −2 through 2.
-
-| Mean squared error | Nodes | Operations |
-| ---: | ---: | --- |
-| 0.00 | 3 | square → double → increment |
-| 1.00 | 2 | square → double |
-| 11.80 | 1 | square |
 
 ## Use the API
 
