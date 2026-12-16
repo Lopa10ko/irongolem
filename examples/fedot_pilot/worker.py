@@ -94,7 +94,7 @@ if __name__ == "__main__":
                 raise ValueError("Parity must run outside the timed process")
             if args.branching and args.split_manifest is None:
                 raise ValueError("Branching evaluation requires a development manifest")
-            if args.cv_folds and not args.dag_parity:
+            if journal is not None and args.cv_folds:
                 from frozen_data import FrozenSplit
 
                 finalist_driver_window(journal, FrozenSplit(args.split_manifest).manifest, "rust")

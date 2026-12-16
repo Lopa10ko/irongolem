@@ -169,6 +169,57 @@ class ScoringTest(unittest.TestCase):
 
 
 class ReportingTest(unittest.TestCase):
+    def test_diversity_reports_whole_group_contrasts_and_keeps_failed_slots_visible(self):
+        split = SimpleNamespace(manifest={"dataset": "Grouped fixtures", "splits": {
+            "development": [0, 1, 2, 3], "confirmation": [4, 5], "test": [6, 7, 8, 9],
+        }})
+        targets = [0, 1, 0, 1]
+        labels = {"start": [0, 0, 0, 0], "old": [0, 1, 1, 1], "new": targets, "same-vector": targets}
+        scores = {"targets": targets, "groups": [0, 0, 1, 1], "graphs": {
+            gid: {"independent_test_f1": cv.f1_for(targets, predicted, 2)} for gid, predicted in labels.items()
+        }}
+        predictions = {"graphs": {gid: {"labels": predicted} for gid, predicted in labels.items()}}
+        runs = {}
+        for trial in finalist.TRIALS:
+            counts = dict.fromkeys((*finalist.COVERAGE, *finalist.WORK), 4)
+            for arm, winner in (("existing", "old"), ("diversity", "new" if trial % 2 else "same-vector"),
+                                ("rust", "start"), ("golem", "old"), ("provisional", "old")):
+                run = runs[f"{arm}-{trial}.json"] = dict(winner={"graph_id": winner}, valid_timing=True, counts=counts)
+                run["restarts"] = [dict(restart=r, seed=5*(trial-1)+r, counts=counts,
+                                         allocated_ns=int((90 if arm in ("rust", "golem") and r == 5 else 60)*1e9),
+                                         elapsed_ns=50_000_000_000, cleanup_ns=0) for r in range(1, 6)]
+                if arm in ("existing", "diversity"):
+                    old = arm == "existing"
+                    partial = old and trial == 1
+                    run["confirmation"] = dict(counts, shortlisted=4, successful=3 if partial else 4,
+                                               late=0, failed=int(partial), incomplete=0, fallback=False,
+                                               reason="driver_exit", shortlist_graphs=["start", "old", arm, "fourth"],
+                                               cv_disagreements=[.25, .75] if old else [.5, 1.],
+                                               reserve_disagreements=[0., .5] if old else [.5, 1.],
+                                               distinct_predictions=2 if old else 4, shortlist_ns=1_000_000_000,
+                                               elapsed_ns=10_000_000_000, allocated_ns=29_000_000_000)
+                elif arm != "provisional":
+                    run["checkpoints"] = {"300": counts}
+                    if trial == 1 and arm == "golem":
+                        run["valid_timing"] = False
+        selection = {"suite_profile": "diversity_shortlisting", "datasets": {"fixture": {
+            "starter": {"graph_id": "start"}, "runs": runs,
+        }}}
+        with patch.object(np, "quantile", wraps=np.quantile) as quantile:
+            report = finalist.report(selection, "a"*64, {"fixture": split},
+                                     {"fixture": scores}, {"fixture": predictions})
+        self.assertIn("| Diversity vs existing shortlist | 10 / 0 / 0 / 0 |", report)
+        self.assertIn("| Diversity vs GOLEM | 9 / 0 / 0 / 1 |", report)
+        self.assertIn("| 9 | +2.000000 / +2.000000 | +0.500000 / +0.500000 | +0.500000 / +0.500000 |", report)
+        self.assertIn("| Physical | 9600.000000 | 600.000000 | 7500.000000 | 220.000000 | 120 | 79 |", report)
+        self.assertIn("| Policy totals | 12600.000000 | 600.000000 | 10000.000000 | 220.000000 | 160 | 79 |", report)
+        self.assertIn("| Rust with diversity-aware shortlist | 0 / 10 | 0 / 10 | 4.000000 / 4.000000 |", report)
+        self.assertIn("| Rust with diversity-aware shortlist | 10 | 1 |", report)
+        self.assertEqual(quantile.call_count, 3)
+        for query in quantile.call_args_list:
+            self.assertEqual(len(query.args[0]), 10000)
+            self.assertEqual(query.args[1], (0.05/16, 1-0.05/16))
+
     def test_grouped_contrasts_use_paired_median_and_leave_unavailable_comparators_separate(self):
         catalogue = {"start": [0, 0, 0, 0], "good": [0, 1, 0, 1], "mixed": [0, 1, 1, 1], "bad": [1, 0, 1, 0]}
         targets = [0, 1, 0, 1]

@@ -1,0 +1,178 @@
+{
+  "archive_sha256": "5b46e1f4e104506397db9c1968e7ea43adceec844a2f55ed5cb38a944057a26d",
+  "archive_sheet": "Hoja1",
+  "archive_url": "https://archive.ics.uci.edu/static/public/342/mice+protein+expression.zip",
+  "class_counts": {
+    "confirmation": {
+      "0": 30,
+      "1": 30,
+      "2": 30,
+      "3": 30,
+      "4": 30,
+      "5": 15,
+      "6": 30,
+      "7": 30
+    },
+    "fold_0": {
+      "0": 30,
+      "1": 15,
+      "2": 15,
+      "3": 15,
+      "4": 15,
+      "5": 15,
+      "6": 15,
+      "7": 15
+    },
+    "fold_1": {
+      "0": 15,
+      "1": 15,
+      "2": 15,
+      "3": 15,
+      "4": 15,
+      "5": 15,
+      "6": 15,
+      "7": 15
+    },
+    "fold_2": {
+      "0": 15,
+      "1": 15,
+      "2": 30,
+      "3": 15,
+      "4": 15,
+      "5": 15,
+      "6": 15,
+      "7": 15
+    },
+    "fold_3": {
+      "0": 15,
+      "1": 15,
+      "2": 15,
+      "3": 15,
+      "4": 15,
+      "5": 15,
+      "6": 15,
+      "7": 15
+    },
+    "fold_4": {
+      "0": 15,
+      "1": 15,
+      "2": 15,
+      "3": 15,
+      "4": 15,
+      "5": 15,
+      "6": 15,
+      "7": 15
+    },
+    "search": {
+      "0": 90,
+      "1": 75,
+      "2": 90,
+      "3": 75,
+      "4": 75,
+      "5": 75,
+      "6": 75,
+      "7": 75
+    },
+    "test": {
+      "0": 30,
+      "1": 30,
+      "2": 30,
+      "3": 30,
+      "4": 30,
+      "5": 15,
+      "6": 30,
+      "7": 30
+    }
+  },
+  "class_map": {
+    "c-CS-m": 0,
+    "c-CS-s": 1,
+    "c-SC-m": 2,
+    "c-SC-s": 3,
+    "t-CS-m": 4,
+    "t-CS-s": 5,
+    "t-SC-m": 6,
+    "t-SC-s": 7
+  },
+  "cross_group_duplicate_predictor_groups": 0,
+  "dataset": "uci-mice-protein-expression",
+  "duplicate_predictor_groups": 0,
+  "encoding": {
+    "copy_columns_in_order": [
+      "NUMB_N",
+      "P70S6_N",
+      "pGSK3B_N",
+      "pPKCG_N",
+      "CDK5_N",
+      "S6_N",
+      "ADARB1_N",
+      "AcetylH3K9_N"
+    ],
+    "encoded_predictors": 8,
+    "group_column": "MouseID",
+    "ignore_columns": [
+      "Genotype",
+      "Treatment",
+      "Behavior"
+    ],
+    "row_id": "zero-based CSV data row after the header",
+    "target_column": "class"
+  },
+  "group_counts": {
+    "confirmation": 15,
+    "search": 42,
+    "test": 15,
+    "validation_folds": [
+      9,
+      8,
+      9,
+      8,
+      8
+    ]
+  },
+  "group_definition": "the MouseID prefix before the final underscore; store the first source row ID per mouse as its integer group code",
+  "license": "CC BY 4.0",
+  "measurements_per_group": 15,
+  "members_sha256": {
+    "Data_Cortex_Nuclear.xls": "af7e7fa94ffb82f4edb4590d46d9c9075b71b2c3ede8d37934bef569c251e3c1"
+  },
+  "partition_sizes": {
+    "confirmation": 225,
+    "search": 630,
+    "test": 225,
+    "validation_folds": [
+      135,
+      120,
+      135,
+      120,
+      120
+    ]
+  },
+  "reference": "https://doi.org/10.24432/C50S3Z",
+  "source_column_count": 82,
+  "source_group_counts_by_class": {
+    "c-CS-m": 10,
+    "c-CS-s": 9,
+    "c-SC-m": 10,
+    "c-SC-s": 9,
+    "t-CS-m": 9,
+    "t-CS-s": 7,
+    "t-SC-m": 9,
+    "t-SC-s": 9
+  },
+  "source_row_count": 1080,
+  "source_sha256": "86dc3961c391df56c98d86757f779ae04e19229f12d9835ca084d01de22a10e5",
+  "source_url": "https://archive.ics.uci.edu/static/public/342/data.csv",
+  "split_rule": {
+    "confirmation": "next k mice in the class rank order",
+    "held_aside_per_role": "for a class with n mice, use k = min(2, (n - 5) // 2) mice in each held-aside partition",
+    "rank": "within each target class, hash ASCII salt:class:mouse_prefix with SHA-256; sort by lowercase hex digest, then mouse prefix",
+    "salt": "irongolem-008-mice-v1",
+    "search": "remaining mice in the class rank order",
+    "test": "first k mice in the class rank order",
+    "validation_folds": "for each class, assign its zero-based search group at rank i to fold (class code + i) % 5"
+  },
+  "splits_file": "uci-mice-protein-expression-splits.json",
+  "splits_sha256": "cb48627f509bff01a042166404ae1e0ac47574140388ec611ff98187c6a6e9b7",
+  "title": "UCI Mice Protein Expression"
+}

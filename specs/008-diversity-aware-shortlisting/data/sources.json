@@ -1,0 +1,12 @@
+{
+  "uci-emg-gestures": {
+    "download_filename": "uci-emg-gestures.zip",
+    "manifest": "uci-emg-gestures-source.json",
+    "manifest_sha256": "8f87e853315348ecf59deb2b9382fd093899ad1c7673a6731b976ef384658f81"
+  },
+  "uci-mice-protein-expression": {
+    "download_filename": "uci-mice-protein-expression.csv",
+    "manifest": "uci-mice-protein-expression-source.json",
+    "manifest_sha256": "8d88e5ec901a6f579b744417bf7e777068c18199f4b5899505fe2d8573830fac"
+  }
+}

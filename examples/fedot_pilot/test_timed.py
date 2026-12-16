@@ -132,6 +132,22 @@ class ReplayTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 finalist_window(*invalid)
 
+    def test_diversity_window_derives_driver_and_budget_without_extra_searches(self):
+        for dataset in ("uci-emg-gestures", "uci-mice-protein-expression"):
+            shared = finalist_window(dataset, "shared", 10, 5)
+            self.assertEqual((shared["driver"], shared["seed"], shared["time_budget_ns"]),
+                             ("rust", 50, 60_000_000_000))
+            for arm in ("rust", "golem"):
+                control = finalist_window(dataset, arm, 10, 5)
+                self.assertEqual((control["driver"], control["seed"], control["time_budget_ns"]),
+                                 (arm, 50, 90_000_000_000))
+                self.assertEqual(finalist_window(dataset, arm, 10, 4)["time_budget_ns"], 60_000_000_000)
+            for arm in ("confirmation", "existing", "diversity"):
+                with self.assertRaises(ValueError):
+                    finalist_window(dataset, arm, 10, 5)
+        with self.assertRaises(ValueError):
+            finalist_window("uci-cmc", "shared", 10, 5)
+
 
 class JournalTests(unittest.TestCase):
     def test_driver_rejects_changed_finalist_identity_before_evaluation(self):
@@ -155,6 +171,46 @@ class JournalTests(unittest.TestCase):
             journal.deadline_ns -= 1
             with self.assertRaises(ValueError):
                 finalist_driver_window(journal, manifest, "golem", seed=50)
+
+    def test_diversity_driver_rejects_another_profile_before_evaluation(self):
+        window = finalist_window("uci-emg-gestures", "shared", 10, 5)
+        manifest = {"mode": "fixed_time", "suite_profile": "diversity_shortlisting",
+                    "dataset_id": "uci-emg-gestures", "policy_sha256": "pinned"}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            journal = SimpleNamespace(path=path / "driver.jsonl", origin_ns=ORIGIN,
+                                      deadline_ns=ORIGIN + window["time_budget_ns"])
+            inputs = {"implementation": "rust", "window": window,
+                      "manifest": {"policy_sha256": "pinned"}}
+            (path / "run-inputs.json").write_text(json.dumps(inputs))
+            self.assertEqual(finalist_driver_window(journal, manifest, "rust", seed=50), window)
+            for profile in ("finalist_confirmation", "fixed_time", None):
+                with self.assertRaises(ValueError):
+                    finalist_driver_window(journal, dict(manifest, suite_profile=profile), "rust", seed=50)
+            with self.assertRaises(ValueError):
+                finalist_driver_window(journal, manifest, "golem", seed=50)
+            with self.assertRaises(ValueError):
+                finalist_driver_window(journal, manifest, "rust", seed=49)
+            journal.deadline_ns += 30_000_000_000
+            with self.assertRaises(ValueError):
+                finalist_driver_window(journal, manifest, "rust", seed=50)
+
+    def test_diversity_source_index_checks_each_leaf(self):
+        from cv_data import DIVERSITY_PIN_DIR, load_pins
+
+        loaded = load_pins(DIVERSITY_PIN_DIR)
+        self.assertEqual(loaded["uci-mice-protein-expression"]["download_filename"],
+                         "uci-mice-protein-expression.csv")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            index = (DIVERSITY_PIN_DIR / "sources.json").read_bytes()
+            (path / "sources.json").write_bytes(index)
+            for entry in json.loads(index).values():
+                pin = entry["manifest"]
+                (path / pin).write_bytes((DIVERSITY_PIN_DIR / pin).read_bytes())
+            (path / "uci-mice-protein-expression-source.json").write_text("{}")
+            with self.assertRaisesRegex(ValueError, "CV source pin changed for uci-mice-protein-expression"):
+                load_pins(path)
 
     def test_transient_darwin_permission_error_does_not_confirm_cleanup(self):
         with patch("os.killpg", side_effect=[PermissionError(), ProcessLookupError()]):
