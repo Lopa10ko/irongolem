@@ -1,6 +1,4 @@
 # Spec 022 requirements review
 
-- [x] Performance goal, reference and scope are explicit.
-- [x] Memory and timing boundaries match the 021 workload.
 - [x] Regression, isolation, parity and failure checks are observable.
-- [x] The decision rule covers both the primary workload and the whole matrix.
+- [x] Check that repeated edits preserve child order and that scratch space never carries links from one attempt into the next.

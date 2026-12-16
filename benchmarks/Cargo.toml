@@ -11,10 +11,6 @@ description = "Matched Python/Rust experiment harness for irongolem vs GOLEM"
 name = "bench_custom"
 path = "bench_custom.rs"
 
-[features]
-metal = ["irongolem/metal"]
-search-profile = ["metal", "irongolem/search-profile"]
-
 [dependencies]
 irongolem = { path = "../crates/irongolem" }
 libc = "=0.2.186"
@@ -25,13 +21,3 @@ serde_json = { workspace = true, features = ["float_roundtrip"] }
 [[bin]]
 name = "fedot_pilot"
 path = "fedot_pilot/main.rs"
-
-[[example]]
-name = "metal_eval"
-path = "metal_eval/main.rs"
-required-features = ["metal"]
-
-[[example]]
-name = "search_profile"
-path = "search_profile/main.rs"
-required-features = ["search-profile"]

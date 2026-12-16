@@ -4,7 +4,7 @@ The working tree extends `48c83b4` with the local milestones through
 014. The main session implemented and tested this feature. The
 [quickstart](quickstart.md) reproduces the checks with Rust 1.85.0.
 The local logs (`benchmarks/results/batched-multi-objective/`) include
-the initial failures, release example, workspace results and live checks.
+the initial failures, workspace results and live checks.
 
 ## Spec 014 parity
 
@@ -34,18 +34,9 @@ six fresh graphs and skipped the already evaluated parent once.
 
 ## Cache and work accounting
 
-Each row covers five repetitions of one fixed seed. The second fixture
-uses the arithmetic chains in the [example](../../crates/irongolem/examples/multi_objective.rs).
-
-| Fixture | Requests | Submitted | Hits | Failed | Physical batches |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Pinned 014 generation | 60 | 12 | 48 | 0 | 4 |
-| Six-generation example | 210 | 42 | 168 | 0 | 14 |
-
-Each first restart supplied every subsequent hit. The example printed
-the same three chains and scores as the ordinary 014 executable. These
-are deterministic reuse checks. Different seeds or workloads can change
-the hit rate. No wall-clock speedup follows from these counts.
+Five restarts with a fixed seed made 60 requests against the pinned
+014 generation. The first restart submitted 12 graphs in four batches.
+All 48 later requests hit the cache. No evaluations failed.
 
 The mixed test reissued two failed rows and reused the two successes.
 Changed workload, metric layout, parameters, edge direction and

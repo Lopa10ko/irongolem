@@ -1,23 +1,9 @@
 # Run batched multi-objective evaluation
 
-The [native example](../../crates/irongolem/examples/multi_objective.rs)
-minimizes prediction error and node count for `2x² + 1`. Run from the
-workspace root with Rust 1.85.0. Both commands use seed 42. The second
-command repeats the same six generations five times and writes the work
-counts to standard error.
-
-```sh
-set -e
-out=$(mktemp -d)
-cargo run --quiet --locked --release -p irongolem --example multi_objective > "$out/ordinary"
-cargo run --quiet --locked --release -p irongolem --example multi_objective -- --batched > "$out/batched"
-cmp "$out/ordinary" "$out/batched"
-cat "$out/batched"
-```
-
-The example prints distinct chains. The [parity tests](../../irongolem-tests/tests/unit/optimizers/multi_objective/batched_multi.rs)
-also compare ordered choices, scores, parent links, survivors and archive
-IDs. The [verification record](progress.md) explains the two fixtures.
+The [batch tests](../../irongolem-tests/tests/unit/optimizers/multi_objective/batched_multi.rs)
+exercise the built-in CPU pool, external evaluators and asynchronous
+queues. They compare selection, scores, parent links and archive order
+with the [GOLEM reference](../014-native-multi-objective/quickstart.md).
 
 ## CPU and cache
 
@@ -37,9 +23,8 @@ usual `n_jobs` setting. Both `Golem` and `EvoGraphOptimizer` support
 `optimise_batched`. Use a fresh `EvoGraphOptimizer` per restart.
 
 For deterministic workloads create one cache outside the restart loop.
-The [example](../../crates/irongolem/examples/multi_objective.rs) shows
-the complete call. Bind an evaluator to the current scope and restart
-with `.with_cache(&mut cache, &scope, restart)?`. A restart can reuse
+Bind an evaluator to the current scope and restart with
+`.with_cache(&mut cache, &scope, restart)?`. A restart can reuse
 only complete, finite results from a smaller restart number. Within a
 restart, two pending individuals asking for the same graph both get
 evaluated. An inherited valid score needs no request.
@@ -47,41 +32,63 @@ evaluated. An inherited valid score needs no request.
 Use the same scope only if data, folds, objective code, seed, precision
 and other inputs to the score are unchanged. Rust checks the scope and
 the metric layout. It cannot infer whether two closures compute the
-same function. Drop the cache to release its entries. Storage grows
-with the number of distinct successful graphs.
+same function. Drop the cache to release its entries.
+Use `MultiObjectiveCache::bounded` to cap the number of entries.
 
 Counts accumulate over the evaluator's lifetime. For completed populations
 `requests = submitted + hits`. Failed rows are part of `submitted`.
 Each requested individual has `evaluation_id` in its metadata. Hits also
 carry `cache_source_restart` and `cache_source_id` from the first success.
 
-## Connect a device backend
+## Connect an external evaluator
 
 Use `MultiObjectiveEvaluator::external(&objective, limit, callback)`.
-The mutable callback owns any device context and receives one
-`MultiObjectiveBatch` per nonempty chunk of misses. It must finish the
-batch before returning. Only the CPU path calls the objective's local
-metric functions.
+The callback receives one `MultiObjectiveBatch` per nonempty chunk of
+misses. It must finish the batch before returning. Only the CPU path
+calls the objective's local metric functions.
 
 1. Use `batch.metric_names` and `batch.quality_count` to determine
-   score columns. Convert the inputs with `batch.pack(encode)`.
+   score columns. Read the graphs directly from `batch.requests` or use
+   `batch.pack(encode)` for numeric buffers.
    The encoder gets a complete `ConvertedNode`. Its returned `u32` handle
    must distinguish parameters as well as operation names.
-2. Transfer the needed buffers to the device. `ids` contains one `u64`
-   per graph. Slice `nodes` and `edges` using consecutive `u32` entries
-   in `node_offsets` and `edge_offsets`. Each edge stores the graph-local
-   parent and child indices. Parent order and shared nodes are preserved.
+2. For packed graphs, `ids` contains one `u64` per graph. Slice `nodes` and
+   `edges` using consecutive `u32` entries in `node_offsets` and `edge_offsets`.
+   Each edge stores graph-local parent and child indices. Parent order
+   and shared nodes are preserved.
 3. Return `batch.unpack(&completed_ids, &scores)` for a contiguous,
    row-major `f64` matrix. Each row must follow the declared column order.
    The rows themselves may arrive in any order. For an explicit per-graph
    failure, construct a `MultiObjectiveResult` with that ID and an `Err`.
-4. Return a batch error if the requested device cannot run. A broken
+4. Return a batch error if the evaluator cannot run. A broken
    batch stops the search. Earlier completed populations stay intact.
    The optimizer checks its time budget before each dispatch. The
    callback must enforce any deadline inside its own work.
 
 The `device` function in the parity tests demonstrates the buffer
 contract on the host. A GPU runtime is unnecessary for these tests.
+
+## Submit batches asynchronously
+
+Implement [`AsyncBatchEvaluator`](../../crates/irongolem/src/golem/optimisers/evaluation/batch.rs)
+and pass an empty queue to the evaluator.
+
+```rust
+let mut evaluator = MultiObjectiveEvaluator::asynchronous(&objective, 128, &mut queue)?;
+let front = optimizer.optimise_batched(&mut evaluator)?;
+```
+
+The optimizer keeps at most two batches in flight. `submit` must copy
+any borrowed data it needs after returning. A failed submission adds
+nothing to the queue. `collect` consumes the oldest batch even on failure.
+Results within that batch may arrive in any order. `pending` reports the
+number of batches awaiting collection.
+
+The optimizer drains the queue before selection and before adding scores
+to the cache. If dispatch or collection fails, it drains the remaining
+work and returns the original error. The
+[queue tests](../../irongolem-tests/tests/unit/optimizers/multi_objective/batched_multi.rs)
+cover failures, a short final batch and cache hits.
 
 ## Verify the integrated workspace
 

@@ -16,8 +16,6 @@ use crate::golem::utilities::determine_n_jobs;
 
 mod batch;
 mod device;
-#[cfg(feature = "metal")]
-pub mod metal;
 pub use batch::*;
 pub use device::*;
 

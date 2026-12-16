@@ -1,11 +1,6 @@
 # Plan · 021
 
-The main session owns [Spec 021](spec.md), implementation and verification
-in the existing Specify 1.4.0 workspace. Use Rust 1.85 and the local tree
-through 020 at base `48c83b4`. No dependency or public API changes.
-
-1. Reproduce the final 020 build against its source and binary hashes.
-   Test the old path through the public mutation operator and compare
+1. Test the old path through the public mutation operator and compare
    new candidates with `deep_clone` followed by the original single change.
    Check node and edge order, lookup of children, shared ancestors, fresh
    identities, random state, factory progression and verifier side effects.
@@ -23,16 +18,6 @@ through 020 at base `48c83b4`. No dependency or public API changes.
    built-in rules. Use this proof only for the known default verifier.
    Always run caller-provided checks, with no locks or cached state across
    callbacks. Preserve the final 020 comparison and other mutation paths.
-4. Keep 019 instrumentation. Attribute index construction and private
-   materialization to cloning, exchange choice to operation change and
-   any explicit verifier call to verification. Compare their combined
-   time and elapsed search time since the index also establishes validity.
-   Run the [fixed comparison](spec.md) after the focused and workspace
-   tests, CPU replay and live 24-search preflight. Use matching archived
-   020 outputs as a correctness oracle and fresh 020 runs for timing.
-5. Audit the unfiltered records, recheck earlier milestones, record the
-   baseline revision and hashes, and document results and
-   limits in [progress](progress.md) and [quickstart](quickstart.md).
 
 The compact storage has O(nodes + edges) scratch space. A linked result
 remains necessary because callers can mutate nodes directly or keep a
