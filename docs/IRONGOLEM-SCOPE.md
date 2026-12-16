@@ -68,13 +68,14 @@ capability also needs a Rust caller and focused tests.
 | [012 · Library evaluation](../specs/012-core-evaluation-cache/spec.md) | Workload isolation, batch dispatch, reusable CPU workers and a second development split. |
 | [013 · Native evolution](../specs/013-native-evolution/spec.md) | Generation accounting, reproducible population ordering, inheritance and elitism. |
 | [014 · Multi-objective search](../specs/014-native-multi-objective/spec.md) | Scored Pareto archives, SPEA2 survivor selection and a live GOLEM 0.5.0 reference generation. |
+| [015 · Batched multi-objective evaluation](../specs/015-batched-multi-objective/spec.md) | CPU batches, reusable score vectors across restarts, numeric graph buffers and a device callback checked against 014. |
 
-The next step for native search is to pass multiple scores per individual
-through the batch evaluator. Compare the selected survivors, archive and
-evaluation counts against the [native replay](../specs/014-native-multi-objective/progress.md)
-with one and several CPU workers before adding a GPU evaluator.
-GPU throughput, the rest of the operator set, tuning, and Fedot.Industrial
-integration still need their own evidence.
+The [batch interface](../specs/015-batched-multi-objective/quickstart.md)
+has a host-side replay. The next GPU step needs a real device and a
+workload large enough to measure the cost of packing, transfer and
+evaluation separately. Verify scores, survivors and the archive against
+the CPU run before reporting throughput. The remaining graph operators,
+tuning and Fedot.Industrial integration also need their own evidence.
 
 ## Performance and search quality
 

@@ -1,5 +1,5 @@
 mod bounded;
-mod cache;
+pub(crate) mod cache;
 pub mod constants;
 pub mod gp_operators;
 pub mod gp_optimizer;

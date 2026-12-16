@@ -577,3 +577,5 @@ fn generational_replacement_still_returns_historical_tradeoffs() {
         reference()["evolution"]["front"]
     );
 }
+
+mod batched_multi;

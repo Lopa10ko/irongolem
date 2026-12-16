@@ -6,10 +6,10 @@ use super::operators::elitism::Elitism;
 use super::operators::mutation::Mutation;
 use super::operators::reproduction::{EvaluationAttemptsError, ReproductionController};
 use super::operators::selection::Selection;
-use super::operators::{EvaluationOperator, PopulationT};
+use super::operators::PopulationT;
 use super::params::{GPAlgorithmParameters, GraphGenerationParams, GraphRequirements};
 use crate::golem::dag::{Graph, GraphDelegate};
-use crate::golem::optimisers::evaluation::ObjectiveFn;
+use crate::golem::optimisers::evaluation::{MultiObjectiveEvaluator, ObjectiveFn};
 use crate::golem::optimisers::history::Individual;
 use crate::golem::optimisers::initial_population_generator::InitialPopulationGenerator;
 use crate::golem::optimisers::objective::{Objective, ObjectiveEvaluate};
@@ -121,33 +121,53 @@ impl EvoGraphOptimizer {
         &mut self,
         objective_eval: &ObjectiveEvaluate,
     ) -> Result<PopulationT, EvaluationAttemptsError> {
+        self.start(&objective_eval.objective)?;
+        let objective = objective_eval.objective.clone();
+        let objective_fn: ObjectiveFn = Arc::new(move |graph| objective.evaluate(graph));
+        let evaluate = self
+            .populational
+            .eval_dispatcher()
+            .dispatch(objective_fn, Some(self.populational.timer.clone()));
+        self.run(&mut |population| Ok(evaluate(population)))
+    }
+
+    /// Run the same evolution using an explicit batch backend and its worker limits.
+    pub fn optimise_batched(
+        &mut self,
+        evaluator: &mut MultiObjectiveEvaluator<'_>,
+    ) -> Result<PopulationT, EvaluationAttemptsError> {
+        self.start(evaluator.objective())?;
+        let adapter = self.graph_generation_params().adapter.clone();
+        let mut timer = self.populational.timer.clone();
+        self.run(&mut |population| {
+            evaluator
+                .evaluate(population, adapter.as_ref(), &mut timer)
+                .map_err(EvaluationAttemptsError::new)
+        })
+    }
+
+    fn start(&mut self, objective: &Objective) -> Result<(), EvaluationAttemptsError> {
         if self.populational.population.is_some() {
             return Err(EvaluationAttemptsError::new(
                 "This optimizer has already run",
             ));
         }
-        if !self
-            .populational
-            .base
-            .objective
-            .same_metrics(&objective_eval.objective)
-        {
+        if !self.populational.base.objective.same_metrics(objective) {
             return Err(EvaluationAttemptsError::new(
                 "Evaluation metrics differ from the search objective",
             ));
         }
-        let objective_fn: ObjectiveFn = Arc::new({
-            let objective = objective_eval.objective.clone();
-            move |graph| objective.evaluate(graph)
-        });
         self.populational.timer.start();
-        let evaluator = self
-            .populational
-            .eval_dispatcher()
-            .dispatch(objective_fn, Some(self.populational.timer.clone()));
-        let mut generation = self.initial_population(&evaluator)?;
+        Ok(())
+    }
+
+    fn run(
+        &mut self,
+        evaluator: &mut impl FnMut(PopulationT) -> Result<PopulationT, EvaluationAttemptsError>,
+    ) -> Result<PopulationT, EvaluationAttemptsError> {
+        let mut generation = self.initial_population(evaluator)?;
         while !self.populational.should_stop() {
-            let Ok(mut next) = self.evolve_population(&evaluator) else {
+            let Some(mut next) = self.evolve_population(evaluator)? else {
                 break;
             };
             for individual in &mut next {
@@ -167,9 +187,9 @@ impl EvoGraphOptimizer {
     // The history index includes extension. The generation budget does not.
     fn initial_population(
         &mut self,
-        evaluator: &EvaluationOperator,
+        evaluator: &mut impl FnMut(PopulationT) -> Result<PopulationT, EvaluationAttemptsError>,
     ) -> Result<usize, EvaluationAttemptsError> {
-        let mut evaluated = evaluator(self.initial_individuals.clone());
+        let mut evaluated = evaluator(self.initial_individuals.clone())?;
         if evaluated.is_empty() && self.populational.base.objective.is_multi_objective() {
             return Err(EvaluationAttemptsError::new(
                 "No valid multi-objective initial evaluations",
@@ -184,7 +204,7 @@ impl EvoGraphOptimizer {
         let pop_size = self.populational.base.graph_optimizer_params.pop_size;
         if self.initial_individuals.len() < pop_size {
             if let Some(pop) = &self.populational.population {
-                let mut extended = evaluator(self.extend_population(pop, pop_size));
+                let mut extended = evaluator(self.extend_population(pop, pop_size))?;
                 for individual in &mut extended {
                     individual.set_native_generation(1);
                 }
@@ -223,10 +243,12 @@ impl EvoGraphOptimizer {
 
     fn evolve_population(
         &self,
-        evaluator: &EvaluationOperator,
-    ) -> Result<PopulationT, EvaluationAttemptsError> {
+        evaluator: &mut impl FnMut(PopulationT) -> Result<PopulationT, EvaluationAttemptsError>,
+    ) -> Result<Option<PopulationT>, EvaluationAttemptsError> {
         let parents = self.populational.population.as_deref().unwrap_or_default();
-        let offspring = self.reproducer.reproduce(parents.to_vec(), evaluator)?;
+        let Some(offspring) = self.reproducer.try_reproduce(parents.to_vec(), evaluator)? else {
+            return Ok(None);
+        };
         let params = &self.reproducer.parameters;
         let new_population = params.inheritance.select(
             parents,
@@ -235,9 +257,9 @@ impl EvoGraphOptimizer {
             &self.reproducer.selection,
         );
         if params.multi_objective {
-            return Ok(new_population);
+            return Ok(Some(new_population));
         }
         let best = self.populational.best_individuals();
-        Ok(self.elitism.call(best, new_population))
+        Ok(Some(self.elitism.call(best, new_population)))
     }
 }

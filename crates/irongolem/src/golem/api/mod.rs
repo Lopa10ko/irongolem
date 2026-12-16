@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use crate::golem::adapter::DirectAdapter;
 use crate::golem::dag::GraphDelegate;
+use crate::golem::optimisers::evaluation::MultiObjectiveEvaluator;
 use crate::golem::optimisers::genetic::operators::{
     base_mutations::MutationTypesEnum, crossover::CrossoverTypesEnum,
 };
@@ -113,14 +114,25 @@ impl Golem {
 
     /// Return scored alternatives in archive order without another objective call.
     pub fn optimise_individuals(&mut self) -> Result<PopulationT, EvaluationAttemptsError> {
-        let mut optimizer = EvoGraphOptimizer::new(
+        self.optimizer()
+            .optimise_individuals(&ObjectiveEvaluate::new(self.objective.clone()))
+    }
+
+    /// Return the scored Pareto front using the supplied batch evaluator.
+    pub fn optimise_batched(
+        &mut self,
+        evaluator: &mut MultiObjectiveEvaluator<'_>,
+    ) -> Result<PopulationT, EvaluationAttemptsError> {
+        self.optimizer().optimise_batched(evaluator)
+    }
+
+    fn optimizer(&self) -> EvoGraphOptimizer {
+        EvoGraphOptimizer::new(
             self.objective.clone(),
             self.initial_graphs.clone(),
             self.graph_requirements.clone(),
             self.graph_generation_parameters.clone(),
             self.gp_algorithm_parameters.clone(),
-        );
-        let objective_eval = ObjectiveEvaluate::new(self.objective.clone());
-        optimizer.optimise_individuals(&objective_eval)
+        )
     }
 }
