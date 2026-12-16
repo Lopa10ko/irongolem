@@ -1,8 +1,8 @@
-use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use irongolem::golem::optimisers::genetic::{EvaluationCache, EvaluationRequest, EvaluationResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -24,15 +24,44 @@ fn is_sha256(value: &str) -> bool {
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+struct Predictions {
+    folds: Value,
+    sha256: String,
+}
+
+// The enclosing process validates one complete workload before importing
+// any results. The trial and restart identify its window within that scope.
+pub(super) struct Window {
+    trial: u64,
+    restart: u64,
+    cache: EvaluationCache<u64, Predictions>,
+}
+
+impl Window {
+    pub(super) fn lookup(&self, request: &EvaluationRequest) -> Option<(Value, EvaluationResult)> {
+        let hit = self.cache.lookup(&self.trial, self.restart, request)?;
+        let outcome = json!({
+            "id": hit.result.id, "folds": hit.payload.folds,
+            "fitness": hit.result.fitness.as_ref().ok()?,
+            "charged_slots": 0, "node_fits": 0,
+            "fit_seconds": 0.0, "score_seconds": 0.0, "evaluation_other_seconds": 0.0,
+            "cache_source": {
+                "id": hit.source_id, "restart": hit.source_restart,
+                "payload_sha256": hit.payload.sha256,
+            },
+        });
+        Some((outcome, hit.result))
+    }
+}
+
 pub(super) fn load(
     journal: &Journal,
     manifest: &Value,
     workload: &cv::Workload,
     catalogue: &Catalogue,
-) -> Result<HashMap<String, Value>, String> {
-    let mut cache = HashMap::new();
+) -> Result<Option<Window>, String> {
     if manifest["suite_profile"] != CROSS_RESTART_CACHE_PROFILE {
-        return Ok(cache);
+        return Ok(None);
     }
 
     let directory =
@@ -49,14 +78,21 @@ pub(super) fn load(
     let restart = window["restart"]
         .as_u64()
         .ok_or("Missing current restart")?;
+    if window["arm"] != "cached" {
+        return if references.is_empty() {
+            Ok(None)
+        } else {
+            Err("Control cannot import cache entries".into())
+        };
+    }
+    let mut cache = EvaluationCache::new(trial);
     let mut previous = 0;
     for source in references {
         journal.cutoff.clamp(Duration::MAX)?;
         let expected = dataset_root
             .join("runs")
             .join(format!("cached-{trial:02}-{}.json", source.restart));
-        if window["arm"] != "cached"
-            || !(previous < source.restart && source.restart < restart)
+        if !(previous < source.restart && source.restart < restart)
             || source.path != expected
             || source.path.canonicalize().ok().as_ref() != Some(&source.path)
             || !is_sha256(&source.sha256)
@@ -91,9 +127,6 @@ pub(super) fn load(
                 continue;
             }
             let graph_id = row["graph_id"].as_str().ok_or("Missing cached graph ID")?;
-            if cache.contains_key(graph_id) {
-                continue;
-            }
             let admitted = row["admitted_ns"]
                 .as_u64()
                 .ok_or("Missing cached admission")?;
@@ -112,11 +145,15 @@ pub(super) fn load(
             {
                 return Err("Invalid cache evaluation provenance".into());
             }
-            let graph_id = graph_id.to_owned();
-            cache.insert(graph_id, result_for_hit(row, source.restart, workload)?);
+            let (result, payload) = predictions(row, workload)?;
+            cache.record(&trial, source.restart, graph, &result, payload);
         }
     }
-    Ok(cache)
+    Ok(Some(Window {
+        trial,
+        restart,
+        cache,
+    }))
 }
 
 fn read_json(path: &Path) -> Result<Value, String> {
@@ -146,15 +183,21 @@ fn matches_workload(earlier: &Value, current: &Value, restart: u64) -> bool {
         })
 }
 
-fn result_for_hit(row: &mut Value, restart: u64, workload: &cv::Workload) -> Result<Value, String> {
+fn predictions(
+    row: &mut Value,
+    workload: &cv::Workload,
+) -> Result<(EvaluationResult, Predictions), String> {
     workload.validate_outcome(row)?;
-    if row["id"].as_u64().is_none()
-        || row["payload_sha256"]
-            .as_str()
-            .is_none_or(|sha| !is_sha256(sha))
-    {
-        return Err("Missing cache evaluation identity".into());
-    }
+    let id = row["id"]
+        .as_u64()
+        .and_then(|id| usize::try_from(id).ok())
+        .ok_or("Missing source ID")?;
+    let fitness = row["fitness"].as_f64().ok_or("Missing cache fitness")?;
+    let sha256 = row["payload_sha256"]
+        .as_str()
+        .filter(|sha| is_sha256(sha))
+        .ok_or("Missing cache payload fingerprint")?
+        .to_owned();
     let mut folds = row["folds"].take();
     for fold in folds.as_array_mut().expect("validated folds") {
         fold["root_fit_invoked"] = json!(false);
@@ -166,14 +209,13 @@ fn result_for_hit(row: &mut Value, restart: u64, workload: &cv::Workload) -> Res
         fold["score_seconds"] = json!(0.0);
         fold["evaluation_other_seconds"] = json!(0.0);
     }
-    Ok(json!({
-        "id": row["id"], "folds": folds, "fitness": row["fitness"],
-        "charged_slots": 0, "node_fits": 0,
-        "fit_seconds": 0.0, "score_seconds": 0.0, "evaluation_other_seconds": 0.0,
-        "cache_source": {
-            "id": row["id"], "restart": restart, "payload_sha256": row["payload_sha256"],
+    Ok((
+        EvaluationResult {
+            id,
+            fitness: Ok(fitness),
         },
-    }))
+        Predictions { folds, sha256 },
+    ))
 }
 
 #[cfg(test)]
@@ -188,7 +230,21 @@ mod tests {
         source["payload_sha256"] = json!("a".repeat(64));
         source["fitness"] = json!(-0.9317292281383386);
         let original = source.clone();
-        let hit = result_for_hit(&mut source, 2, &workload).unwrap();
+        let (result, payload) = predictions(&mut source, &workload).unwrap();
+        let request = EvaluationRequest {
+            id: 4,
+            graph: crate::graph("scaling", "logit"),
+        };
+        let mut window = Window {
+            trial: 1,
+            restart: 3,
+            cache: EvaluationCache::new(1),
+        };
+        assert!(window.cache.record(&1, 2, &request.graph, &result, payload));
+        let (hit, reply) = window.lookup(&request).unwrap();
+        assert_eq!(reply.id, request.id);
+        assert_eq!(hit["id"], request.id);
+        assert_eq!(reply.fitness, result.fitness);
         assert_eq!(hit["fitness"], original["fitness"]);
         assert_eq!(hit["charged_slots"], 0);
         assert_eq!(hit["node_fits"], 0);
@@ -215,7 +271,7 @@ mod tests {
         }
         let mut invalid = original;
         invalid["folds"][0]["score_rows_sha256"] = json!("other-workload");
-        assert!(result_for_hit(&mut invalid, 2, &workload).is_err());
+        assert!(predictions(&mut invalid, &workload).is_err());
     }
 
     #[test]

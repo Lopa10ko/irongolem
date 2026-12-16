@@ -1,4 +1,5 @@
 mod bounded;
+mod cache;
 pub mod constants;
 pub mod gp_operators;
 pub mod gp_optimizer;
@@ -15,6 +16,7 @@ pub use bounded::{
     EvaluationResult, GraphRejection, GraphSource, IndexedGraph, MutationProposal, RunReport,
     SearchConfig, StopReason,
 };
+pub use cache::{CacheHit, CpuEvaluator, EvaluationCache};
 pub use constants::*;
 pub use gp_operators::*;
 pub use gp_optimizer::*;

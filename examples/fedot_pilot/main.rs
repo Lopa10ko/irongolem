@@ -2,7 +2,7 @@ mod cv;
 mod timed;
 mod worker;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -38,7 +38,7 @@ struct Catalogue {
     neighbors: BTreeMap<String, BTreeMap<String, Vec<String>>>,
     starters: Vec<String>,
     #[serde(skip)]
-    ids: BTreeMap<String, String>,
+    ids: HashMap<ConvertedGraph, String>,
 }
 
 impl Catalogue {
@@ -60,11 +60,7 @@ impl Catalogue {
         }
         for (id, graph) in &catalogue.graphs {
             graph.to_dag()?;
-            if catalogue
-                .ids
-                .insert(serde_json::to_string(graph).unwrap(), id.clone())
-                .is_some()
-            {
+            if catalogue.ids.insert(graph.clone(), id.clone()).is_some() {
                 return Err("Duplicate graph in branching catalogue".into());
             }
             let families = &catalogue.neighbors[id];
@@ -86,8 +82,7 @@ impl Catalogue {
     }
 
     fn id(&self, graph: &ConvertedGraph) -> Option<&str> {
-        let key = serde_json::to_string(graph).ok()?;
-        self.ids.get(&key).map(String::as_str)
+        self.ids.get(graph).map(String::as_str)
     }
 
     fn indexed(&self) -> (Vec<IndexedGraph<'_>>, Vec<usize>) {

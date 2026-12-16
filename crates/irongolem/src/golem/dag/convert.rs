@@ -8,13 +8,13 @@ use super::graph_delegate::GraphDelegate;
 use super::linked_graph::{Graph, LinkedGraph};
 use super::linked_graph_node::{LinkedGraphNode, NodeContent};
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ConvertedNode {
     pub name: String,
     pub params: BTreeMap<String, Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ConvertedGraph {
     pub nodes: Vec<ConvertedNode>,
     pub edges: Vec<(usize, usize)>,

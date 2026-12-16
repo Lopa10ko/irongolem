@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use irongolem::golem::optimisers::genetic::{
-    optimise_bounded_distinct_observed, BatchEvaluation, EvaluationResult, SearchConfig,
+    optimise_bounded_distinct_observed, BatchEvaluation, SearchConfig,
 };
 use serde_json::{json, Value};
 
@@ -254,7 +254,7 @@ pub fn search(
     };
     let search_start = Instant::now();
     let startup_seconds = Duration::from_nanos(now_ns() - journal.origin).as_secs_f64();
-    let mut cache = evaluation_cache::load(journal, manifest, workload, catalogue)?;
+    let cache = evaluation_cache::load(journal, manifest, workload, catalogue)?;
     let cache_enabled = manifest["window"]["arm"] == "cached";
     let mut cache_seconds = if cache_enabled {
         search_start.elapsed().as_secs_f64()
@@ -286,50 +286,45 @@ pub fn search(
                         }),
                     )?;
                     let lookup_start = cache_enabled.then(Instant::now);
-                    let cached = cache.remove(graph_id);
-                    let (outcome, reply, round_trip, worker_seconds) = if let Some(mut hit) = cached
-                    {
-                        hit["id"] = json!(request.id);
-                        let reply = EvaluationResult {
-                            id: request.id,
-                            fitness: Ok(hit["fitness"].as_f64().expect("validated cache fitness")),
+                    let cached = cache.as_ref().and_then(|cache| cache.lookup(request));
+                    let (outcome, reply, round_trip, worker_seconds) =
+                        if let Some((hit, reply)) = cached {
+                            let elapsed = lookup_start.expect("cached arm").elapsed().as_secs_f64();
+                            cache_seconds += elapsed;
+                            (hit, reply, json!(elapsed), json!(0.0))
+                        } else {
+                            if let Some(started) = lookup_start {
+                                cache_seconds += started.elapsed().as_secs_f64();
+                            }
+                            let replies = exchanges.evaluate(
+                                worker,
+                                std::slice::from_ref(request),
+                                manifest,
+                                search_start,
+                                false,
+                            )?;
+                            let mut replies = replies.into_iter();
+                            let reply = replies
+                                .next()
+                                .filter(|_| replies.next().is_none())
+                                .ok_or("Timed evaluator did not return exactly one outcome")?;
+                            let outcome = exchanges
+                                .observations
+                                .remove(&request.id)
+                                .and_then(|(result, _)| result)
+                                .filter(|_| reply.id == request.id)
+                                .ok_or("Timed evaluator returned an invalid outcome")?;
+                            let timing = exchanges
+                                .batches
+                                .last()
+                                .expect("recorded singleton exchange");
+                            (
+                                outcome,
+                                reply,
+                                timing["round_trip_seconds"].clone(),
+                                timing["worker_seconds"].clone(),
+                            )
                         };
-                        let elapsed = lookup_start.expect("cached arm").elapsed().as_secs_f64();
-                        cache_seconds += elapsed;
-                        (hit, reply, json!(elapsed), json!(0.0))
-                    } else {
-                        if let Some(started) = lookup_start {
-                            cache_seconds += started.elapsed().as_secs_f64();
-                        }
-                        let replies = exchanges.evaluate(
-                            worker,
-                            std::slice::from_ref(request),
-                            manifest,
-                            search_start,
-                            false,
-                        )?;
-                        let mut replies = replies.into_iter();
-                        let reply = replies
-                            .next()
-                            .filter(|_| replies.next().is_none())
-                            .ok_or("Timed evaluator did not return exactly one outcome")?;
-                        let outcome = exchanges
-                            .observations
-                            .remove(&request.id)
-                            .and_then(|(result, _)| result)
-                            .filter(|_| reply.id == request.id)
-                            .ok_or("Timed evaluator returned an invalid outcome")?;
-                        let timing = exchanges
-                            .batches
-                            .last()
-                            .expect("recorded singleton exchange");
-                        (
-                            outcome,
-                            reply,
-                            timing["round_trip_seconds"].clone(),
-                            timing["worker_seconds"].clone(),
-                        )
-                    };
                     let mut payload = json!({"id": request.id});
                     payload["result"] = outcome;
                     let payload_seq = journal.append(now_ns(), "payload", payload)?;
@@ -547,7 +542,7 @@ mod tests {
             version: 1,
             ids: graphs
                 .iter()
-                .map(|(id, graph)| (serde_json::to_string(graph).unwrap(), id.clone()))
+                .map(|(id, graph)| (graph.clone(), id.clone()))
                 .collect(),
             graphs,
             neighbors: ids

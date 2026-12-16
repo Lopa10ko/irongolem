@@ -1,0 +1,12 @@
+{
+  "uci-parkinsons-replicated": {
+    "download_filename": "uci-parkinsons-replicated.zip",
+    "manifest": "uci-parkinsons-replicated-source.json",
+    "manifest_sha256": "c224d0de9d367a5a0c2aa636b8c5c3186db9c65fc2ecd2106d1a0148b494d85b"
+  },
+  "uci-anuran-calls": {
+    "download_filename": "uci-anuran-calls.zip",
+    "manifest": "uci-anuran-calls-source.json",
+    "manifest_sha256": "3fda18994081ade9916d3354d643a0c89c22de74131ac1ab863813d8d7de13e6"
+  }
+}
