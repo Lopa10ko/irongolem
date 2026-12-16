@@ -14,6 +14,73 @@ from timed import sha, write_json
 
 
 class ConfirmationTests(unittest.TestCase):
+    def test_blocked_worker_rejects_changed_sibling_and_redirected_reserve(self):
+        from cv_data import BLOCKED_PROMOTIONS_DATASETS, BLOCKED_PROMOTIONS_MODE
+
+        dataset = BLOCKED_PROMOTIONS_DATASETS[0]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            reserve = root / "reserve"
+            reserve.mkdir()
+            (reserve / dataset).mkdir()
+            identity = {"dataset": dataset, "trial": 1, "arm": "shared", "shared_sha256": "a" * 64}
+            candidates = [{"graph_id": "starter"}]
+            phase = {"policy_sha256": "policy", "shortlists": {}}
+            for name in BLOCKED_PROMOTIONS_DATASETS:
+                for trial in range(1, 11):
+                    target = root / name / "shortlists" / f"{trial:02d}" / "shortlist.json"
+                    target.parent.mkdir(parents=True)
+                    write_json(target, {"identity": identity | {"dataset": name, "trial": trial}, "candidates": candidates})
+                    phase["shortlists"][f"{name}/{trial}"] = sha(target.read_bytes())
+            short = root / dataset / "shortlists/01/shortlist.json"
+            manifest = {"dataset_id": dataset, "suite_profile": BLOCKED_PROMOTIONS_MODE,
+                        "policy_sha256": "policy", "reserve_root": str(reserve)}
+            inputs = {"identity": identity, "candidates": candidates, "reserve_root": str(reserve),
+                      "phase": {"path": str(root / "shortlists.json")},
+                      "shortlist": {"path": str(short), "sha256": sha(short.read_bytes())}}
+            verify_confirmation_shortlist(inputs, phase, manifest)
+            bundle = reserve / dataset / "confirmation.npz"
+            bundle.symlink_to(root / "test-features.npz")
+            with self.assertRaisesRegex(ValueError, "Reserve path differs"):
+                verify_confirmation_shortlist(inputs, phase, manifest)
+            bundle.unlink()
+            target.write_bytes(b"{}")
+            with self.assertRaisesRegex(ValueError, "Changed benchmark record"):
+                verify_confirmation_shortlist(inputs, phase, manifest)
+
+    def test_substitute_best_distinct_below_margin_vector_even_outside_top_ten(self):
+        from finalist_confirmation import shortlist_evidence
+
+        starter = {"id": 0, "graph_id": "starter", "fitness": -.7}
+
+        def candidate(index, fitness, graph_id=None):
+            return {"id": index, "graph_id": graph_id or f"g{index}", "fitness": fitness,
+                    "folds": [{"labels": [int(bit) for bit in f"{index:05b}"]}]}
+
+        runs = [{"timed": {"valid": True}, "evaluations": [candidate(i, -.69) for i in range(1, 11)]}]
+        arm = "blocked_promotions"
+
+        def replay():
+            return shortlist_evidence(runs, starter, [0]*5, range(5), arm=arm)
+
+        self.assertEqual(replay()["substitution"]["reason"], "no_eligible_replacement")
+        below = nextafter(-.69, 0)
+        runs[0]["evaluations"].extend([candidate(11, below, "starter"), candidate(12, below),
+                                       candidate(13, below), candidate(14, -.68)])
+        result = replay()
+        original = result["original_candidates"]
+        self.assertEqual(original, shortlist(runs, starter, [0]*5, range(5), arm="diversity"))
+        self.assertEqual(result["candidates"][:3], original[:3])
+        self.assertEqual(result["candidates"][-1]["graph_id"], "g12")
+        self.assertEqual(result["candidates"][-1]["cv_rank"], 12)
+        self.assertEqual(result["substitution"]["displaced"], original[-1]["graph_id"])
+        runs[0]["evaluations"] = [candidate(i, -.69 if i < 3 else below) for i in range(1, 4)]
+        result = replay()
+        self.assertEqual(result["substitution"]["reason"], "existing_below_margin")
+        self.assertEqual(result["candidates"], result["original_candidates"])
+        runs[0]["evaluations"].pop()
+        self.assertEqual(replay()["substitution"]["reason"], "short_pool")
+
     def test_diversity_ranks_vectors_inside_the_first_ten_then_restores_cv_order(self):
         def evaluation(index, labels, fitness=None):
             return {"id": index, "graph_id": f"g{index}", "fitness": -.9 + .01*index if fitness is None else fitness,
@@ -197,12 +264,12 @@ def rehearse(args):
     import numpy as np
     from sklearn import __version__
 
-    from cv_data import DIVERSITY_MODE, finalist_mode, load_pins
-    from finalist_confirmation import ALLOWANCE_NS, confirmation_record, run_stage, shortlist_record
+    from cv_data import BLOCKED_PROMOTIONS_DATASETS, BLOCKED_PROMOTIONS_MODE, DIVERSITY_MODE, GATED_MODES, finalist_mode, load_pins
+    from finalist_confirmation import ALLOWANCE_NS, confirmation_record, run_stage, shortlist_from_inputs, shortlist_record
     from frozen_data import FrozenSplit, digest, json_bytes, write_sealed_split
     from graph_catalogue import build_catalogue
 
-    root = args.output
+    root = args.output.resolve()
     catalogue = build_catalogue()
     catalogue_path = root / "graph-catalogue.json"
     catalogue_path.write_bytes(json_bytes(catalogue) + b"\n")
@@ -216,7 +283,9 @@ def rehearse(args):
     for dataset, pin in load_pins(args.pins).items():
         folder = root / dataset
         mode = finalist_mode(dataset)
-        arm = "diversity" if mode in (DIVERSITY_MODE, QUALITY_GATE_MODE) else None
+        arm = "diversity" if mode in (DIVERSITY_MODE, *GATED_MODES) else None
+        if mode == BLOCKED_PROMOTIONS_MODE:
+            arm = mode
         train, reserved = (pin["partition_sizes"][key] for key in ("search", "confirmation"))
         width = (pin["encoding"] if arm else pin)["encoded_predictors"]
         classes = len(pin["class_map"])
@@ -229,6 +298,8 @@ def rehearse(args):
                     "scikit_learn": __version__}
         if arm:
             metadata["suite_profile"] = mode
+        if mode == BLOCKED_PROMOTIONS_MODE:
+            metadata.update(reserve_root=str(reserve), policy_sha256="synthetic-rehearsal")
         split_path = write_sealed_split(folder, x, targets, {
             "development": fit, "confirmation": validation, "test": list(range(train+reserved, n)),
         }, metadata, reserve=reserve / dataset, holdout=root / "rehearsal-test" / dataset)
@@ -249,7 +320,7 @@ def rehearse(args):
         if arm:
             inputs["arm"] = arm
         run_stage(folder / "shortlist", "shortlist", inputs, ALLOWANCE_NS)
-        expected = shortlist([{"timed": {"valid": True}, "evaluations": scored}], shared, rows[0], fit, arm=arm)
+        expected = shortlist_from_inputs(inputs)
         short = shortlist_record(folder / "shortlist", expected)
         assert len(short["candidates"]) == 4 and short["remaining_ns"] > 0, short
         inputs = {"candidates": short["candidates"], "reserve_root": str(reserve),
@@ -257,19 +328,33 @@ def rehearse(args):
                   "catalogue": str(catalogue_path), "catalogue_sha256": digest(catalogue_path),
                   "fedot_root": str(args.fedot_root), "golem_root": str(args.golem_root)}
         if arm:
-            identity = {"dataset": dataset, "trial": 1, "arm": "shared" if mode == QUALITY_GATE_MODE else arm,
+            identity = {"dataset": dataset, "trial": 1, "arm": "shared" if mode in GATED_MODES else arm,
                         "shared_sha256": windows[0]["sha256"]}
-            key = f"{dataset}/1" if mode == QUALITY_GATE_MODE else f"{dataset}/1/{arm}"
+            key = f"{dataset}/1" if mode in GATED_MODES else f"{dataset}/1/{arm}"
             result_path, phase_path = folder / "shortlist.json", folder / "shortlists.json"
-            write_json(result_path, short | {"identity": identity})
-            write_json(phase_path, {"shortlists": {key: digest(result_path)}})
-            inputs.update(identity=identity, shortlist={"path": str(result_path), "sha256": digest(result_path)},
+            if mode == BLOCKED_PROMOTIONS_MODE:
+                paths = {}
+                for cohort in BLOCKED_PROMOTIONS_DATASETS:
+                    for trial in range(1, 11):
+                        path = folder / cohort / "shortlists" / f"{trial:02d}" / "shortlist.json"
+                        path.parent.mkdir(parents=True)
+                        write_json(path, short | {"identity": identity | {"dataset": cohort, "trial": trial}})
+                        paths[f"{cohort}/{trial}"] = path
+                result_path = paths[key]
+            else:
+                write_json(result_path, short | {"identity": identity})
+                paths = {key: result_path}
+            receipt = {"shortlists": {name: digest(path) for name, path in paths.items()}}
+            if mode == BLOCKED_PROMOTIONS_MODE:
+                receipt["policy_sha256"] = metadata["policy_sha256"]
+            write_json(phase_path, receipt)
+            inputs.update(identity=identity, shortlist={"path": str(result_path), "sha256": receipt["shortlists"][key]},
                           phase={"path": str(phase_path), "sha256": digest(phase_path)})
         run_stage(folder / "confirmation", "confirmation", inputs, short["remaining_ns"])
         actual = confirmation_record(short, folder / "confirmation", shared, split.manifest)
         write_json(folder / "terminal.json", actual)
         assert actual["valid_timing"] and actual["counts"]["successful"] == 4, actual
-        if mode == QUALITY_GATE_MODE:
+        if mode in GATED_MODES:
             decisions = quality_gate_decisions(short, actual)
             assert all(decisions[rule]["winner"] is not None for rule in ("reserve-only", "cv-gated")), decisions
         charged = short["charged_ns"] + actual["timing"]["trigger_ns"] - actual["timing"]["origin_ns"]

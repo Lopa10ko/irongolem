@@ -12,7 +12,7 @@ from zipfile import ZipFile
 import numpy as np
 
 from cv_data import (
-    CATALOGUE_SHA256, CV_PROFILE, QUALITY_GATE_POLICY, QUALITY_GATE_SETTINGS,
+    BLOCKED_PROMOTIONS_MODE, CATALOGUE_SHA256, CV_PROFILE, QUALITY_GATE_POLICY, QUALITY_GATE_SETTINGS,
     checked_member, finalist_harness_sha256, load_pins, sha,
 )
 from diversity_data import effective_groups
@@ -215,11 +215,16 @@ def checked_assignment(pins, source, dataset, pin):
     return assignment, frozen, features, targets, groups
 
 
-def prepare_suite(source_dir, pins, suite, rust_binary, reserve_root, holdout_root):
+def prepare_suite(source_dir, pins, suite, rust_binary, reserve_root, holdout_root, *,
+                  policy_pin=QUALITY_GATE_POLICY, settings=QUALITY_GATE_SETTINGS, replay=checked_assignment):
     from sklearn import __version__
 
     if __version__ != "1.6.1":
         raise ValueError("CV quality gate assignments require scikit-learn 1.6.1")
+    blocked_promotions = policy_pin["mode"] == BLOCKED_PROMOTIONS_MODE
+    if blocked_promotions and any(Path(root).absolute() != Path(root).resolve()
+                                  for root in (source_dir, suite, reserve_root, holdout_root)):
+        raise ValueError("Blocked promotions requires paths without redirected roots")
     source_dir, pins, suite, reserve, holdout = (
         Path(path).resolve() for path in (source_dir, pins, suite, reserve_root, holdout_root)
     )
@@ -229,15 +234,15 @@ def prepare_suite(source_dir, pins, suite, rust_binary, reserve_root, holdout_ro
     for output in (suite, reserve, holdout):
         if output.exists() and (not output.is_dir() or any(output.iterdir())):
             raise ValueError("Choose fresh output, reserve and holdout roots")
-    if digest(pins / "sources.json") != QUALITY_GATE_POLICY["source_manifest_sha256"]:
-        raise ValueError("CV quality gate source pins changed")
+    if digest(pins / "sources.json") != policy_pin["source_manifest_sha256"]:
+        raise ValueError("Finalist source pins changed")
     loaded = load_pins(pins)
-    staged = {dataset: checked_assignment(pins, source_dir / pin["download_filename"], dataset, pin)
+    staged = {dataset: replay(pins, source_dir / pin["download_filename"], dataset, pin)
               for dataset, pin in loaded.items()}
     catalogue = json_bytes(build_catalogue()) + b"\n"
     if sha(catalogue) != CATALOGUE_SHA256:
         raise ValueError("The CV quality gate graph catalogue differs from the pins")
-    policy = json_bytes({**QUALITY_GATE_POLICY, "rust_binary_sha256": digest(rust_binary),
+    policy = json_bytes({**policy_pin, "rust_binary_sha256": digest(rust_binary),
                          "harness_sha256": finalist_harness_sha256()}) + b"\n"
     suite.mkdir(parents=True, exist_ok=True)
     with (suite / "graph-catalogue.json").open("xb") as output:
@@ -252,7 +257,8 @@ def prepare_suite(source_dir, pins, suite, rust_binary, reserve_root, holdout_ro
             "source": pin["reference"], "license": pin["license"], "scikit_learn": __version__,
             "dataset_sha256": pin["source_sha256"], "folds_sha256": sha(folds),
             "n_rows": len(targets), "n_classes": len(pin["class_map"]), "n_features": features.shape[1],
-            "policy_sha256": sha(policy), **QUALITY_GATE_SETTINGS,
+            "policy_sha256": sha(policy), **settings,
+            **({"reserve_root": str(reserve)} if blocked_promotions else {}),
         }, groups=groups, reserve=reserve / dataset, holdout=holdout / dataset)
         path.with_name("folds.json").write_bytes(folds)
         path.with_suffix(".sha256").write_text(digest(path) + "\n")

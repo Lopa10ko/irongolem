@@ -9,18 +9,37 @@ from finalist_benchmark import (
     Suite, confirmation_keys, score_or_compare, search_plan, search_summary, selection_document, str_key,
     verify_receipt, write_receipt,
 )
-from cv_data import DIVERSITY_DATASETS, FINALIST_POLICY, QUALITY_GATE_DATASETS
+from cv_data import BLOCKED_PROMOTIONS_DATASETS, DIVERSITY_DATASETS, FINALIST_POLICY, QUALITY_GATE_DATASETS
 from frozen_data import digest
 from timed import _window_inputs, read_json, write_json
 
 
 class ScheduleTests(unittest.TestCase):
+    def test_blocked_promotions_scoring_stops_before_touching_holdouts(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory)
+            for name in ("test-refits", "test-predictions", "test-results"):
+                write_json(path / f"{name}.json", {"planted": True})
+            suite = object.__new__(Suite)
+            suite.path, suite.datasets = path, BLOCKED_PROMOTIONS_DATASETS
+            with patch("finalist_benchmark.verify_receipt") as receipt, \
+                    patch("finalist_score.score") as score:
+                with self.assertRaisesRegex(ValueError, "keeps holdouts sealed"):
+                    score_or_compare(SimpleNamespace(command="score"), suite)
+                receipt.assert_not_called()
+                score.assert_not_called()
+
     def test_quality_gate_schedules_only_one_physical_block_and_confirmation(self):
-        schedule = search_plan(datasets=QUALITY_GATE_DATASETS)
+        for datasets in (QUALITY_GATE_DATASETS, BLOCKED_PROMOTIONS_DATASETS):
+            with self.subTest(datasets=datasets):
+                self.check_shared_schedule(datasets)
+
+    def check_shared_schedule(self, datasets):
+        schedule = search_plan(datasets=datasets)
         self.assertEqual(len(schedule), 100)
-        self.assertEqual(len(search_plan(1, datasets=QUALITY_GATE_DATASETS)), 10)
+        self.assertEqual(len(search_plan(1, datasets=datasets)), 10)
         self.assertEqual(len({tuple(w.items()) for w in schedule}), len(schedule))
-        keys = confirmation_keys(10, QUALITY_GATE_DATASETS)
+        keys = confirmation_keys(10, datasets)
         self.assertEqual(len(keys), 20)
         for i, key in enumerate(keys):
             dataset, trial, arm = key

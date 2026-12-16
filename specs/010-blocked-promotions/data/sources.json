@@ -1,0 +1,12 @@
+{
+  "uci-movement-aal": {
+    "download_filename": "uci-movement-aal.zip",
+    "manifest": "uci-movement-aal-source.json",
+    "manifest_sha256": "c37481c93c34c4dc25707334e94a5e8a6635c5805f180579fa64a0c2c4952ccf"
+  },
+  "uci-uji-pen-characters-v2": {
+    "download_filename": "uci-uji-pen-characters-v2.zip",
+    "manifest": "uci-uji-pen-characters-v2-source.json",
+    "manifest_sha256": "4f971ed53f9879a49972a6cadf44c852bb8a2b66a163d039146c8dad709a8194"
+  }
+}

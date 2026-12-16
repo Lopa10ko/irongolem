@@ -13,7 +13,7 @@ import numpy as np
 import cv_benchmark as cv
 import finalist_score as finalist
 from branching_benchmark import fmt
-from cv_data import FINALIST_DATASETS, QUALITY_GATE_DATASETS, QUALITY_GATE_MODE
+from cv_data import BLOCKED_PROMOTIONS_MODE, FINALIST_DATASETS, QUALITY_GATE_DATASETS, QUALITY_GATE_MODE
 
 
 class ScoringTest(unittest.TestCase):
@@ -169,6 +169,48 @@ class ScoringTest(unittest.TestCase):
 
 
 class ReportingTest(unittest.TestCase):
+    def test_blocked_report_counts_valid_blocks_without_accessing_holdout_scores(self):
+        start = {"graph_id": "start", "fitness": -.7}
+        below = {"graph_id": "below", "fitness": -.8}
+        counts = dict.fromkeys(finalist.COVERAGE, 4)
+        stages = {"attempted": 4, "successful": 4, "root_fit_invocations": 4, "scored_ids": [0, 3],
+                  "shortlist_ns": 10, "elapsed_ns": 30}
+        short = {"original_candidates": [{"cv_rank": n} for n in range(4)],
+                 "candidates": [{"cv_rank": n} for n in (0, 1, 2, 12)],
+                 "substitution": {"reason": "substituted", "below_margin_available": True,
+                                  "displaced": "old", "replacement": "below"}}
+        runs = {}
+        for trial in finalist.TRIALS:
+            left = below if trial <= 2 else start
+            evidence = {"reserve-only": {"winner": left}, "cv-gated": {"winner": start},
+                        "blocked": trial <= 2, "fallback": False,
+                        "candidates": [{"id": 3, "passes_cv_margin": False, "has_reserve_improvement": trial <= 2}]}
+            shared = dict(counts=counts, confirmation=stages, confirmation_sha256="same",
+                          restarts=[dict(allocated_ns=60_000_000_000, elapsed_ns=60_000_000_000)] * 5,
+                          shortlist_sha256="short", shortlist=short, valid_timing=trial != 2)
+            runs[f"reserve-only-{trial}.json"] = shared | {"winner": left}
+            runs[f"cv-gated-{trial}.json"] = shared | {"winner": start, "gate": evidence}
+        selection = {"suite_profile": BLOCKED_PROMOTIONS_MODE, "cv_margin": "0.010", "datasets": {
+            "fixture": {"inputs": {"dataset": "Fixture"}, "starter": start, "runs": runs}}}
+        with tempfile.TemporaryDirectory() as folder, patch.object(finalist, "verified_scores") as scores:
+            suite = Path(folder)
+            finalist.compare(SimpleNamespace(suite=suite), selection, "digest", {})
+            text = (suite / "comparison.md").read_text()
+            scores.assert_not_called()
+        self.assertIn("| Reserve-only winner blocked | 1 / 10 | 1 / 1 |", text)
+        self.assertIn("| CV-gated minus reserve-only | — | 9 | -0.011111 / +0.000000 |", text)
+        self.assertIn("Confirmed finalist root fits totaled 40 physically and 80", text)
+        for run in runs.values():
+            deltas = short["substitution"]
+            deltas.update(reason="no_eligible_replacement", below_margin_available=False,
+                          displaced=None, replacement=None)
+            run["winner"] = start
+            if "gate" in run:
+                run["gate"].update(candidates=[], blocked=False)
+                run["gate"]["reserve-only"]["winner"] = start
+        self.assertIn("| Reserve-only winner blocked | 0 / 10 | unavailable |",
+                      finalist.report_blocked_promotions(selection, "digest"))
+
     def test_quality_gate_reports_paired_effects_and_counts_shared_work_once(self):
         labels = {"start": [0, 0, 0, 0], "good": [0, 1, 0, 1], "same": [0, 1, 0, 1],
                   "mixed": [0, 1, 1, 1], "bad": [1, 0, 1, 0]}

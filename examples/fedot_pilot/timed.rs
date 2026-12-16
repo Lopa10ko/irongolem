@@ -130,11 +130,17 @@ pub fn timed_profile(manifest: &Value) -> bool {
 pub fn finalist_profile(manifest: &Value) -> bool {
     matches!(
         manifest["suite_profile"].as_str(),
-        Some("finalist_confirmation" | "diversity_shortlisting" | QUALITY_GATE_PROFILE)
+        Some(
+            "finalist_confirmation"
+                | "diversity_shortlisting"
+                | QUALITY_GATE_PROFILE
+                | BLOCKED_PROMOTIONS_PROFILE
+        )
     )
 }
 
 const QUALITY_GATE_PROFILE: &str = "cv_quality_gate";
+pub const BLOCKED_PROMOTIONS_PROFILE: &str = "blocked_promotions";
 
 fn finalist_profile_for_dataset(dataset: &Value) -> Option<(&'static str, &'static str)> {
     match dataset.as_str()? {
@@ -144,6 +150,9 @@ fn finalist_profile_for_dataset(dataset: &Value) -> Option<(&'static str, &'stat
         }
         "uci-parkinsons-telemonitoring" | "uci-wisdm-watch" => {
             Some((QUALITY_GATE_PROFILE, "shared"))
+        }
+        "uci-movement-aal" | "uci-uji-pen-characters-v2" => {
+            Some((BLOCKED_PROMOTIONS_PROFILE, "shared"))
         }
         _ => None,
     }
@@ -159,7 +168,7 @@ fn finalist_budget(window: &Value, dataset: &Value, seed: u64) -> Option<u64> {
     let (profile, shared) = finalist_profile_for_dataset(dataset)?;
     let budget = match window["arm"].as_str()? {
         arm if arm == shared => TIME_BUDGET_NS,
-        _ if profile == QUALITY_GATE_PROFILE => return None,
+        _ if matches!(profile, QUALITY_GATE_PROFILE | BLOCKED_PROMOTIONS_PROFILE) => return None,
         "rust" if restart == 5 => 90_000_000_000,
         "rust" => TIME_BUDGET_NS,
         _ => return None,
@@ -408,13 +417,17 @@ mod tests {
     }
 
     #[test]
-    fn quality_gate_allows_only_a_shared_rust_window_at_60_seconds() {
-        for dataset in [
-            json!("uci-parkinsons-telemonitoring"),
-            json!("uci-wisdm-watch"),
+    fn gated_profiles_allow_only_a_shared_rust_window_at_60_seconds() {
+        for (dataset, profile) in [
+            (json!("uci-parkinsons-telemonitoring"), QUALITY_GATE_PROFILE),
+            (json!("uci-wisdm-watch"), QUALITY_GATE_PROFILE),
+            (json!("uci-movement-aal"), BLOCKED_PROMOTIONS_PROFILE),
+            (
+                json!("uci-uji-pen-characters-v2"),
+                BLOCKED_PROMOTIONS_PROFILE,
+            ),
         ] {
-            let mut manifest =
-                json!({"dataset_id": dataset, "suite_profile": QUALITY_GATE_PROFILE});
+            let mut manifest = json!({"dataset_id": dataset, "suite_profile": profile});
             assert!(finalist_window(None, &manifest, None).unwrap().is_none());
             assert!(finalist_window(None, &manifest, Some(50)).is_err());
             manifest["suite_profile"] = json!("diversity_shortlisting");

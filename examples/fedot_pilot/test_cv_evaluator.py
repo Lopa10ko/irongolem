@@ -109,6 +109,15 @@ class FixtureJournal:
 
 
 class CvEvaluatorTests(unittest.TestCase):
+    def test_blocked_promotions_weights_both_binary_classes(self):
+        from cv_data import BLOCKED_PROMOTIONS_MODE
+
+        evaluator = self.evaluator
+        data = evaluator.inputs([0, 1, 2, 3], False)
+        targets, labels = [0, 0, 0, 1], [0, 0, 0, 0]
+        with patch.dict(evaluator.manifest, suite_profile=BLOCKED_PROMOTIONS_MODE, n_classes=2):
+            self.assertAlmostEqual(evaluator.measure(data, targets, labels), -9 / 14)
+
     def test_pooled_zero_and_failed_fold(self):
         evaluator = self.evaluator
         graph = CASES["shared_ancestor"]

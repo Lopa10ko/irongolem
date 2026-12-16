@@ -50,6 +50,7 @@ def direct_operations(evaluator, graph, rows=None):
     from fedot.core.pipelines.verification import verify_pipeline
     from fedot.core.repository.dataset_types import DataTypesEnum
     from sklearn.metrics import f1_score
+    from cv_data import BLOCKED_PROMOTIONS_MODE
 
     np, torch = evaluator.np, evaluator.torch
     nodes = []
@@ -91,8 +92,12 @@ def direct_operations(evaluator, graph, rows=None):
     reference = TensorData(features=torch.as_tensor(evaluator.features[score_ids]),
                            target=torch.as_tensor(evaluator.targets[score_ids]),
                            idx=np.asarray(score_ids), task=evaluator.task, data_type=DataTypesEnum.tabular)
-    fitness = F1.metric(reference, replace(reference, target=None, predict=torch.as_tensor(labels)))
-    assert abs(fitness + f1_score(evaluator.targets[score_ids], labels, average="weighted")) <= 1e-8
+    expected = -f1_score(evaluator.targets[score_ids], labels, average="weighted")
+    if evaluator.manifest.get("suite_profile") == BLOCKED_PROMOTIONS_MODE and evaluator.manifest["n_classes"] == 2:
+        fitness = expected
+    else:
+        fitness = F1.metric(reference, replace(reference, target=None, predict=torch.as_tensor(labels)))
+    assert abs(fitness - expected) <= 1e-8
     return fitness, [{"row_id": row, "label": int(label)} for row, label in zip(score_ids, labels)], root_matrices
 
 

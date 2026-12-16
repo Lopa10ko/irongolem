@@ -3,7 +3,7 @@ from statistics import mean, median
 
 from branching_benchmark import fmt, gain_kind
 from cv_benchmark import interval_direction, paired_bounds, score_frozen, verified_scores
-from cv_data import DIVERSITY_MODE, QUALITY_GATE_MODE
+from cv_data import BLOCKED_PROMOTIONS_MODE, DIVERSITY_MODE, QUALITY_GATE_MODE
 from finalist_confirmation import ALLOWANCE_NS, CV_MARGIN
 from timed import require
 
@@ -28,6 +28,7 @@ WORK = ("reused", "failed", "incomplete", "late", "root_fit_invocations", "unkno
 
 
 def score(args, selection, receipt, splits, catalogue):
+    require(selection.get("suite_profile") != BLOCKED_PROMOTIONS_MODE, "Blocked promotions keeps holdouts sealed")
     from finalist_data import open_confirmation
 
     score_frozen(args, selection, receipt, splits, catalogue, args.holdout_root,
@@ -411,8 +412,120 @@ def report(selection, receipt, splits, scores, predictions):
     return "\n".join(lines) + "\n"
 
 
+EXPOSURE = ("Available below margin", "Shortlisted below margin", "Scored below margin",
+            "Beat starter below margin", "Reserve-only winner blocked")
+
+
+def promotion_evidence(pair, starter):
+    reserve, gated = pair["reserve-only"], pair["cv-gated"]
+    shared = ("confirmation_sha256", "shortlist_sha256", "shortlist", "confirmation", "counts", "restarts", "valid_timing")
+    require(all(reserve[key] == gated[key] for key in shared), "Both decisions must share one confirmation")
+    gate, short = gated["gate"], gated["shortlist"]
+    require(all(pair[arm]["winner"] == gate[arm]["winner"] for arm in GATE_POLICIES),
+            "Report decisions differ from the shared gate replay")
+    available = short["substitution"]["below_margin_available"]
+    below = [row for row in gate["candidates"] if not row["passes_cv_margin"]]
+    scored = any(row["id"] in gated["confirmation"]["scored_ids"] for row in below)
+    starter_scored = 0 in gated["confirmation"]["scored_ids"]
+    valid = gated["valid_timing"]
+    beats_starter = valid and starter_scored and any(row["has_reserve_improvement"] for row in below)
+    blocked = valid and starter_scored and gate["blocked"]
+    choices = {arm: (run["winner"] or {}).get("graph_id") for arm, run in pair.items()}
+    flags = (available, bool(below), scored, beats_starter, blocked)
+    require(all(not later or earlier for earlier, later in zip(flags, flags[1:])),
+            "Blocked-promotion evidence is inconsistent")
+    matched_scores = valid and starter_scored and not gate["fallback"] and all(choices.values())
+    values = {arm: -run["winner"]["fitness"] for arm, run in pair.items()} if matched_scores else {}
+    status = ("invalid timing" if not valid else "unavailable" if not all(choices.values()) else
+              "shared fallback" if gate["fallback"] else "blocked" if blocked else "unchanged")
+    return {"exposure": flags, "values": values, "choices": choices, "status": status, "valid": valid,
+            "fallback": gate["fallback"] and all(choices.values()), "unavailable": not matched_scores,
+            "starter_scored": starter_scored, "substitution": short["substitution"],
+            "blocked_to_starter": blocked and choices["cv-gated"] == starter}
+
+
+def write_exposure(lines, trials):
+    lines.extend(["", "| Step | Count / scheduled | Count / previous step |",
+                  "| --- | ---: | ---: |"])
+    previous = len(trials)
+    for step, name in enumerate(EXPOSURE):
+        count = sum(row["exposure"][step] for row in trials)
+        ratio = f"{count} / {previous}" if previous else "unavailable"
+        lines.append(f"| {name} | {count} / {len(trials)} | {ratio} |")
+        previous = count
+    counts = Counter(row["substitution"]["reason"] for row in trials)
+    existing = sum(row["exposure"][1] and row["substitution"]["reason"] != "substituted" for row in trials)
+    fallback = sum(row["fallback"] for row in trials)
+    unavailable = sum(row["unavailable"] for row in trials)
+    to_starter = sum(row["blocked_to_starter"] for row in trials)
+    lines.extend(["", f"Substitutions completed in {counts['substituted']} trials. An existing below-margin "
+                  f"finalist was retained in {existing}. Blocks returned the starter in {to_starter} trials "
+                  f"and chose another challenger in {previous-to_starter}.",
+                  f"Valid timing in {sum(row['valid'] for row in trials)} trials. "
+                  f"The starter completed a reserve score in {sum(row['starter_scored'] for row in trials)}. "
+                  f"Shared CV fallback supplied a graph in {fallback}. Reserve F1 was unavailable in "
+                  f"{unavailable} paired comparisons."])
+
+
+def report_blocked_promotions(selection, receipt):
+    require(selection["cv_margin"] == CV_MARGIN, "Frozen CV margin changed")
+    lines = ["# FEDOT blocked-promotions benchmark", "", f"Selection SHA-256 `{receipt}`.", "",
+             "Both rules shared five 60-second searches, one ordered shortlist, and the same finalist fits "
+             "at a 0.010 CV margin. The paired F1 statistics use the reserve scores used for selection. "
+             "Both holdouts remain sealed."]
+    all_pairs, all_trials = [], []
+    for dataset in selection["datasets"].values():
+        manifest, starter = dataset["inputs"], dataset["starter"]["graph_id"]
+        pairs = [{arm: dataset["runs"][f"{arm}-{trial}.json"] for arm in GATE_POLICIES} for trial in TRIALS]
+        trials = [promotion_evidence(pair, starter) for pair in pairs]
+        all_pairs.extend(pairs)
+        all_trials.extend(trials)
+        lines.extend(["", f"## {manifest['dataset']}", ""])
+        write_exposure(lines, trials)
+        lines.extend(["", "| Policy | Starter choices | Scored pairs | Reserve F1 mean / median |",
+                      "| --- | ---: | ---: | ---: |"])
+        for arm, label in GATE_POLICIES.items():
+            samples = [row["values"][arm] for row in trials if row["values"]]
+            starter_count = sum(row["choices"][arm] == starter for row in trials)
+            lines.append(f"| {label} | {starter_count} | {len(samples)} | {mean_median(samples)} |")
+        paired = [row["values"]["cv-gated"] - row["values"]["reserve-only"] for row in trials if row["values"]]
+        lines.append(f"| CV-gated minus reserve-only | — | {len(paired)} | {mean_median(paired, delta=True)} |")
+        lines.extend(["", "| Trial | Original CV ranks | Final CV ranks | Substitution | Displaced | Added | "
+                      "Reserve-only choice | CV-gated choice | Pair status | Paired reserve F1 |",
+                      "| ---: | --- | --- | --- | --- | --- | --- | --- | --- | ---: |"])
+        for trial, (pair, row) in enumerate(zip(pairs, trials, strict=True), 1):
+            short = pair["cv-gated"]["shortlist"]
+            original, final = (", ".join(str(item["cv_rank"]) for item in short[key] or ()) or "—"
+                               for key in ("original_candidates", "candidates"))
+            decision = row["substitution"]
+            graphs = [f"`{gid}`" if gid else "—"
+                      for gid in (decision["displaced"], decision["replacement"], *row["choices"].values())]
+            diff = (row["values"]["cv-gated"] - row["values"]["reserve-only"]) if row["values"] else None
+            action = decision["reason"].replace("_", " ")
+            lines.append(f"| {trial} | {original} | {final} | {action} | {' | '.join(graphs)} | "
+                         f"{row['status']} | {fmt(diff, delta=True)} |")
+        lines.extend(["", "| Shared work per trial | Mean / median |", "| --- | ---: |"])
+        for key, label in zip(COVERAGE, ("Search admissions", "Search completions", "Distinct graphs", "Distinct CV vectors"),
+                              strict=True):
+            lines.append(f"| {label} | {mean_median([pair['reserve-only']['counts'][key] for pair in pairs])} |")
+        stages = [pair["reserve-only"]["confirmation"] for pair in pairs]
+        for key, label in (("attempted", "Finalist admissions"), ("root_fit_invocations", "Confirmed finalist fits"),
+                           ("successful", "Completed reserve scores")):
+            lines.append(f"| {label} | {mean_median([stage[key] for stage in stages])} |")
+    lines.extend(["", "## Suite totals"])
+    write_exposure(lines, all_trials)
+    write_gate_work(lines, all_pairs)
+    fits = sum(pair["reserve-only"]["confirmation"]["root_fit_invocations"] for pair in all_pairs)
+    lines.extend(["", f"Confirmed finalist root fits totaled {fits} physically and {2*fits} across policy attribution."])
+    return "\n".join(lines) + "\n"
+
+
 def compare(args, selection, receipt, splits):
-    scores, predictions = verified_scores(args.suite, selection, receipt, splits)
     output = args.suite / "comparison.md"
-    output.write_text(report(selection, receipt, splits, scores, predictions), encoding="utf-8")
+    if selection.get("suite_profile") == BLOCKED_PROMOTIONS_MODE:
+        content = report_blocked_promotions(selection, receipt)
+    else:
+        scores, predictions = verified_scores(args.suite, selection, receipt, splits)
+        content = report(selection, receipt, splits, scores, predictions)
+    output.write_text(content, encoding="utf-8")
     print(output)

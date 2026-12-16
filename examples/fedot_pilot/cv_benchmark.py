@@ -14,6 +14,7 @@ from branching_benchmark import (
     winner_of, write_record,
 )
 from cv_data import (
+    BLOCKED_PROMOTIONS_DATASETS, GATED_COHORTS,
     CATALOGUE_SHA256, CV_PROFILE, DATASETS, DISTINCT_DATASETS, DISTINCT_POLICY, DIVERSITY_DATASETS,
     FINALIST_DATASETS, FIT_BUDGET, FOLD_COUNT, GOLEM_POLICY, PIN_DIR, QUALITY_GATE_DATASETS, TIMED_DATASETS,
     cv_folds, load_pins, prepare_suite, read_policy,
@@ -339,7 +340,7 @@ def verify_parity(args):
     split = FrozenSplit(args.development / "split.json")
     manifest = split.manifest
     dataset = manifest["dataset_id"]
-    datasets = next((cohort for cohort in (TIMED_DATASETS, FINALIST_DATASETS, DIVERSITY_DATASETS, QUALITY_GATE_DATASETS)
+    datasets = next((cohort for cohort in (TIMED_DATASETS, FINALIST_DATASETS, DIVERSITY_DATASETS, *GATED_COHORTS)
                      if dataset in cohort), ())
     if not datasets:
         verify_live(args)
@@ -604,6 +605,7 @@ def score(args):
 
 
 def score_frozen(args, selection, receipt, splits, catalogue, holdout_root, *, read_confirmation=None):
+    require(not set(splits).intersection(BLOCKED_PROMOTIONS_DATASETS), "Blocked promotions keeps holdouts sealed")
     from threadpoolctl import threadpool_info, threadpool_limits
 
     suite = args.suite

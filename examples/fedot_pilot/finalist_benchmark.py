@@ -1,5 +1,6 @@
 import argparse
 import fcntl
+import json
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -8,6 +9,7 @@ import finalist_confirmation as confirmation
 import timed
 from cv_benchmark import cv_workload, fold_manifest, timed_environment, validate_evaluation, validate_starter
 from cv_data import (
+    BLOCKED_PROMOTIONS_DATASETS, BLOCKED_PROMOTIONS_MODE, GATED_COHORTS, GATED_MODES,
     CATALOGUE_SHA256, DIVERSITY_DATASETS, DIVERSITY_MODE, FINALIST_DATASETS, FINALIST_MODE, FINALIST_PIN_DIR,
     QUALITY_GATE_DATASETS, QUALITY_GATE_MODE,
     cv_folds, load_pins, read_policy,
@@ -24,13 +26,13 @@ FINAL_RECEIPT = "selection.json"
 
 
 def common_block(datasets):
-    return "shared" if datasets in (DIVERSITY_DATASETS, QUALITY_GATE_DATASETS) else "confirmation"
+    return "shared" if datasets in (DIVERSITY_DATASETS, *GATED_COHORTS) else "confirmation"
 
 
 def search_plan(through=10, *, datasets=FINALIST_DATASETS):
     schedule = []
     arms = (common_block(datasets),)
-    if datasets != QUALITY_GATE_DATASETS:
+    if datasets not in GATED_COHORTS:
         arms += ("rust", "golem")
     for trial in range(1, through+1):
         for dataset_index, dataset in enumerate(datasets):
@@ -56,7 +58,7 @@ def verify_receipt(path):
     payload = path.read_bytes()
     checksum = timed.sha(payload)
     require(path.with_suffix(".sha256").read_text().strip() == checksum, f"Changed receipt {path.name}")
-    return read_json(path), checksum
+    return json.loads(payload), checksum
 
 
 def write_receipt(path, record):
@@ -73,9 +75,9 @@ class Suite:
         self.pin, self.policy_sha = read_policy(self.path)
         self.datasets = tuple(load_pins(pins))
         self.diversity = self.pin["mode"] == DIVERSITY_MODE
-        self.quality_gate = self.pin["mode"] == QUALITY_GATE_MODE
+        self.quality_gate = self.pin["mode"] in GATED_MODES
         cohorts = {FINALIST_MODE: FINALIST_DATASETS, DIVERSITY_MODE: DIVERSITY_DATASETS,
-                   QUALITY_GATE_MODE: QUALITY_GATE_DATASETS}
+                   QUALITY_GATE_MODE: QUALITY_GATE_DATASETS, BLOCKED_PROMOTIONS_MODE: BLOCKED_PROMOTIONS_DATASETS}
         require(self.datasets == cohorts.get(self.pin["mode"]) == tuple(self.pin["datasets"]),
                 "The active policy or source pins are not the finalist benchmark")
         self.catalogue_path = self.path / "graph-catalogue.json"
@@ -96,6 +98,10 @@ class Suite:
             targets[split["splits"]["development"]] = frozen.partition("development")[1]
             starter, runtime = validate_starter(self.path, split, folds, self.catalogue, targets)
             self.starters[dataset], self.runtimes[dataset] = starter, runtime
+
+    @property
+    def blocked_promotions(self):
+        return self.datasets == BLOCKED_PROMOTIONS_DATASETS
 
     @contextmanager
     def lock(self):
@@ -142,7 +148,7 @@ class Suite:
         if arm is not None or self.quality_gate:
             inputs["identity"] = {"dataset": dataset, "trial": trial, "arm": arm or "shared",
                                   "shared_sha256": timed.sha(json_bytes(inputs))}
-            inputs["arm"] = arm or "diversity"
+            inputs["arm"] = BLOCKED_PROMOTIONS_MODE if self.blocked_promotions else arm or "diversity"
         return inputs
 
     def verify_search_audit(self, through):
@@ -181,6 +187,9 @@ class Suite:
                     "Shortlist charge differs from its allocated time")
             self.verify_files({str((directory / name).relative_to(self.path)): sha
                                for name, sha in short["journal"]["files"].items()})
+            if self.blocked_promotions:
+                replay = confirmation.shortlist_record(directory, confirmation.shortlist_from_inputs(expected))
+                require(short == replay | {"identity": expected["identity"]}, "Frozen shortlist disagrees with replay")
             require(short["timing"]["origin_ns"] >= search["windows"][-1]["finished_ns"],
                     "Shortlist precedes the completed search phase")
             shortlists[key] = short
@@ -286,9 +295,7 @@ def freeze_shortlists(args, suite):
         if not (directory / "supervisor.json").exists():
             confirmation.run_stage(directory, "shortlist", inputs, suite.pin["confirmation_budget_ns"])
         require(read_json(directory / "inputs.json") == inputs, "Existing shortlist was built with different inputs")
-        runs = [confirmation.checked_json(item["path"], item["sha256"]) for item in inputs["windows"]]
-        expected = confirmation.shortlist(runs, inputs["starter"], inputs["starter_vector"], inputs["order"],
-                                          arm=inputs.get("arm"))
+        expected = confirmation.shortlist_from_inputs(inputs)
         record = confirmation.shortlist_record(directory, expected)
         if "identity" in inputs:
             record["identity"] = inputs["identity"]
@@ -314,6 +321,9 @@ def confirm(args, suite):
     require(all((suite.trial_path("confirmations", *key) / "confirmation.json").exists() for key in earlier),
             "Earlier confirmation trials are missing")
     require(not args.reserve_root.resolve().is_relative_to(suite.path), "Reserve root must be outside the suite")
+    if suite.blocked_promotions:
+        for split in suite.splits.values():
+            confirmation.verify_reserve_root(args.reserve_root, split.manifest)
     require(timed.pin_host(suite.path) == search_audit["host_sha256"], "Confirmation host has changed")
     measured = confirmation_keys(args.trial, suite.datasets)[len(earlier):]
     completed = [(suite.trial_path("confirmations", *key) / "confirmation.json").exists() for key in measured]
@@ -387,6 +397,8 @@ def audit_confirm(args, suite):
             if "identity" in short:
                 require(inputs["identity"] == short["identity"] and inputs["shortlist"]["sha256"] == phase["shortlists"][key],
                         "Confirmation belongs to a different shortlist or arm")
+            if suite.blocked_promotions:
+                require(inputs["reserve_root"] == manifest["reserve_root"], "Confirmation used a different reserve root")
         elif suite.quality_gate:
             require(set(directory.iterdir()) == {output}, "Unlaunched confirmation has unexpected artifacts")
         require(opened is None or opened >= phase["frozen_at_unix_ns"], "Reserved rows opened before shortlist freeze")
@@ -489,6 +501,13 @@ def selection_document(suite, when):
                 stage.update({field: final[field] for field in ("shortlist_ns", "allocated_ns", "elapsed_ns")})
                 record = summary | {"confirmation": stage, "confirmation_sha256": sha,
                                     "valid_timing": summary["valid_timing"] and final["valid_timing"]}
+                if suite.blocked_promotions:
+                    shortlist_path = suite.trial_path("shortlists", dataset, trial) / "shortlist.json"
+                    stage["scored_ids"] = [row["id"] for row in result["outcomes"] if "fitness" in row]
+                    record.update(shortlist_sha256=phase["shortlists"][str_key(dataset, trial)],
+                                  shortlist={field: short[field] for field in
+                                             ("original_candidates", "candidates", "substitution")})
+                    require(record["shortlist_sha256"] == digest(shortlist_path), "Frozen shortlist digest changed")
                 records[f"reserve-only-{trial}.json"] = record | {"winner": gate["reserve-only"]["winner"]}
                 records[f"cv-gated-{trial}.json"] = record | {"winner": gate["cv-gated"]["winner"], "gate": gate}
                 continue
@@ -520,7 +539,8 @@ def selection_document(suite, when):
     if suite.diversity:
         record["suite_profile"] = DIVERSITY_MODE
     elif suite.quality_gate:
-        record.update(suite_profile=QUALITY_GATE_MODE, cv_margin=suite.pin["cv_margin"])
+        profile = BLOCKED_PROMOTIONS_MODE if suite.blocked_promotions else QUALITY_GATE_MODE
+        record.update(suite_profile=profile, cv_margin=suite.pin["cv_margin"])
     return record
 
 
@@ -535,6 +555,8 @@ def freeze(args, suite):
 def score_or_compare(args, suite):
     import finalist_score
 
+    if suite.blocked_promotions:
+        require(args.command == "compare", "Blocked promotions keeps holdouts sealed")
     frozen, receipt = verify_receipt(suite.path / FINAL_RECEIPT)
     require(frozen == selection_document(suite, frozen["frozen_at_unix_ns"]),
             "Final choice disagrees with the complete audit")
@@ -571,10 +593,11 @@ def main():
         if name == "prepare":
             command.add_argument("--source-dir", type=Path, required=True)
     args = parser.parse_args()
-    args.suite = args.suite.resolve()
     if args.command == "prepare":
         datasets = tuple(load_pins(args.pins))
-        if datasets == QUALITY_GATE_DATASETS:
+        if datasets == BLOCKED_PROMOTIONS_DATASETS:
+            from blocked_promotions_data import prepare_suite
+        elif datasets == QUALITY_GATE_DATASETS:
             from quality_gate_data import prepare_suite
         elif datasets == DIVERSITY_DATASETS:
             from diversity_data import prepare_suite
@@ -582,6 +605,7 @@ def main():
             from finalist_data import prepare_suite
         prepare_suite(args.source_dir, args.pins, args.suite, args.rust_binary, args.reserve_root, args.holdout_root)
         return
+    args.suite = args.suite.resolve()
     suite = Suite(args.suite, args.pins)
     handlers = {"search": search, "audit-search": audit_search, "freeze-shortlists": freeze_shortlists,
                 "confirm": confirm, "audit-confirm": audit_confirm, "freeze": freeze,

@@ -1,0 +1,372 @@
+{
+  "citation": "Prat, Castro, Llorens, Marzal and Vilar (2008)",
+  "class_counts": {
+    "confirmation": {
+      "0": 20,
+      "1": 20,
+      "2": 20,
+      "3": 20,
+      "4": 20,
+      "5": 20,
+      "6": 20,
+      "7": 20,
+      "8": 20,
+      "9": 20
+    },
+    "fold_0": {
+      "0": 12,
+      "1": 12,
+      "2": 12,
+      "3": 12,
+      "4": 12,
+      "5": 12,
+      "6": 12,
+      "7": 12,
+      "8": 12,
+      "9": 12
+    },
+    "fold_1": {
+      "0": 12,
+      "1": 12,
+      "2": 12,
+      "3": 12,
+      "4": 12,
+      "5": 12,
+      "6": 12,
+      "7": 12,
+      "8": 12,
+      "9": 12
+    },
+    "fold_2": {
+      "0": 12,
+      "1": 12,
+      "2": 12,
+      "3": 12,
+      "4": 12,
+      "5": 12,
+      "6": 12,
+      "7": 12,
+      "8": 12,
+      "9": 12
+    },
+    "fold_3": {
+      "0": 12,
+      "1": 12,
+      "2": 12,
+      "3": 12,
+      "4": 12,
+      "5": 12,
+      "6": 12,
+      "7": 12,
+      "8": 12,
+      "9": 12
+    },
+    "fold_4": {
+      "0": 12,
+      "1": 12,
+      "2": 12,
+      "3": 12,
+      "4": 12,
+      "5": 12,
+      "6": 12,
+      "7": 12,
+      "8": 12,
+      "9": 12
+    },
+    "search": {
+      "0": 60,
+      "1": 60,
+      "2": 60,
+      "3": 60,
+      "4": 60,
+      "5": 60,
+      "6": 60,
+      "7": 60,
+      "8": 60,
+      "9": 60
+    },
+    "test": {
+      "0": 40,
+      "1": 40,
+      "2": 40,
+      "3": 40,
+      "4": 40,
+      "5": 40,
+      "6": 40,
+      "7": 40,
+      "8": 40,
+      "9": 40
+    }
+  },
+  "class_map": {
+    "0": 0,
+    "1": 1,
+    "2": 2,
+    "3": 3,
+    "4": 4,
+    "5": 5,
+    "6": 6,
+    "7": 7,
+    "8": 8,
+    "9": 9
+  },
+  "cross_group_duplicate_predictor_groups": 0,
+  "dataset": "uci-uji-pen-characters-v2",
+  "documentation_member": "uji2.names",
+  "duplicate_predictor_groups": 0,
+  "effective_group_count": 60,
+  "encoding": {
+    "class_column": "WORD character identifier",
+    "class_selection": "Use the complete block of ten ASCII digits documented by the publisher. Keep both samples per digit from all writers.",
+    "copy_columns_in_order": [
+      "stroke_count",
+      "point_count",
+      "width",
+      "height",
+      "horizontal_travel",
+      "vertical_travel",
+      "net_horizontal_displacement",
+      "net_vertical_displacement",
+      "centroid_horizontal_offset",
+      "centroid_vertical_offset"
+    ],
+    "encoded_predictors": 10,
+    "feature_definitions": {
+      "centroid_horizontal_offset": "Mean retained x minus minimum retained x.",
+      "centroid_vertical_offset": "Mean retained y minus minimum retained y.",
+      "height": "Maximum y minus minimum y over all retained points.",
+      "horizontal_travel": "Sum of absolute horizontal consecutive-point differences inside each stroke, summed over strokes.",
+      "net_horizontal_displacement": "Last retained x minus first retained x in sample order.",
+      "net_vertical_displacement": "Last retained y minus first retained y in sample order.",
+      "point_count": "Number of retained coordinate pairs across all strokes.",
+      "stroke_count": "Number of strokes.",
+      "vertical_travel": "Sum of absolute vertical consecutive-point differences inside each stroke, summed over strokes.",
+      "width": "Maximum x minus minimum x over all retained points."
+    },
+    "feature_units": "Coordinates and path summaries are expressed in hundredths of a millimetre. Build all features with exact integer or rational arithmetic, multiplying coordinate summaries by 100 / units_per_mm_by_site, then convert each output to binary64 once.",
+    "metadata_group_column": "WORD session identifier",
+    "row_id_definition": "Zero-based position in retained samples sorted by numeric writer ID, session number, then numeric digit.",
+    "session_id_format": "(trn|tst)_(UJI|UPV)_Wnn-(01|02)",
+    "source_row_definition": "Zero-based ordinal of a WORD header in ujipenchars2.txt, counting all characters and ignoring comments and blank lines.",
+    "stroke_points": "Collapse consecutive equal coordinate pairs within each stroke, retaining the first. Keep each stroke distinct.",
+    "units_per_mm_by_site": {
+      "UJI": 100,
+      "UPV": 152
+    }
+  },
+  "group_counts": {
+    "confirmation": 10,
+    "search": 30,
+    "test": 20,
+    "validation_folds": [
+      6,
+      6,
+      6,
+      6,
+      6
+    ]
+  },
+  "group_definition": "Use the numeric writer ID from a WORD header session identifier. Merge components joined by exact binary64 predictor vectors and identify each by its smallest writer ID. This pin has no cross-writer vector duplicates, so original publisher writer roles are preserved.",
+  "group_ids": {
+    "confirmation": [
+      6,
+      7,
+      11,
+      32,
+      34,
+      37,
+      43,
+      49,
+      52,
+      59
+    ],
+    "search": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      8,
+      9,
+      10,
+      17,
+      19,
+      20,
+      22,
+      23,
+      25,
+      26,
+      28,
+      29,
+      31,
+      35,
+      38,
+      40,
+      41,
+      44,
+      46,
+      47,
+      50,
+      53,
+      55,
+      56,
+      58
+    ],
+    "test": [
+      12,
+      13,
+      14,
+      15,
+      16,
+      18,
+      21,
+      24,
+      27,
+      30,
+      33,
+      36,
+      39,
+      42,
+      45,
+      48,
+      51,
+      54,
+      57,
+      60
+    ],
+    "validation_folds": [
+      [
+        5,
+        9,
+        20,
+        31,
+        35,
+        38
+      ],
+      [
+        1,
+        2,
+        19,
+        25,
+        44,
+        56
+      ],
+      [
+        3,
+        4,
+        28,
+        40,
+        41,
+        47
+      ],
+      [
+        10,
+        17,
+        50,
+        53,
+        55,
+        58
+      ],
+      [
+        8,
+        22,
+        23,
+        26,
+        29,
+        46
+      ]
+    ]
+  },
+  "license": "CC BY 4.0",
+  "members_sha256": {
+    "uji2.names": "8db9c52ba48511134a6ca18c18e656e359af2d6b25a74505f46aa69901d75729",
+    "ujipenchars2.txt": "cc56f72f8477e763dd06a44746ba05a679e9232468aac93b3a7aad46a0300d61"
+  },
+  "original_group_count": 60,
+  "partition_sizes": {
+    "confirmation": 200,
+    "search": 600,
+    "test": 400,
+    "validation_folds": [
+      120,
+      120,
+      120,
+      120,
+      120
+    ]
+  },
+  "predictor_target_group_hash_format": "Compact sorted-key JSON and one newline for a list of [effective_writer_id, class_id, ten binary64 predictors] in canonical row order.",
+  "predictor_target_group_sha256": "b7c2f1da70329e571a8a6c1c790622a89a104e781c0c9d47fd3df6ae36b4fc7a",
+  "publisher_page": "https://archive.ics.uci.edu/dataset/177/uji%2Bpen%2Bcharacters%2Bversion%2B2",
+  "raw_source_row_count": 11640,
+  "record_member": "ujipenchars2.txt",
+  "reference": "https://doi.org/10.24432/C5FG8S",
+  "row_map_hash_format": "Compact sorted-key JSON and one newline for a list of zero-based WORD ordinals in canonical row order.",
+  "row_map_sha256": "b2c41997961e7b78992e2851608bc2e5ffefd1c81d5b74e0c9ee6c04fcc4edf8",
+  "site_group_counts": {
+    "confirmation": {
+      "UJI": 3,
+      "UPV": 7
+    },
+    "fold_0": {
+      "UJI": 2,
+      "UPV": 4
+    },
+    "fold_1": {
+      "UJI": 2,
+      "UPV": 4
+    },
+    "fold_2": {
+      "UJI": 2,
+      "UPV": 4
+    },
+    "fold_3": {
+      "UJI": 1,
+      "UPV": 5
+    },
+    "fold_4": {
+      "UJI": 1,
+      "UPV": 5
+    },
+    "search": {
+      "UJI": 8,
+      "UPV": 22
+    },
+    "test": {
+      "UJI": 5,
+      "UPV": 15
+    }
+  },
+  "source_row_count": 1200,
+  "source_sha256": "0881b522911b99d9922820289441b50fd3d307f71cd7f9cc70e86872424a5f90",
+  "source_url": "https://archive.ics.uci.edu/static/public/177/uji%2Bpen%2Bcharacters%2Bversion%2B2.zip",
+  "split_rule": {
+    "confirmation_groups_by_site": {
+      "UJI": 3,
+      "UPV": 7
+    },
+    "fold_group_count_by_site": {
+      "UJI": [
+        2,
+        2,
+        2,
+        1,
+        1
+      ],
+      "UPV": [
+        4,
+        4,
+        4,
+        5,
+        5
+      ]
+    },
+    "method": "Preserve every publisher tst writer as holdout. Within each site, order publisher trn effective writer groups by (SHA-256 of ASCII salt:writer_id, writer_id). Take the leading site-specific quota for reserve. Divide the remainder into consecutive site-specific fold quotas in validation fold order, joining the two site sublists per fold. Search is the complement of reserve and holdout.",
+    "salt": "uci-uji-pen-characters-v2:groups:010:42",
+    "search_fold_count": 5
+  },
+  "splits_file": "uci-uji-pen-characters-v2-splits.json",
+  "splits_sha256": "9ddd60f0f0c5da3d0ebe2449e802dec1ace88fd2cd3e127984283d3c16cb027a",
+  "title": "UCI Pen Characters v2, handwritten digits",
+  "version": 1
+}
