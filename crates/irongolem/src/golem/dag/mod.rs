@@ -1,4 +1,5 @@
 mod convert;
+mod equality;
 mod graph_delegate;
 mod graph_node;
 mod graph_utils;
@@ -8,6 +9,7 @@ mod reconnect;
 mod verification;
 
 pub use convert::{graph_structure_as_digraph, ConvertedGraph, ConvertedNode};
+pub(crate) use equality::same_candidate;
 pub use graph_delegate::GraphDelegate;
 pub use graph_node::{descriptive_id, descriptive_id_recursive_nodes, GraphNode};
 pub use graph_utils::{

@@ -456,9 +456,30 @@ impl Graph for LinkedGraph {
     }
 
     fn root_nodes(&self) -> Vec<Arc<RwLock<LinkedGraphNode>>> {
+        // A caller can edit parent links directly. Scan the live edges once
+        // instead of searching every candidate's children for every node.
+        let mut parents = HashSet::with_capacity(self.nodes.len());
+        for child in &self.nodes {
+            parents.extend(child.read().unwrap().nodes_from.iter().map(node_ptr));
+        }
         self.nodes
             .iter()
-            .filter(|node| self.node_children(node).is_empty())
+            .filter(|node| {
+                let ptr = node_ptr(node);
+                // Preserve node_children's treatment of a still-linked indexed
+                // child even when that child is outside the active list.
+                !parents.contains(&ptr)
+                    && !self.children_index.get(&ptr).is_some_and(|children| {
+                        children.iter().any(|child| {
+                            child
+                                .read()
+                                .unwrap()
+                                .nodes_from
+                                .iter()
+                                .any(|p| Arc::ptr_eq(p, node))
+                        })
+                    })
+            })
             .cloned()
             .collect()
     }
@@ -533,17 +554,7 @@ impl Graph for LinkedGraph {
     }
 
     fn graphs_equal(&self, other: &dyn Graph) -> bool {
-        let self_roots: HashSet<String> = self
-            .root_nodes()
-            .iter()
-            .map(|n| n.read().unwrap().descriptive_id())
-            .collect();
-        let other_roots: HashSet<String> = other
-            .root_nodes()
-            .iter()
-            .map(|n| n.read().unwrap().descriptive_id())
-            .collect();
-        self_roots == other_roots
+        super::equality::same_roots(&self.root_nodes(), &other.root_nodes())
     }
 
     fn descriptive_id(&self) -> String {

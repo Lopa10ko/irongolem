@@ -1,0 +1,69 @@
+{
+  "base_commit": "48c83b4ade198c498d2218bf01638c68d3a7de06",
+  "baseline_manifest_sha256": "12e540554ee5e50f34c5b305edd5d4d892b71b9efdebf47f87f5d9a54e77cf8c",
+  "build": "cargo build --locked --offline --release -p irongolem --features search-profile --example search_profile",
+  "builds": {
+    "baseline": {
+      "binary": "c9170ed6fef66ef4d975a73a7522cdb16f0aac3ee2f6f19c2009d8d3c69a9884",
+      "changed": {}
+    },
+    "crossover": {
+      "binary": "d45bfdd95bf19e7fc2192eceb4ef82aa3441bb9993376a0e006d9027a40420f3",
+      "changed": {
+        "crates/irongolem/src/golem/dag/equality.rs": "5a59e916657836a4bc8a46e8a3c6da7d50a757a68e5ad88a804b57a38ef219af",
+        "crates/irongolem/src/golem/dag/linked_graph.rs": "01c495b5051c1f79e219e4b64a54c8a64a49ec8cac9d4d3c3ba5c6e0da69b041",
+        "crates/irongolem/src/golem/dag/mod.rs": "ee91dd85194ed16e376e77af63e3557b761bffb4860d9129012408bb5626afcc",
+        "crates/irongolem/src/golem/optimisers/genetic/operators/crossover.rs": "99429d550279b5aaa10502fef50764a1b3ed2d6d9a8e83ecf1e998118e09920c",
+        "crates/irongolem/src/golem/optimisers/genetic/operators/mutation.rs": "550ba5c491e10b8342ac6c6c0892a9a350f03c25ac47c53977cef810d204d2e0"
+      }
+    },
+    "equality": {
+      "binary": "f14435f6dc27b9bf0ab544505be1097f01fbac4c2d6f1ce76e1fdfac9dc7b4c1",
+      "changed": {
+        "crates/irongolem/src/golem/dag/equality.rs": "1f888779f95ce4653606a35a1a8683594da367c702ffa80b25b2250927d7451d",
+        "crates/irongolem/src/golem/dag/linked_graph.rs": "01c495b5051c1f79e219e4b64a54c8a64a49ec8cac9d4d3c3ba5c6e0da69b041",
+        "crates/irongolem/src/golem/dag/mod.rs": "f13e38847182880a9d4b0403f93bc6977e4c720694d0303ee354a392722f64ed"
+      }
+    },
+    "mutation": {
+      "binary": "a23ee0bb8a009e9cddf694fbf15760a64a57ab119d625489199f5c10c8f55305",
+      "changed": {
+        "crates/irongolem/src/golem/dag/equality.rs": "5a59e916657836a4bc8a46e8a3c6da7d50a757a68e5ad88a804b57a38ef219af",
+        "crates/irongolem/src/golem/dag/linked_graph.rs": "01c495b5051c1f79e219e4b64a54c8a64a49ec8cac9d4d3c3ba5c6e0da69b041",
+        "crates/irongolem/src/golem/dag/mod.rs": "ee91dd85194ed16e376e77af63e3557b761bffb4860d9129012408bb5626afcc",
+        "crates/irongolem/src/golem/optimisers/genetic/operators/mutation.rs": "550ba5c491e10b8342ac6c6c0892a9a350f03c25ac47c53977cef810d204d2e0"
+      }
+    }
+  },
+  "commands": [
+    "python3 specs/020-graph-equality/run.py --verify --device 4294968474 --bin-dir examples/results/graph-equality/bin --output examples/results/graph-equality/profiles",
+    "python3 specs/020-graph-equality/run.py --suite --device 4294968474 --bin-dir examples/results/graph-equality/bin --output examples/results/graph-equality/profiles"
+  ],
+  "cpu": "Apple M3 Pro",
+  "data_sha256": {
+    "baseline/matrix.jsonl.gz": "afc87bfb7ce997453ce5c4ba6eb084002144ee3000b5983ceafdcdefbb39b940",
+    "baseline/preflight.jsonl.gz": "4401e2ea7588ab9ba1fa6a3f7721aca9fe62898b2a07f02b241b4d180423ae6a",
+    "changes/crossover.patch": "f5e499cb0407cc4e4de88b744f28be045b14153cf1afcb4c1a39fe94633e5484",
+    "changes/equality.patch": "ee741dcd1d827c512a1a369e434edc42d075616e85ce7d76fbe2deec86ddf406",
+    "changes/mutation.patch": "133d2053f78afa5a3ee45773394d6420c9e1066e750b90331a4075d58c900f65",
+    "crossover/matrix.jsonl.gz": "e2e8de33ccc18895deb5b764ebcf0a1d152907207c83f7a174b33d111a3f0bd4",
+    "crossover/preflight.jsonl.gz": "094946f146a0ef6a349c50e992a5c9295306c245cf4dadb7db92b5dfb88282da",
+    "equality/matrix.jsonl.gz": "244c4a993556478e11f07ac383066200ced55bade4868e6ce40411c979c24c48",
+    "equality/preflight.jsonl.gz": "bcc3e0ac35f8fff9ff6a6273c9c05fa0cfcd09e16c40fb4517d19ef746b89bf3",
+    "mutation/matrix.jsonl.gz": "8403ac057c4e9234aaa3616a8696ce4401bbf3ff7288df692c5b828c965a85f2",
+    "mutation/preflight.jsonl.gz": "ba923b157adb57e97c4eec7f651ccbb6996a195b88303ca20720086d162c295d",
+    "parity.json": "1a88e09d0ef3f99a9032482eb5c5730626c6afbc8f326cfffbfe95a3d5eb9613"
+  },
+  "date": "2026-12-15",
+  "device": 4294968474,
+  "gpu_cores": 18,
+  "local_changes": true,
+  "machine": "arm64",
+  "metal_rs": "0.31.0",
+  "os": "macOS 26.6.2 (25G83)",
+  "physical_cores": 12,
+  "run": "020-m3-pro",
+  "rustc": "1.85.0",
+  "sdk": "MacOSX15.4",
+  "system_memory_bytes": 19327352832
+}

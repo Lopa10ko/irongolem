@@ -1,0 +1,152 @@
+diff --git a/crates/irongolem/src/golem/optimisers/genetic/operators/crossover.rs b/crates/irongolem/src/golem/optimisers/genetic/operators/crossover.rs
+--- a/crates/irongolem/src/golem/optimisers/genetic/operators/crossover.rs
++++ b/crates/irongolem/src/golem/optimisers/genetic/operators/crossover.rs
+@@ -4,7 +4,7 @@
+ use super::operator::{OperatorBase, PopulationT};
+ use crate::golem::dag::{
+     get_all_simple_paths, get_connected_components, get_nodes_by_name, node_depth,
+-    nodes_from_layer, Graph, GraphDelegate, GraphNode, LinkedGraphNode,
++    nodes_from_layer, same_candidate, Graph, GraphDelegate, GraphNode, LinkedGraphNode,
+ };
+ use crate::golem::optimisers::genetic::gp_operators::{equivalent_subtree, replace_subtrees};
+ use crate::golem::optimisers::genetic::params::{GPAlgorithmParameters, GraphGenerationParams};
+@@ -48,35 +48,28 @@
+         }
+     }
+ 
+-    pub fn call(&self, population: PopulationT) -> PopulationT {
+-        if population.len() == 1 {
+-            return population;
+-        }
+-        let mut new_population = Vec::new();
+-        for chunk in population.chunks(2) {
+-            if chunk.len() == 2 {
+-                let (a, b) = self.crossover_pair(&chunk[0], &chunk[1]);
+-                new_population.push(a);
+-                new_population.push(b);
+-            } else {
+-                new_population.push(chunk[0].clone());
++    pub fn call(&self, mut population: PopulationT) -> PopulationT {
++        for pair in population.chunks_exact_mut(2) {
++            if let Some((a, b)) = self.crossover_pair(&pair[0], &pair[1]) {
++                pair[0] = a;
++                pair[1] = b;
+             }
+         }
+-        new_population
++        population
+     }
+ 
+     fn crossover_pair(
+         &self,
+         ind_first: &Individual,
+         ind_second: &Individual,
+-    ) -> (Individual, Individual) {
++    ) -> Option<(Individual, Individual)> {
+         let rng = &self.base.rng;
+         let crossover_type = rng
+             .random_choice(&self.base.parameters.crossover_types)
+             .unwrap_or(CrossoverTypesEnum::OnePoint);
+ 
+         if !self.will_crossover_be_applied(ind_first, ind_second, crossover_type) {
+-            return (ind_first.clone(), ind_second.clone());
++            return None;
+         }
+ 
+         let crossover_func = self.crossover_by_type(crossover_type);
+@@ -87,7 +80,9 @@
+             let mut second_object = ind_second.graph.deep_clone();
+             crossover_func(&mut first_object, &mut second_object, max_depth, rng);
+ 
+-            if first_object == *ind_first.graph && second_object == *ind_second.graph {
++            if same_candidate(&first_object, &ind_first.graph)
++                && same_candidate(&second_object, &ind_second.graph)
++            {
+                 continue;
+             }
+ 
+@@ -110,11 +105,11 @@
+                         parents,
+                     ),
+                 );
+-                return (first, second);
++                return Some((first, second));
+             }
+         }
+ 
+-        (ind_first.clone(), ind_second.clone())
++        None
+     }
+ 
+     fn will_crossover_be_applied(
+@@ -123,10 +118,8 @@
+         ind_second: &Individual,
+         crossover_type: CrossoverTypesEnum,
+     ) -> bool {
+-        !ind_first
+-            .graph
+-            .as_ref()
+-            .graphs_equal(ind_second.graph.as_ref())
++        // Equal pairs skip the draw. Keep the inclusive boundary even at zero.
++        !same_candidate(&ind_first.graph, &ind_second.graph)
+             && self.base.rng.gen_f64() <= self.base.parameters.crossover_prob
+             && crossover_type != CrossoverTypesEnum::None
+     }
+@@ -565,3 +558,57 @@
+ 
+     new_graph
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn skipped_pairs_keep_the_input_buffer_and_original_draw_order() {
++        let single = |name| {
++            Individual::new(Arc::new(GraphDelegate::new(LinkedGraphNode::from_name(
++                name,
++            ))))
++        };
++        for (probability, types) in [
++            (
++                0.,
++                vec![CrossoverTypesEnum::OnePoint, CrossoverTypesEnum::Subtree],
++            ),
++            (1., vec![CrossoverTypesEnum::None]),
++        ] {
++            let params = GPAlgorithmParameters::new(7)
++                .with_random_seed(73)
++                .with_crossover_prob(probability)
++                .with_crossover_types(types.clone());
++            let reference = GeneticRng::from_parameters(&params);
++            let op = Crossover::new(
++                params,
++                GraphRequirements::default(),
++                GraphGenerationParams::new(vec![]),
++            );
++            let x = single("a");
++            let input = vec![
++                x.clone(),
++                x,
++                single("c"),
++                single("c"),
++                single("d"),
++                single("e"),
++                single("odd"),
++            ];
++            for pair in input.chunks_exact(2) {
++                reference.random_choice(&types);
++                if pair[0].graph != pair[1].graph {
++                    reference.gen_f64();
++                }
++            }
++            let ids: Vec<_> = input.iter().map(|i| i.uid.clone()).collect();
++            let storage = input.as_ptr();
++            let out = op.call(input);
++            assert!(out.iter().map(|i| &i.uid).eq(ids.iter()));
++            assert_eq!(reference.gen_f64(), op.base.rng.gen_f64());
++            assert_eq!(storage, out.as_ptr());
++        }
++    }
++}
