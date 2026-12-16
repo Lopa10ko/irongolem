@@ -2,7 +2,7 @@
 
 Run from the repository root after implementation. Set `PILOT_PYTHON`,
 `FEDOT_ROOT` and `GOLEM_ROOT` to the [pinned runtime](plan.md#technical-context).
-Set `SOURCE_DIR` to the two downloads named in the [source index](data/sources.json)
+Set `SOURCE_DIR` to the two downloads named in the [source index](../../benchmarks/009-cv-quality-gate/data/sources.json)
 and `SUITE` to a fresh run directory. Keep both data roots outside the suite
 and the source directory.
 
@@ -10,9 +10,9 @@ and the source directory.
 
 ```sh
 set -eu
-MAIN=examples/fedot_pilot/finalist_benchmark.py
-CV=examples/fedot_pilot/cv_benchmark.py
-PINS=specs/009-cv-quality-gate/data
+MAIN=benchmarks/fedot_pilot/finalist_benchmark.py
+CV=benchmarks/fedot_pilot/cv_benchmark.py
+PINS=benchmarks/009-cv-quality-gate/data
 RUST_PILOT="$PWD/target/release/fedot_pilot"
 REHEARSAL_DIR=$(mktemp -d)
 RESERVE_ROOT=$(mktemp -d)
@@ -20,10 +20,10 @@ HOLDOUT_ROOT=$(mktemp -d)
 
 cargo test --locked -p irongolem-bench --bin fedot_pilot
 cargo build --locked --release -p irongolem-bench --bin fedot_pilot
-"$PILOT_PYTHON" -B examples/fedot_pilot/test_quality_gate_data.py --source-dir "$SOURCE_DIR"
-"$PILOT_PYTHON" -B examples/fedot_pilot/test_timed.py --process-fixtures \
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/test_quality_gate_data.py --source-dir "$SOURCE_DIR"
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/test_timed.py --process-fixtures \
   --rust-binary "$RUST_PILOT" --window-seconds 60
-"$PILOT_PYTHON" -B examples/fedot_pilot/test_finalist_confirmation.py \
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/test_finalist_confirmation.py \
   --rehearse --pins "$PINS" --output "$REHEARSAL_DIR" \
   --fedot-root "$FEDOT_ROOT" --golem-root "$GOLEM_ROOT"
 

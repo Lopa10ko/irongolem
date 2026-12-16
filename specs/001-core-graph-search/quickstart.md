@@ -44,14 +44,14 @@ python3.10 -m venv "$irongolem_bench_dir/venv"
 irongolem_python="$irongolem_bench_dir/venv/bin/python"
 "$irongolem_python" -m pip install -r "$irongolem_golem/requirements.txt"
 cargo build -p irongolem-bench --release --locked
-OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 "$irongolem_python" -B examples/bench_custom.py \
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 "$irongolem_python" -B benchmarks/bench_custom.py \
   --golem-root "$irongolem_golem" --mode core-trace --trials 30
 target/release/bench_custom --mode core-trace --trials 30
 target/release/bench_custom --compare \
-  examples/results/core-trace-python.json examples/results/core-trace-rust.json
+  benchmarks/results/core-trace-python.json benchmarks/results/core-trace-rust.json
 ```
 
-The shared fixture is `irongolem-tests/tests/data/core_graph_search.json`.
+The shared fixture is `benchmarks/001-core-graph-search/data/core_graph_search.json`.
 Compare node content, parent-to-child edges, objective values and the
 predeclared best result. Checks for specified differences use their
 individual expected outcomes. Keep timings for the fixed work separate
@@ -60,14 +60,14 @@ from the live search and record what the timed section includes.
 ## Repeated live search
 
 ```sh
-OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 "$irongolem_python" -B examples/bench_custom.py \
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 "$irongolem_python" -B benchmarks/bench_custom.py \
   --golem-root "$irongolem_golem" --mode core-search --trials 10 --seed-start 1 --pop-size 5 \
   --generations 15 --max-evaluations 80 --n-jobs 1
 target/release/bench_custom \
   --mode core-search --trials 10 --seed-start 1 --pop-size 5 \
   --generations 15 --max-evaluations 80 --n-jobs 1
 target/release/bench_custom --compare \
-  examples/results/core-search-python.json examples/results/core-search-rust.json
+  benchmarks/results/core-search-python.json benchmarks/results/core-search-rust.json
 ```
 
 Start both from the same five graphs and use the same operation catalogue,

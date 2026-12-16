@@ -42,7 +42,7 @@ search keeps its existing behavior.
 Use [GOLEM 0.5.0 at 2ee6d82](https://github.com/aimclub/GOLEM/tree/2ee6d82b9e4846598020e39d5f052bef2669a7e7/golem/core/optimisers).
 The reference cases cover objective order, dominance, archive updates,
 UIDs, selection and inheritance. Two small counterexamples in the
-[fixture](data/reference.json) retain both observed and intended outcomes.
+[fixture](../../benchmarks/014-native-multi-objective/data/reference.json) retain both observed and intended outcomes.
 
 - At capacity, Python removes an incumbent before inserting a new
   nondominated point. Rust considers the newcomer when evicting the

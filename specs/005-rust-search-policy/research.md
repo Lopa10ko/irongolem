@@ -28,7 +28,7 @@ observed uncertainty, and any conclusion is specific to these two workloads.
 
 1. Read the exact archive member and retain the zero-based record index in
    source order, ignoring empty lines. Verify the SHA-256 digests and feature
-   and target dimensions in [sources.json](data/sources.json).
+   and target dimensions in [sources.json](../../benchmarks/005-rust-search-policy/data/sources.json).
 2. In each class, order rows by the SHA-256 digest of ASCII
    `{dataset}:holdout:42:{row}`, with source row index as the tie-breaker.
    Assign the first `(class_count + 2) // 5` rows to test.
@@ -38,8 +38,8 @@ observed uncertainty, and any conclusion is specific to these two workloads.
    Use the other four validation folds as that fold's fit rows.
 4. Sort each list by source index. Store the existing compact JSON object
    with keys in sorted order, followed by one newline. Compare the bytes and
-   digest against the [Vertebral pin](data/vertebral-folds.json) and
-   [Waveform pin](data/waveform-folds.json).
+   digest against the [Vertebral pin](../../benchmarks/005-rust-search-policy/data/vertebral-folds.json) and
+   [Waveform pin](../../benchmarks/005-rust-search-policy/data/waveform-folds.json).
 
 The reduced feature vectors in each dataset are finite and unique.
 All rows occur exactly once across test and five validation lists, and all
@@ -57,7 +57,7 @@ the legal destinations by family. Its ordered adjacency permits an exact
 eligibility check in Rust and consistent fallback when a population has no
 available edits. Filtering known destinations before sampling eliminates
 blind retries and their risk of stopping despite reachable graphs.
-[Prior benchmark](../004-cv-winner-selection/progress.md) · [Catalogue](../../examples/fedot_pilot/graph_catalogue.py)
+[Prior benchmark](../004-cv-winner-selection/progress.md) · [Catalogue](../../benchmarks/fedot_pilot/graph_catalogue.py)
 
 Reusing evaluated scores for duplicate individuals would save fits.
 The accepted experiment instead measures a policy that submits new legal

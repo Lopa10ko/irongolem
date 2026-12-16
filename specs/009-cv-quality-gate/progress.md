@@ -2,7 +2,7 @@
 
 The [specification](spec.md), [plan](plan.md), and [tasks](tasks.md) define
 the shared search and confirmation protocol. Measurements and audit
-receipts are in the local suite (`examples/results/fedot-cv-quality-gate/`).
+receipts are in the local suite (`benchmarks/results/fedot-cv-quality-gate/`).
 
 ## Margin and data replay
 
@@ -18,9 +18,9 @@ assignments. Parkinsons Telemonitoring has 900 search, 288 reserve, and
 324 holdout rows across 25, 8, and 9 subjects. WISDM Watch has 708 search,
 240 reserve, and 240 holdout rows across 30, 10, and 10 participants.
 Both reserve and holdout roots are outside the measured suite.
-[Source and split pins](data/sources.json) ·
-Boundary log (`examples/results/fedot-cv-quality-gate/checks/exact-boundary.log`) ·
-Archive replay (`examples/results/fedot-cv-quality-gate/checks/archive-replay.log`)
+[Source and split pins](../../benchmarks/009-cv-quality-gate/data/sources.json) ·
+Boundary log (`benchmarks/results/fedot-cv-quality-gate/checks/exact-boundary.log`) ·
+Archive replay (`benchmarks/results/fedot-cv-quality-gate/checks/archive-replay.log`)
 
 ## Cutoff
 
@@ -29,15 +29,15 @@ The real 60-second Rust cutoff fixture released its process group in
 fallback and released its group in 5.826 ms. Both synthetic cold
 four-finalist rehearsals finished within the 30-second allowance,
 including shortlist construction. Parkinsons took 17.270 s and WISDM
-took 15.781 s. Cutoff and rehearsal logs (`examples/results/fedot-cv-quality-gate/checks/`)
+took 15.781 s. Cutoff and rehearsal logs (`benchmarks/results/fedot-cv-quality-gate/checks/`)
 
 ## Live fold parity
 
 The release Rust pilot passed live parity against direct FEDOT on both
 pinned datasets. The checks covered row IDs, labels, root feature-matrix
 digests and pooled weighted F1 within `1e-8`, including all six starters.
-Parkinsons log (`examples/results/fedot-cv-quality-gate/checks/uci-parkinsons-telemonitoring-direct-parity.log`) ·
-WISDM log (`examples/results/fedot-cv-quality-gate/checks/uci-wisdm-watch-direct-parity.log`)
+Parkinsons log (`benchmarks/results/fedot-cv-quality-gate/checks/uci-parkinsons-telemonitoring-direct-parity.log`) ·
+WISDM log (`benchmarks/results/fedot-cv-quality-gate/checks/uci-wisdm-watch-direct-parity.log`)
 
 ## Trial 1 search audit
 
@@ -49,7 +49,7 @@ graphs and 34 distinct vectors. The longest process-group cleanup was
 The shell wrapper was updated during this stage and exited with a parse
 error after writing both audit receipts. The next invocation validated
 the updated script and used the completed trial 1 records.
-Independent trial 1 audit (`examples/results/fedot-cv-quality-gate/checks/search-independent-through-1.json`)
+Independent trial 1 audit (`benchmarks/results/fedot-cv-quality-gate/checks/search-independent-through-1.json`)
 
 ## Full search and shortlist freeze
 
@@ -64,8 +64,8 @@ finalist order. Maximum shortlist construction took 0.507 s. The global
 receipt hash is
 `4943d785f7f836b291f889970c85a34d39d503554566289e767d9db5bfdbcb8f`.
 Reserve access began after the global freeze.
-Full search audit (`examples/results/fedot-cv-quality-gate/checks/search-independent-through-10.json`) ·
-Independent shortlist replay (`examples/results/fedot-cv-quality-gate/checks/shortlists-independent.json`)
+Full search audit (`benchmarks/results/fedot-cv-quality-gate/checks/search-independent-through-10.json`) ·
+Independent shortlist replay (`benchmarks/results/fedot-cv-quality-gate/checks/shortlists-independent.json`)
 
 ## Trial 1 confirmation audit
 
@@ -76,7 +76,7 @@ Parkinsons and 15.949 s on WISDM. The independent audit matched reserve
 row alignment and weighted F1 and replayed both rules from each
 ledger. Both rules chose the same winner for each dataset's first trial.
 The remaining confirmations started after these checks.
-Independent confirmation trial 1 audit (`examples/results/fedot-cv-quality-gate/checks/confirmation-independent-through-1.json`)
+Independent confirmation trial 1 audit (`benchmarks/results/fedot-cv-quality-gate/checks/confirmation-independent-through-1.json`)
 
 ## Frozen choices and holdout seal
 
@@ -92,9 +92,9 @@ Independent replay matched every decision and confirmation digest before
 scoring. Both datasets' refit records were saved before either holdout
 feature read, and both prediction sets were saved before either label
 read. The final replay reproduced weighted F1 within `1.11e-16`.
-Confirmation replay (`examples/results/fedot-cv-quality-gate/checks/confirmation-independent-through-10.json`) ·
-Frozen choices (`examples/results/fedot-cv-quality-gate/selection.json`) ·
-Independent final replay (`examples/results/fedot-cv-quality-gate/checks/independent-final-audit.json`)
+Confirmation replay (`benchmarks/results/fedot-cv-quality-gate/checks/confirmation-independent-through-10.json`) ·
+Frozen choices (`benchmarks/results/fedot-cv-quality-gate/selection.json`) ·
+Independent final replay (`benchmarks/results/fedot-cv-quality-gate/checks/independent-final-audit.json`)
 
 ## Paired holdout results
 
@@ -118,7 +118,7 @@ Both datasets averaged four finalist fits and four distinct reserve
 prediction vectors per trial, with a median of four in all cases. Per-rule
 attribution credits both selectors with the 39,733 completed search
 evaluations and 80 completed reserve evaluations.
-Full comparison (`examples/results/fedot-cv-quality-gate/comparison.md`)
+Full comparison (`benchmarks/results/fedot-cv-quality-gate/comparison.md`)
 
 ## Regression checks
 
@@ -129,4 +129,4 @@ four pinned CV evaluator tests and the 13 native GOLEM fixtures passed.
 The independent replay scripts are saved with the measurement evidence.
 The implementation review scored 96/100. It checked the shared schedule,
 ledger binding, reserve and holdout barriers, and prior entry points.
-Regression logs and replay tools (`examples/results/fedot-cv-quality-gate/checks/`)
+Regression logs and replay tools (`benchmarks/results/fedot-cv-quality-gate/checks/`)

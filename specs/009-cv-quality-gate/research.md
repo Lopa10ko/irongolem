@@ -13,7 +13,7 @@ row assignments and class support. It produced no model or holdout scores.
 
 ## Reproduce the pins
 
-Download the filenames in the [source index](data/sources.json) from
+Download the filenames in the [source index](../../benchmarks/009-cv-quality-gate/data/sources.json) from
 `source_url` in the leaf manifests. Verify the source index and exact
 manifest, archive, consumed member and split SHA-256 values. Serialize
 each split as sorted-key compact JSON followed by one newline, with
@@ -49,8 +49,8 @@ the smallest original group ID. Both pins have zero exact duplicates.
    Break ties by seed. The 83 eligible assignments give winner 928,
    with imbalance score 8,606,232. This uses class counts from source
    preparation only. Every fold and corresponding fit set has all three
-   classes. [Source manifest](data/uci-parkinsons-telemonitoring-source.json) ·
-   [Split assignment](data/uci-parkinsons-telemonitoring-splits.json)
+   classes. [Source manifest](../../benchmarks/009-cv-quality-gate/data/uci-parkinsons-telemonitoring-source.json) ·
+   [Split assignment](../../benchmarks/009-cv-quality-gate/data/uci-parkinsons-telemonitoring-splits.json)
 
 The cap retains 1,512 rows from 42 subjects. The highest band occurs in
 two subjects in reserve and two in holdout. Report uncertainty at the
@@ -76,8 +76,8 @@ subject level.
    `irongolem-009-wisdm-v1:{component_id}`, then by numeric ID. Take the
    first ten groups for holdout, next ten for reserve and remaining
    30 for search. Zero-based search group position modulo five sets
-   the validation fold. [Source manifest](data/uci-wisdm-watch-source.json) ·
-   [Split assignment](data/uci-wisdm-watch-splits.json)
+   the validation fold. [Source manifest](../../benchmarks/009-cv-quality-gate/data/uci-wisdm-watch-source.json) ·
+   [Split assignment](../../benchmarks/009-cv-quality-gate/data/uci-wisdm-watch-splits.json)
 
 The fixture retains 1,188 rows. Participant 1616 has no B example,
 and participant 1642 has no C or F example. Both participants belong

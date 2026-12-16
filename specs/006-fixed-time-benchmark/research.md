@@ -28,7 +28,7 @@ support. [ANN Thyroid source](https://doi.org/10.24432/C5D010) ·
   while keeping the task ordinal at the source. The archive supplies
   no producer or batch ID.
 
-Verify all archive and member hashes in [sources.json](data/sources.json).
+Verify all archive and member hashes in [sources.json](../../benchmarks/006-fixed-time-benchmark/data/sources.json).
 Remove an exact feature vector's later occurrences only when the original
 labels match. Reject conflicting duplicates or a group that crosses the
 official ANN Thyroid boundary. These archives passed both checks. In
@@ -50,8 +50,8 @@ two splits.
    the row at class-local position `i` in fold `(i + class_id) % 5`.
    Use the other four folds as its fit rows.
 4. Sort each retained row list. Serialize compact sorted-key JSON
-   followed by one newline. Check the [ANN Thyroid assignment](data/ann-thyroid-folds.json)
-   and [Wine Quality assignment](data/wine-quality-white-folds.json) byte
+   followed by one newline. Check the [ANN Thyroid assignment](../../benchmarks/006-fixed-time-benchmark/data/ann-thyroid-folds.json)
+   and [Wine Quality assignment](../../benchmarks/006-fixed-time-benchmark/data/wine-quality-white-folds.json) byte
    for byte. Independently verify all rows, fit and validation class
    coverage, disjointness and the source boundary.
 
@@ -77,8 +77,8 @@ adapter uses singleton exchanges within the existing population
 boundary so both drivers can record per-individual fitness as soon
 as it is available. The benchmark includes the cost of those
 exchanges and event recording. Native GOLEM continues to fit
-in-process. [Rust evaluator exchange](../../examples/fedot_pilot/main.rs) ·
-[GOLEM native dispatcher](../../examples/fedot_pilot/baseline.py)
+in-process. [Rust evaluator exchange](../../benchmarks/fedot_pilot/main.rs) ·
+[GOLEM native dispatcher](../../benchmarks/fedot_pilot/baseline.py)
 
 The proposed 2.000-second process cleanup allowance is shared and is
 verified with controlled processes on the target host before live

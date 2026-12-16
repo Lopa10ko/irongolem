@@ -23,13 +23,13 @@ were staged separately before either parity check.
 
 **Run evidence** The seed 1 gate uses the same policy and source pins as
 the full suite. Parity and measured records are in the [benchmark
-directory](../../examples/results/fedot-rust-search-policy/).
+directory](../../benchmarks/results/fedot-rust-search-policy/).
 
 **Seed 1 gate** Both pairs had 300 charged slots, 300 confirmed root
 fits and zero unknown fits per driver. Rust dispatched 60 distinct
 graphs on each dataset. GOLEM dispatched 35 on each. Recomputed pooled
 F1 and lineage were checked on the development folds before launching
-seeds 2–10. [Seed 1 audit](../../examples/results/fedot-rust-search-policy/checks/seed1-independent-run-audit.json)
+seeds 2–10. [Seed 1 audit](../../benchmarks/results/fedot-rust-search-policy/checks/seed1-independent-run-audit.json)
 
 **Suite fixtures** All 15 freeze and reporting tests passed, including
 policy and binary tampering, malformed lineage, holdout phase ordering,
@@ -49,7 +49,7 @@ agreed with all reported scores within `2.23e-16`.
 | Waveform Version 1 | 22.34 s | 30.17 s | 60.0 | 36.6 |
 
 These durations describe search with the configured drivers at equal root
-fit counts. [Independent search audit](../../examples/results/fedot-rust-search-policy/checks/all-independent-run-audit.json)
+fit counts. [Independent search audit](../../benchmarks/results/fedot-rust-search-policy/checks/all-independent-run-audit.json)
 
 ## Sealed holdouts and reliability
 
@@ -75,9 +75,9 @@ both drivers selected the same best starter in every run. Independently
 rescored test F1 values agreed within `1.12e-16`, and the four adjusted lower
 bounds agreed with the report.
 
-[Full comparison](../../examples/results/fedot-rust-search-policy/comparison.md) ·
-[Frozen selection](../../examples/results/fedot-rust-search-policy/selection.json) ·
-[Independent test audit](../../examples/results/fedot-rust-search-policy/independent-test-audit.json)
+[Full comparison](../../benchmarks/results/fedot-rust-search-policy/comparison.md) ·
+[Frozen selection](../../benchmarks/results/fedot-rust-search-policy/selection.json) ·
+[Independent test audit](../../benchmarks/results/fedot-rust-search-policy/independent-test-audit.json)
 
 ## Final checks
 

@@ -12,8 +12,8 @@ elapsed time. Backend calls took **5.6%**. The first proposed change is
 to reduce the cost of checking graph equality. No search policy, graph
 operator behavior or GPU kernel was changed in this milestone.
 
-[Interactive profile](profile.html) · [All means, medians and ranges](data/summary.csv)
-· [Raw runs](data/matrix.jsonl) · [Reproduction](quickstart.md)
+[Interactive profile](../../benchmarks/019-search-profile/profile.html) · [All means, medians and ranges](../../benchmarks/019-search-profile/data/summary.csv)
+· [Raw runs](../../benchmarks/019-search-profile/data/matrix.jsonl) · [Reproduction](quickstart.md)
 
 ## Why the median and paired results differ
 
@@ -81,7 +81,7 @@ the deep graphs. The short partial case showed actual preparation overlap
 on only one of its five seeds. Its wall-time difference cannot be
 attributed solely to overlap.
 
-The [fixture](../../crates/irongolem/examples/search_profile/apple/fixture.rs)
+The [fixture](../../benchmarks/search_profile/apple/fixture.rs)
 uses a shared input, two arms, an ordered binary merge and a tail. Both
 size bands vary by two nodes so complexity remains a search objective.
 The arithmetic operations stay integral on a repeating five-value input.
@@ -131,7 +131,7 @@ to the median total.
 
 Peak RSS is the process high-water mark through search completion.
 Every observation used a new process. Priming and initialization can
-raise the peak before the clock starts. The [memory reader](../../crates/irongolem/examples/search_profile/apple/memory.rs)
+raise the peak before the clock starts. The [memory reader](../../benchmarks/search_profile/apple/memory.rs)
 also sampled live heap bytes across macOS malloc zones. The following
 are medians for the largest cold case.
 
@@ -198,13 +198,13 @@ been included in the measurements.
 ## Verification and handoff
 
 The main session integrated the local tree on `48c83b4` through 019.
-The [manifest](data/environment.json) records the release executable
+The [manifest](../../benchmarks/019-search-profile/data/environment.json) records the release executable
 and source hashes on macOS 26.6.2 with Rust 1.85 and the M3 Pro.
 The [quickstart](quickstart.md) reproduces the protocol.
 
-- All 12 preflight searches passed. The [runner](run.py) verified the
+- All 12 preflight searches passed. The [runner](../../benchmarks/019-search-profile/run.py) verified the
   same executable and device before starting 72 warm-up and 360 measured
-  searches. The [audit](audit.py) reconciled 564,480 measured requests,
+  searches. The [audit](../../benchmarks/019-search-profile/audit.py) reconciled 564,480 measured requests,
   242,268 submissions, 322,212 prior-cache hits and zero failed or
   inherited evaluations. Each backend submitted 60,567 rows.
   The first audit draft counted an extra active population after partial

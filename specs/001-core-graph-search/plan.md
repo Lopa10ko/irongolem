@@ -26,7 +26,7 @@ batches. [Program scope](../../docs/IRONGOLEM-SCOPE.md)
 | Dependencies | Reuse the workspace's `rand`, `serde` and `serde_json` dependencies. The first path is synchronous. |
 | Platform | CPU reference path on the current macOS host and the Linux Cargo check workflow. GPU execution is covered by a later specification. |
 | Storage | Search state and history are held in memory. Examples emit JSON with input configuration and raw outcomes. |
-| Tests | Add focused checks to the existing unit target and run them through the public entry point. Keep the comparison harness under `examples/`. |
+| Tests | Add focused checks to the existing unit target and run them through the public entry point. Keep the comparison harness under `benchmarks/`. |
 | Performance | Establish a baseline with equivalent work and report solution quality with runtime. Measure graph conversion and search overhead so their costs can guide the next design change. |
 
 ## Constitution Check
@@ -52,8 +52,8 @@ crates/irongolem/src/golem/optimisers/genetic/
 irongolem-tests/tests/
   unit.rs                                            # wire target
   unit/optimizers/bounded_search.rs                   # public contract and failure fixtures
-  data/core_graph_search.json                        # trace and live-search inputs
-examples/
+benchmarks/
+  001-core-graph-search/data/core_graph_search.json   # trace and live-search inputs
   bench_custom.py                                    # pinned GOLEM comparison
   bench_custom.rs                                    # release-mode Rust comparison
   bench_core.rs                                      # core search modes and comparison

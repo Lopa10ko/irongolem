@@ -11,19 +11,19 @@ fresh `PILOT_OUT` and keep the raw archives outside it.
 
 ```sh
 set -eu
-CV=examples/fedot_pilot/cv_benchmark.py
-PINS=specs/005-rust-search-policy/data
+CV=benchmarks/fedot_pilot/cv_benchmark.py
+PINS=benchmarks/005-rust-search-policy/data
 RUST_PILOT="$PWD/target/release/fedot_pilot"
 
 cargo test --locked -p irongolem-tests --test unit bounded_search
 cargo test --locked -p irongolem-bench --bin fedot_pilot
-"$PILOT_PYTHON" -B examples/fedot_pilot/test_cv_data.py --source-dir "$SOURCE_DIR" --pins "$PINS"
-"$PILOT_PYTHON" -B examples/fedot_pilot/test_cv_benchmark.py
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/test_cv_data.py --source-dir "$SOURCE_DIR" --pins "$PINS"
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/test_cv_benchmark.py
 cargo build --locked --release -p irongolem-bench --bin fedot_pilot
 
 "$PILOT_PYTHON" -B "$CV" prepare --source-dir "$SOURCE_DIR" --pins "$PINS" \
   --suite "$PILOT_OUT" --rust-binary "$RUST_PILOT"
-"$PILOT_PYTHON" -B examples/fedot_pilot/graph_catalogue.py --output "$PILOT_OUT/graph-catalogue.json"
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/graph_catalogue.py --output "$PILOT_OUT/graph-catalogue.json"
 SEAL_DIR=$(mktemp -d)
 for dataset in vertebral waveform; do
   mv "$PILOT_OUT/$dataset/sealed" "$SEAL_DIR/$dataset"
@@ -69,7 +69,7 @@ PY
   --split-manifest "$work/development/split.json" --cv-folds "$work/development/folds.json" \
   --branching-catalogue "$PILOT_OUT/graph-catalogue.json" --search-policy distinct-v1 \
   --seed "$seed" --output "$work/runs/rust-$seed.json"
-"$PILOT_PYTHON" -B examples/fedot_pilot/baseline.py \
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/baseline.py \
   --fedot-root "$FEDOT_ROOT" --golem-root "$GOLEM_ROOT" \
   --split-manifest "$work/development/split.json" --cv-folds "$work/development/folds.json" \
   --branching-catalogue "$PILOT_OUT/graph-catalogue.json" \

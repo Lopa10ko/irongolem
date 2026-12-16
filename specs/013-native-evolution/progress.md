@@ -61,7 +61,7 @@ and seeded operators. Other graph factories can use independent randomness.
   300 warnings. A direct inheritance fixture matched the generational
   outcome `[5, 6, 7]`, steady-state outcome `[4, 3, 1]` and depth default.
 - [Reproduction commands](quickstart.md) and
-  local logs (`examples/results/native-evolution/checks/`) include
+  local logs (`benchmarks/results/native-evolution/checks/`) include
   regression failures, repeated seeds and final checks.
 
 ## Convergence

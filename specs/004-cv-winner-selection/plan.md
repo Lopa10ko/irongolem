@@ -17,7 +17,7 @@ compare the frozen graphs with the best starter on each dataset.
 | Python | Python 3.10, scikit-learn 1.6.1 and the existing dependencies. FEDOT `d1875e7a1ba49c94d13c51d97ec78829bf459ca8` and GOLEM 0.5.0 `2ee6d82b9e4846598020e39d5f052bef2669a7e7`. |
 | Workload | The branching catalogue SHA-256 `bd0afb95942f9339d20b9603f7fb3e3520710ae6890ffc6b602f54f15baf5092`, six ordered starters, fit seed 42, population six, one CPU worker and one model thread. |
 | Scale | Two datasets, ten paired search seeds each and 300 fit slots per run. Each run has at most 60 submissions and nine evolution steps. The suite has 40 scheduled runs and up to 12,000 search fit slots. |
-| Storage | Index-only fold pins in [data](data/). Runtime inputs and results in `examples/results/fedot-cv-benchmark/`. Separate protected test features and labels outside the search directory. |
+| Storage | Index-only fold pins in [data](../../benchmarks/004-cv-winner-selection/data/). Runtime inputs and results in `benchmarks/results/fedot-cv-benchmark/`. Separate protected test features and labels outside the search directory. |
 | Verification | Model-free partition checks, live five-fold DAG parity, fit accounting and interrupted evaluations, freeze and test access checks, then the matched report. |
 
 ## Pinned datasets and folds
@@ -27,9 +27,9 @@ compare the frozen graphs with the best starter on each dataset.
 | UCI Human Activity Recognition Using Smartphones | 7,352 / 2,947 | 1,362 · 1,511 · 1,613 · 1,425 · 1,441 | Subject. All nine official test subjects remain held out. |
 | UCI Predict Students’ Dropout and Academic Success | 3,539 / 885 | 708 · 708 · 708 · 708 · 707 | Student record in the published file. |
 
-The [source pins](data/sources.json) give download locations and archive
-and member hashes. [HAR folds](data/har-folds.json) and
-[student outcome folds](data/students-folds.json) fix every held-out and
+The [source pins](../../benchmarks/004-cv-winner-selection/data/sources.json) give download locations and archive
+and member hashes. [HAR folds](../../benchmarks/004-cv-winner-selection/data/har-folds.json) and
+[student outcome folds](../../benchmarks/004-cv-winner-selection/data/students-folds.json) fix every held-out and
 validation row by source ID. The fitting IDs of a fold are the other
 four validation lists combined. Verify both fingerprint and membership
 on replay. The sources and fold rules are in [research.md](research.md).
@@ -110,8 +110,8 @@ with synthetic report fixtures before opening the real holdouts.
 
 | Path | Planned work |
 | --- | --- |
-| `examples/fedot_pilot/{cv_data.py,frozen_data.py,test_cv_data.py}` | Validate the source pins, build the partitions and validate declared groups and folds. |
-| `examples/fedot_pilot/{evaluator.py,dag_evaluator.py,test_cv_evaluator.py}` | Per-fold fitting and predictions, pooled F1, root fit accounting and independent parity. |
-| `examples/fedot_pilot/{main.rs,worker.py,baseline.py,test_baseline.py}` | Add a CV profile to the existing Rust and native GOLEM paths without changing search policy. |
-| `examples/fedot_pilot/{cv_benchmark.py,test_cv_benchmark.py}` | Preparation and parity CLI, suite receipt, sealed scorer, paired comparison and failure fixtures. |
+| `benchmarks/fedot_pilot/{cv_data.py,frozen_data.py,test_cv_data.py}` | Validate the source pins, build the partitions and validate declared groups and folds. |
+| `benchmarks/fedot_pilot/{evaluator.py,dag_evaluator.py,test_cv_evaluator.py}` | Per-fold fitting and predictions, pooled F1, root fit accounting and independent parity. |
+| `benchmarks/fedot_pilot/{main.rs,worker.py,baseline.py,test_baseline.py}` | Add a CV profile to the existing Rust and native GOLEM paths without changing search policy. |
+| `benchmarks/fedot_pilot/{cv_benchmark.py,test_cv_benchmark.py}` | Preparation and parity CLI, suite receipt, sealed scorer, paired comparison and failure fixtures. |
 | `specs/004-cv-winner-selection/{data-model.md,contracts/cv-benchmark.md,quickstart.md}` | Evidence shape, CLI and wire contract, and verification commands. |

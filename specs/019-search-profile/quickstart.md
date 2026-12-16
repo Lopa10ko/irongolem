@@ -2,30 +2,30 @@
 
 ## Inspect the saved run
 
-Open the [interactive report](profile.html) in a browser. Select a population,
+Open the [interactive report](../../benchmarks/019-search-profile/profile.html) in a browser. Select a population,
 graph length, cache and backend. The report works offline and contains the
-[summary table](data/summary.csv). From the repository root, an independent
+[summary table](../../benchmarks/019-search-profile/data/summary.csv). From the repository root, an independent
 Python standard-library check can regenerate the table on any platform.
 
 ```sh
 set -e
-spec=specs/019-search-profile
+bench=benchmarks/019-search-profile
 out=$(mktemp -d)
-python3 "$spec/audit.py" > "$out/summary.csv"
-cmp "$spec/data/summary.csv" "$out/summary.csv"
+python3 "$bench/audit.py" > "$out/summary.csv"
+cmp "$bench/data/summary.csv" "$out/summary.csv"
 ```
 
-The [audit](audit.py) expects 12 [preflight records](data/preflight.jsonl)
-and 432 [matrix records](data/matrix.jsonl). It checks order, all seven
+The [audit](../../benchmarks/019-search-profile/audit.py) expects 12 [preflight records](../../benchmarks/019-search-profile/data/preflight.jsonl)
+and 432 [matrix records](../../benchmarks/019-search-profile/data/matrix.jsonl). It checks order, all seven
 evaluated populations per search, scores, archive and lineage digests,
 hits, dispatches, remaining queue pairs, timing partitions and memory.
-The [manifest](data/environment.json) identifies the measured build,
+The [manifest](../../benchmarks/019-search-profile/data/environment.json) identifies the measured build,
 source checksums, hardware and raw artifacts.
 
 ## Repeat the experiment
 
 Run on macOS with a visible Metal device. This comparison uses the release
-[Rust example](../../crates/irongolem/examples/search_profile/apple.rs).
+[Rust example](../../benchmarks/search_profile/apple.rs).
 Set `DEVICE` to a numeric registry ID returned by the listing command.
 The measured M3 Pro was available only outside the sandbox.
 
@@ -41,14 +41,14 @@ device must pass verification before the matrix starts.
 
 ```sh
 set -e
-spec=specs/019-search-profile
+bench=benchmarks/019-search-profile
 out=$(mktemp -d)
-python3 "$spec/run.py" --verify --device "$DEVICE" --output "$out"
-python3 "$spec/run.py" --suite --device "$DEVICE" --output "$out"
-python3 "$spec/audit.py" "$out" > "$out/summary.csv"
+python3 "$bench/run.py" --verify --device "$DEVICE" --output "$out"
+python3 "$bench/run.py" --suite --device "$DEVICE" --output "$out"
+python3 "$bench/audit.py" "$out" > "$out/summary.csv"
 ```
 
-The [runner](run.py) launches a fresh process for each configuration.
+The [runner](../../benchmarks/019-search-profile/run.py) launches a fresh process for each configuration.
 It writes a row after each search. If validation fails, keep the output
 for diagnosis. A finished series contains all 18 cells, each with a
 warm-up and five paired measured seeds for each of four arms. The

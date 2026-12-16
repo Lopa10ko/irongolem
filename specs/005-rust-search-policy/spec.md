@@ -16,7 +16,7 @@ submissions consumed 2,945 of Rust's 6,000 root fits. Within each run, the
 repeated graph IDs produced identical fold predictions and pooled fitness.
 Spending those fits on new legal offspring gives the search more graphs to
 choose from. Fresh test scores will show whether the broader search improves
-the selected graphs. [Prior run records](../../examples/results/fedot-cv-benchmark/) ·
+the selected graphs. [Prior run records](../../benchmarks/results/fedot-cv-benchmark/) ·
 [Prior results](../004-cv-winner-selection/progress.md)
 
 ## User scenarios and testing

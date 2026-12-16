@@ -10,4 +10,4 @@ Use the [plan](plan.md) and [reproduction guide](quickstart.md).
 - [x] T005 [FR4–5] Run the interleaved matrix with run.py. Check every record with audit.py and preserve raw measurements and hashes.
 - [x] T006 [FR5] Rebuild the control in a temporary copy. Check documentation, result tables, formatting, Clippy, Rustdoc and diff. Record time, memory and limitations.
 
-[Verification record](progress.md) · [Results](data/summary.csv)
+[Verification record](progress.md) · [Results](../../benchmarks/021-indexed-mutation/data/summary.csv)

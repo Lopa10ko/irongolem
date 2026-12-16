@@ -2,7 +2,7 @@
 
 This change builds on 001 and 013 at local HEAD 48c83b4 with the existing
 uncommitted milestones. The Rust library owns all search and fitness logic.
-Use the [spec](spec.md), pinned [reference cases](data/reference.json)
+Use the [spec](spec.md), pinned [reference cases](../../benchmarks/014-native-multi-objective/data/reference.json)
 and [verification steps](quickstart.md).
 
 1. In the native objective, order the metric names once and use that order

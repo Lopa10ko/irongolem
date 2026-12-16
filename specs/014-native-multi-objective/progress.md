@@ -2,7 +2,7 @@
 
 The integrated working tree extends `48c83b4` and the local changes
 through Spec 013. One reviewer implemented the independent Python
-[replay](reference.py) and [fixture](data/reference.json). The main
+[replay](../../benchmarks/014-native-multi-objective/reference.py) and [fixture](../../benchmarks/014-native-multi-objective/data/reference.json). The main
 session wrote the spec, Rust library changes, example and tests, reran
 the comparison and checked the earlier milestones. All assignments are
 complete. See the [reproduction steps](quickstart.md).
@@ -78,7 +78,7 @@ The more isolated candidate wins. Both outcomes remain in the fixture.
 
 ## Handoff
 
-The verification logs (`examples/results/native-multi-objective/`)
+The verification logs (`benchmarks/results/native-multi-objective/`)
 are local. The fixture and Rust tests suffice to rerun the deterministic
 checks offline once the Cargo dependencies are cached. No glossary,
 reference code or earlier search policy changed.

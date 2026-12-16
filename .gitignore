@@ -29,5 +29,6 @@ docs/RUST_LEARNING.md
 scripts/test-module.sh
 
 # Experiment outputs
-examples/results/
+/benchmarks/results/
+__pycache__/
 .venv/

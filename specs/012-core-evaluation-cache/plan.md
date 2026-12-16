@@ -27,7 +27,7 @@ documentation. The split assignment uses the existing 011 inputs.
 ## Acceptance and controls
 
 Use the [011 controls](../011-cross-restart-cache/plan.md) and
-[012 assignments](data/sources.json). Parkinson and Anuran each have
+[012 assignments](../../benchmarks/012-core-evaluation-cache/data/sources.json). Parkinson and Anuran each have
 one pair. Use the existing Rust policy with a cold evaluator for each
 restart as control. Match arms on search seeds 1–5, catalogue, one
 worker and one model thread, five separate 60-second grants and 30
@@ -41,7 +41,7 @@ rows, exact duplicates, class support, and group separation. Never pass
 test paths to workers. Run cutoff and parity before search. Require
 search receipts before confirmation, then audit and freeze all decisions
 before reporting. Keep raw logs under
-`examples/results/fedot-core-evaluation-cache/`. No Python GOLEM changes.
+`benchmarks/results/fedot-core-evaluation-cache/`. No Python GOLEM changes.
 
 ## Review
 

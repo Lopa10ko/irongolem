@@ -6,7 +6,7 @@
   [spec.md](spec.md).
 - **Assignments** The orchestrator owns T001–T007, T009, T010 and integration.
   The authorized Sol / high subagent implemented the GOLEM baseline in T008.
-- **Run records** `examples/results/fedot-classification-pilot/` in this
+- **Run records** `benchmarks/results/fedot-classification-pilot/` in this
   checkout, ignored by Git.
 
 ## Integrated checkpoints
@@ -43,7 +43,7 @@ zero exact duplicate feature rows.
 The same test split was reused across search seeds and scored once in the
 [planning smoke check](research.md#fedot-fitting-and-scoring). The result is
 acceptance evidence for this workload. Audit artifacts are in
-`examples/results/fedot-classification-pilot/leakage-audit/`.
+`benchmarks/results/fedot-classification-pilot/leakage-audit/`.
 
 ## Dry Bean rerun
 
@@ -63,7 +63,7 @@ The verifier checked the saved split hash, search start, winner selection,
 and test-file opening in order for all seven runs, and independently
 rescored the test predictions. The evaluator's development-only test also
 passed with the test file absent. The manifest, per-run reports, timing
-comparison and verification logs are in `examples/results/fedot-dry-bean-pilot/`.
+comparison and verification logs are in `benchmarks/results/fedot-dry-bean-pilot/`.
 [Reproduction commands](quickstart.md#rerun-on-the-frozen-dry-bean-split)
 
 The pilot's Rust tests, Python evaluator and GOLEM budget tests, formatting,

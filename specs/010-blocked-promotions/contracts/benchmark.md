@@ -1,8 +1,8 @@
 # Blocked-promotions benchmark contract
 
 Select the `blocked_promotions` profile in
-`examples/fedot_pilot/finalist_benchmark.py` with
-`--pins specs/010-blocked-promotions/data`. Use the source index and
+`benchmarks/fedot_pilot/finalist_benchmark.py` with
+`--pins benchmarks/010-blocked-promotions/data`. Use the source index and
 hashed policy to bind the dataset order, group assignments, fold pins,
 runtime, catalogue, executable and harness. The suite, driver,
 supervisor and evaluator must agree on the profile. The policy stores

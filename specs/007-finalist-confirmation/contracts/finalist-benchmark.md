@@ -2,7 +2,7 @@
 
 ## Suite commands
 
-The planned `examples/fedot_pilot/finalist_benchmark.py` entry point
+The planned `benchmarks/fedot_pilot/finalist_benchmark.py` entry point
 provides the following stages. The [quickstart](../quickstart.md)
 composes them with the existing Rust and FEDOT parity commands.
 

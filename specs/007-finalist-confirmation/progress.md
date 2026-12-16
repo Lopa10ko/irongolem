@@ -25,7 +25,7 @@ See the [plan](plan.md) and [tasks](tasks.md).
   for Deterding's. The first rehearsal fixture generated two identical
   vectors. The corrected fixture exercises all three challenger slots.
 
-Acceptance logs and receipts (`examples/results/fedot-finalist-confirmation/checks/`)
+Acceptance logs and receipts (`benchmarks/results/fedot-finalist-confirmation/checks/`)
 
 ## Integrated launch
 
@@ -50,7 +50,7 @@ per arm, the rotated order, cleanup, the 60-second prefixes of the
 The standalone search audit then independently reproduced the results.
 The remaining 270 searches launched under the same pins. The reserved
 development and holdout files stay behind their phase gates.
-Trial 1 independent audit (`examples/results/fedot-finalist-confirmation/checks/search-independent-through-1.json`)
+Trial 1 independent audit (`benchmarks/results/fedot-finalist-confirmation/checks/search-independent-through-1.json`)
 
 ## Full search and shortlist freeze
 
@@ -65,8 +65,8 @@ Both trial 1 confirmations fit and scored all four shortlisted graphs.
 With shortlist preparation included, they used 16.8 s for CMC and
 14.7 s for Deterding. Their independent journal replay passed before
 the remaining confirmations ran.
-Search audit (`examples/results/fedot-finalist-confirmation/checks/search-independent-through-10.json`) ·
-Confirmation gate (`examples/results/fedot-finalist-confirmation/checks/confirmation-through-1.json`)
+Search audit (`benchmarks/results/fedot-finalist-confirmation/checks/search-independent-through-10.json`) ·
+Confirmation gate (`benchmarks/results/fedot-finalist-confirmation/checks/confirmation-through-1.json`)
 
 ## Full confirmation and holdout scoring
 
@@ -83,8 +83,8 @@ feature read followed both refit records at 21:09:33.978 MSK. Both sets
 of predictions were saved before either set of labels was opened.
 The selection SHA-256 is
 `7d947b7631b3d0c2c61e4ba4cd3cbfc21c1e873fc87e0ea48638d513f994fa82`.
-Selection receipt (`examples/results/fedot-finalist-confirmation/selection.json`) ·
-Phase records (`examples/results/fedot-finalist-confirmation/test-results.json`)
+Selection receipt (`benchmarks/results/fedot-finalist-confirmation/selection.json`) ·
+Phase records (`benchmarks/results/fedot-finalist-confirmation/test-results.json`)
 
 ## Results and verification
 
@@ -105,5 +105,5 @@ means and medians, and the six adjusted intervals. The workspace passed
 strict scoped Clippy passed. The Python finalist, timing, native GOLEM
 and prior CV regressions passed, including a separate live replay of both
 source archives.
-Comparison (`examples/results/fedot-finalist-confirmation/comparison.md`) ·
-Independent final audit (`examples/results/fedot-finalist-confirmation/checks/independent-final-audit.json`)
+Comparison (`benchmarks/results/fedot-finalist-confirmation/comparison.md`) ·
+Independent final audit (`benchmarks/results/fedot-finalist-confirmation/checks/independent-final-audit.json`)

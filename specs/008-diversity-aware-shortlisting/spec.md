@@ -9,7 +9,7 @@ improves the graphs that Rust selects at the same 330-second budget.
 In benchmark 007, all three CMC challengers made identical predictions
 on the reserved rows in every trial. On Deterding Vowel, the two selected
 challenger graphs produced the same holdout predictions and both trailed
-the starter. Finalist choices audit (`examples/results/fedot-finalist-confirmation/finalist-choice-audit.md`) ·
+the starter. Finalist choices audit (`benchmarks/results/fedot-finalist-confirmation/finalist-choice-audit.md`) ·
 [Benchmark 007 protocol](../007-finalist-confirmation/spec.md) ·
 [GOLEM glossary](../../docs/GOLEM-GLOSSARY.md)
 

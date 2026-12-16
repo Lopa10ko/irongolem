@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/irongolem", "crates/test-support", "irongolem-tests", "examples"]
+members = ["crates/irongolem", "crates/test-support", "irongolem-tests", "benchmarks"]
 
 [workspace.package]
 version = "0.1.0"

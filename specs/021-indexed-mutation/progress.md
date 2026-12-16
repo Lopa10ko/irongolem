@@ -6,8 +6,8 @@ It finished faster in all 360 measured pairs and preserved scores, search
 histories, Pareto fronts and evaluation counts. Peak resident memory rose
 by a median **48 KiB per pair**. The live heap fell by 3.91 KiB per pair.
 
-[Interactive results](profile.html) · [Per-setting CSV](data/summary.csv)
-· [Overall results](data/overall.json) · [Reproduction](quickstart.md)
+[Interactive results](../../benchmarks/021-indexed-mutation/profile.html) · [Per-setting CSV](../../benchmarks/021-indexed-mutation/data/summary.csv)
+· [Overall results](../../benchmarks/021-indexed-mutation/data/overall.json) · [Reproduction](quickstart.md)
 
 ## Complete searches
 
@@ -124,10 +124,10 @@ cold cache on the same graphs, eight workers finished in 191.969 ms versus
 The maintainer chose mutation-only scope and the two-build rerun. The main
 session ran `021-m3-pro` on macOS 26.6.2 with Rust 1.85.0, an Apple M3 Pro,
 12 CPU cores, 18 GPU cores and 18 GiB of RAM. The local tree on `48c83b4`
-already contained earlier milestones. The [manifest](data/environment.json)
+already contained earlier milestones. The [manifest](../../benchmarks/021-indexed-mutation/data/environment.json)
 pins the build inputs, runner and observations. The control matched all
 69 recorded sources and the final 020 binary digest. The extended
-[builder](../020-graph-equality/build.py) reconstructed the two releases
+[builder](../../benchmarks/020-graph-equality/build.py) reconstructed the two releases
 and all four original 020 variants in temporary copies. Each rebuilt
 variant reproduced the six CPU preflight traces.
 
@@ -137,13 +137,13 @@ variant reproduced the six CPU preflight traces.
   all 1,024 edge subsets of a topologically ordered five-node graph.
   Unit tests directly exercise a shared primary and unsupported inputs.
 - Both releases passed 24 hardware preflight searches in total. The
-  [runner](run.py) then ran 864 fresh processes, including 144 warm-ups.
+  [runner](../../benchmarks/021-indexed-mutation/run.py) then ran 864 fresh processes, including 144 warm-ups.
   Each build ran first in 180 measured pairs. The median ratios were
   1.523× when the control ran first and 1.524× when 021 ran first.
   Every release completed 564,480 measured requests, 242,268 submissions,
   322,212 cache hits and zero failed or inherited evaluations. Maximum
   explicit Metal data buffers reached 320 KiB within the shared 1 MiB cap.
-- The [audit](audit.py) verified ordered score and trajectory digests,
+- The [audit](../../benchmarks/021-indexed-mutation/audit.py) verified ordered score and trajectory digests,
   final quality, histories, stage partitions, dispatches and memory against
   the saved 020 runs and 019 rules. All observations were kept. The
   compressed archives and live streams produced identical CSV and JSON.

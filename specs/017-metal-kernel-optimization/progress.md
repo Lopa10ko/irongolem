@@ -7,7 +7,7 @@ than the best GPU median. The GPU missed the [throughput criterion](spec.md).
 
 ## Measured results
 
-The [runner](../../crates/irongolem/examples/metal_eval/apple/benchmark.rs)
+The [runner](../../benchmarks/metal_eval/apple/benchmark.rs)
 used 256 fixed branching arithmetic graphs × 16,384 samples on an Apple
 M3 Pro with 12 CPU cores and 18 GPU cores. The 016 input grid, target
 2x²+1, shared parents, ordered binary operations, f32 CPU controls and
@@ -26,12 +26,12 @@ with 2,560 successful measured graph evaluations and zero failures per arm.
 | Optimized, 64 groups | 245,019 | 256,758 | 997 | 10 | 2 | 10 |
 
 Wins compare elapsed times within the same measured round. All comparisons
-use controls from this run. The [independent audit](audit.py) checked all
+use controls from this run. The [independent audit](../../benchmarks/017-metal-kernel-optimization/audit.py) checked all
 84 observations, device checks, order, counts, transfer sizes, buffer
 reuse and errors. It reproduced the means and medians from the ten
-individual rates `256 × 10⁹ / elapsed_ns` per arm. The [raw observations](data/apple-m3-pro.json)
+individual rates `256 × 10⁹ / elapsed_ns` per arm. The [raw observations](../../benchmarks/017-metal-kernel-optimization/data/apple-m3-pro.json)
 include both warm-ups, device ID, source and binary hashes, and the build
-environment. The [hardware replay](data/verified.json) preceded timing.
+environment. The [hardware replay](../../benchmarks/017-metal-kernel-optimization/data/verified.json) preceded timing.
 
 ## Where time went
 
@@ -84,7 +84,7 @@ training and whole-search time.
   of scratch space, bringing their respective allocations to 147,456,
   163,840 and 212,992 bytes. Each kernel rejected a budget one byte
   below its allocation. The device selector rejected an unknown ID.
-- The [streaming check](../../crates/irongolem/examples/metal_eval/apple.rs)
+- The [streaming check](../../benchmarks/metal_eval/apple.rs)
   processed 262,147 pairs (2,097,176 input bytes) over 32 graphs of
   lengths 1–32 under a 65,536-byte Metal data buffer cap. The first
   three variants took 36 tiles each and the 64-group version took 40.
@@ -114,7 +114,7 @@ training and whole-search time.
 The main session integrated the local work through 017 on base
 `48c83b4ade198c498d2218bf01638c68d3a7de06`. The [quickstart](quickstart.md)
 gives the commands. Additional local logs are under
-`examples/results/metal-kernel-optimization/`.
+`benchmarks/results/metal-kernel-optimization/`.
 
 - Before edits, 247 active checks passed with Metal. After integration,
   debug and release each passed 246 default and 254 Metal-enabled checks.

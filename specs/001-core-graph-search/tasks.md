@@ -13,7 +13,7 @@ the requirement IDs and the acceptance command.
 
 ## Phase 2 — Shared fixtures
 
-- [x] T002 Prepare `irongolem-tests/tests/data/core_graph_search.json` with five ordered starting graphs, a shared parent, an explicit operation catalogue, predeclared graph edits, and exact fitness expectations. Include source pointers and account for changes in parent order when comparing representations. **Acceptance** Both fixture readers can use ordered nodes and parent indices. The known winner, shared-parent case and expected deletion with `single` can be checked by hand. FR-001, FR-002, FR-005, FR-008, FR-009, SC-001.
+- [x] T002 Prepare `benchmarks/001-core-graph-search/data/core_graph_search.json` with five ordered starting graphs, a shared parent, an explicit operation catalogue, predeclared graph edits, and exact fitness expectations. Include source pointers and account for changes in parent order when comparing representations. **Acceptance** Both fixture readers can use ordered nodes and parent indices. The known winner, shared-parent case and expected deletion with `single` can be checked by hand. FR-001, FR-002, FR-005, FR-008, FR-009, SC-001.
 
 ## Phase 3 — User Story 1, bounded search
 
@@ -38,9 +38,9 @@ results in reversed order, and check diagnostic outcomes by individual ID.
 Independent check — run both quickstart modes against the shared fixture and
 compare by mode, seed, actual work and fitness.
 
-- [x] T009 [P] [US3] Extend `examples/bench_custom.py` with fixed candidate traces and live GOLEM comparison. Cap work in the sequential dispatcher before submission, count actual objective calls independently, and record effective policy and environment. **Acceptance** Both Python quickstart commands produce raw reports. The cap is never exceeded and unsuccessful runs appear as explicit outcomes. FR-009, SC-001, SC-004.
-- [x] T010 [P] [US3] Extend `examples/bench_custom.rs` and `examples/bench_core.rs` with both modes, reporting the same fields as the Python harness. Use the public bounded search and release builds. Compare expected equality on the fixed trace and show work or policy differences for live search. **Acceptance** Both Rust quickstart modes run and comparison refuses a speedup claim for incomparable timing data. FR-009, SC-001, SC-004.
-- [x] T011 [US3] Run both comparisons and document exact commands and interpretation in `examples/README.md`. Record artifact locations and any run failures in `specs/001-core-graph-search/progress.md`. **Acceptance** The fixed trace reconciles all expected outputs and the live run reports all ten seeds with work counts, elapsed time and fitness for each implementation. FR-009, SC-001, SC-004.
+- [x] T009 [P] [US3] Extend `benchmarks/bench_custom.py` with fixed candidate traces and live GOLEM comparison. Cap work in the sequential dispatcher before submission, count actual objective calls independently, and record effective policy and environment. **Acceptance** Both Python quickstart commands produce raw reports. The cap is never exceeded and unsuccessful runs appear as explicit outcomes. FR-009, SC-001, SC-004.
+- [x] T010 [P] [US3] Extend `benchmarks/bench_custom.rs` and `benchmarks/bench_core.rs` with both modes, reporting the same fields as the Python harness. Use the public bounded search and release builds. Compare expected equality on the fixed trace and show work or policy differences for live search. **Acceptance** Both Rust quickstart modes run and comparison refuses a speedup claim for incomparable timing data. FR-009, SC-001, SC-004.
+- [x] T011 [US3] Run both comparisons and document exact commands and interpretation in `benchmarks/README.md`. Record artifact locations and any run failures in `specs/001-core-graph-search/progress.md`. **Acceptance** The fixed trace reconciles all expected outputs and the live run reports all ten seeds with work counts, elapsed time and fitness for each implementation. FR-009, SC-001, SC-004.
 
 ## Phase 6 — Integrated verification
 

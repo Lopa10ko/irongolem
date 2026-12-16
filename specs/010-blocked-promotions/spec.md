@@ -11,7 +11,7 @@ Every trial had below-margin CV prediction vectors farther down the
 ranking. This benchmark gives one of those challengers a chance to win
 on reserve and ends with both holdouts sealed.
 [Benchmark 009](../009-cv-quality-gate/spec.md) ·
-Margin audit (`examples/results/fedot-cv-quality-gate/cv-margin-audit.md`) ·
+Margin audit (`benchmarks/results/fedot-cv-quality-gate/cv-margin-audit.md`) ·
 [GOLEM glossary](../../docs/GOLEM-GLOSSARY.md)
 
 ## User Scenarios & Testing

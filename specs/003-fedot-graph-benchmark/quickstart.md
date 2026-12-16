@@ -25,9 +25,9 @@ validation and 1,797 test rows. The row assignment SHA-256 is
 ## Verify DAG fitting first
 
 ```sh
-"$PILOT_PYTHON" -B examples/fedot_pilot/test_dag_evaluator.py \
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/test_dag_evaluator.py \
   --fedot-root "$FEDOT_ROOT" --golem-root "$GOLEM_ROOT"
-"$PILOT_PYTHON" -B examples/fedot_pilot/branching_benchmark.py prepare \
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/branching_benchmark.py prepare \
   --steel-archive "$STEEL_ARCHIVE" --output "$PILOT_OUT"
 SEAL_DIR=$(mktemp -d)
 mv "$PILOT_OUT/sealed" "$SEAL_DIR/sealed"
@@ -36,7 +36,7 @@ target/release/fedot_pilot --python "$PILOT_PYTHON" \
   --fedot-root "$FEDOT_ROOT" --golem-root "$GOLEM_ROOT" \
   --split-manifest "$PILOT_OUT/development/split.json" --verify-dag-batch \
   --output "$PILOT_OUT/dag-parity.json"
-"$PILOT_PYTHON" -B examples/fedot_pilot/branching_benchmark.py verify-parity \
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/branching_benchmark.py verify-parity \
   --fedot-root "$FEDOT_ROOT" --golem-root "$GOLEM_ROOT" \
   --development "$PILOT_OUT/development" --report "$PILOT_OUT/dag-parity.json"
 ```
@@ -50,11 +50,11 @@ to the driver and verifier.
 ## Run the matched searches
 
 ```sh
-"$PILOT_PYTHON" -B examples/fedot_pilot/graph_catalogue.py \
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/graph_catalogue.py \
   --output "$PILOT_OUT/graph-catalogue.json"
 cargo test --locked -p irongolem-tests --test unit bounded_search
 cargo test --locked -p irongolem-bench --bin fedot_pilot
-"$PILOT_PYTHON" -B examples/fedot_pilot/test_baseline.py --golem-root "$GOLEM_ROOT"
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/test_baseline.py --golem-root "$GOLEM_ROOT"
 
 mkdir -p "$PILOT_OUT/runs"
 for seed in 1 2 3 4 5 6 7 8 9 10; do
@@ -63,7 +63,7 @@ for seed in 1 2 3 4 5 6 7 8 9 10; do
     --split-manifest "$PILOT_OUT/development/split.json" \
     --branching-catalogue "$PILOT_OUT/graph-catalogue.json" \
     --seed "$seed" --output "$PILOT_OUT/runs/rust-$seed.json"
-  "$PILOT_PYTHON" -B examples/fedot_pilot/baseline.py \
+  "$PILOT_PYTHON" -B benchmarks/fedot_pilot/baseline.py \
     --fedot-root "$FEDOT_ROOT" --golem-root "$GOLEM_ROOT" \
     --split-manifest "$PILOT_OUT/development/split.json" \
     --branching-catalogue "$PILOT_OUT/graph-catalogue.json" \
@@ -81,19 +81,19 @@ an evaluated new branching graph with lineage from each driver.
 ## Freeze choices and score the test set
 
 ```sh
-"$PILOT_PYTHON" -B examples/fedot_pilot/test_branching_benchmark.py
-"$PILOT_PYTHON" -B examples/fedot_pilot/branching_benchmark.py freeze \
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/test_branching_benchmark.py
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/branching_benchmark.py freeze \
   --development "$PILOT_OUT/development" --catalogue "$PILOT_OUT/graph-catalogue.json" \
   --runs "$PILOT_OUT/runs" --selection "$PILOT_OUT/selection.json" \
   --receipt "$PILOT_OUT/selection.sha256"
 test -s "$PILOT_OUT/selection.sha256" && mv "$SEAL_DIR/sealed" "$PILOT_OUT/sealed"
-"$PILOT_PYTHON" -B examples/fedot_pilot/branching_benchmark.py score \
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/branching_benchmark.py score \
   --fedot-root "$FEDOT_ROOT" --golem-root "$GOLEM_ROOT" \
   --development "$PILOT_OUT/development" --catalogue "$PILOT_OUT/graph-catalogue.json" \
   --runs "$PILOT_OUT/runs" --selection "$PILOT_OUT/selection.json" \
   --receipt "$PILOT_OUT/selection.sha256" --holdout "$PILOT_OUT/sealed" \
   --output "$PILOT_OUT/test-results.json"
-"$PILOT_PYTHON" -B examples/fedot_pilot/branching_benchmark.py compare \
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/branching_benchmark.py compare \
   --runs "$PILOT_OUT/runs" --selection "$PILOT_OUT/selection.json" \
   --receipt "$PILOT_OUT/selection.sha256" --test-results "$PILOT_OUT/test-results.json" \
   --output "$PILOT_OUT/comparison.md"

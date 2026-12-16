@@ -15,13 +15,13 @@ refitting and scoring the holdouts.
 
 | Item | Pin or constraint |
 | --- | --- |
-| Datasets | UCI Contraceptive Method Choice and Deterding Vowel Recognition. [Archive hashes and split pins](data/sources.json) |
+| Datasets | UCI Contraceptive Method Choice and Deterding Vowel Recognition. [Archive hashes and split pins](../../benchmarks/007-finalist-confirmation/data/sources.json) |
 | Host | One Apple M3 Pro host, arm64 macOS 26.6.2, one CPU evaluator worker and one model thread. Verify actual host and resource settings before timing. |
 | Rust | Rust 1.85, release `fedot_pilot`, `Cargo.lock` and the `distinct-v1` search policy. Hash the integrated Rust binary and harness sources before measurements. |
 | FEDOT | Revision `d1875e7a1ba49c94d13c51d97ec78829bf459ca8`, Python 3.10.18, NumPy 1.26.4, scikit-learn 1.6.1, model fitting seed 42. |
 | GOLEM | Native GOLEM 0.5.0 at `2ee6d82b9e4846598020e39d5f052bef2669a7e7`. Use the search settings from [spec 006](../006-fixed-time-benchmark/plan.md). |
 | Workload | The existing 1,110-graph catalogue, SHA-256 `bd0afb95942f9339d20b9603f7fb3e3520710ae6890ffc6b602f54f15baf5092`, six ordered starters, population six and fixed operation settings. |
-| Output | Code under `examples/fedot_pilot/`. Run evidence under `examples/results/fedot-finalist-confirmation/`. Reserve and holdout data staged outside the suite and outside the source archive directory. |
+| Output | Code under `benchmarks/fedot_pilot/`. Run evidence under `benchmarks/results/fedot-finalist-confirmation/`. Reserve and holdout data staged outside the suite and outside the source archive directory. |
 
 ## Constitution check
 

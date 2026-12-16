@@ -3,7 +3,7 @@
 Run from the repository root after implementation. Set `PILOT_PYTHON`,
 `FEDOT_ROOT` and `GOLEM_ROOT` to the [pinned runtime](plan.md#technical-context).
 Set `SOURCE_DIR` to the two downloads under the exact filenames in the
-[source index](data/sources.json). Use fresh, separate suite, reserve and
+[source index](../../benchmarks/010-blocked-promotions/data/sources.json). Use fresh, separate suite, reserve and
 holdout directories. The scripts below use the planned
 [benchmark contract](contracts/benchmark.md).
 
@@ -11,10 +11,10 @@ holdout directories. The scripts below use the planned
 
 ```sh
 set -eu
-MAIN=examples/fedot_pilot/finalist_benchmark.py
-CV=examples/fedot_pilot/cv_benchmark.py
-PINS=specs/010-blocked-promotions/data
-SUITE="$PWD/examples/results/fedot-blocked-promotions"
+MAIN=benchmarks/fedot_pilot/finalist_benchmark.py
+CV=benchmarks/fedot_pilot/cv_benchmark.py
+PINS=benchmarks/010-blocked-promotions/data
+SUITE="$PWD/benchmarks/results/fedot-blocked-promotions"
 RUST_PILOT="$PWD/target/release/fedot_pilot"
 SOURCE_DIR=$(cd "$SOURCE_DIR" && pwd -P)
 RESERVE_ROOT=$(cd "$(mktemp -d)" && pwd -P)
@@ -29,13 +29,13 @@ run_stage() {
 
 cargo test --locked -p irongolem-bench --bin fedot_pilot
 cargo build --locked --release -p irongolem-bench --bin fedot_pilot
-"$PILOT_PYTHON" -B examples/fedot_pilot/test_blocked_promotions_data.py --source-dir "$SOURCE_DIR"
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/test_blocked_promotions_data.py --source-dir "$SOURCE_DIR"
 for test_name in finalist_confirmation finalist_benchmark finalist_score timed; do
-  "$PILOT_PYTHON" -B -m unittest discover -s examples/fedot_pilot -p "test_${test_name}.py"
+  "$PILOT_PYTHON" -B -m unittest discover -s benchmarks/fedot_pilot -p "test_${test_name}.py"
 done
-"$PILOT_PYTHON" -B examples/fedot_pilot/test_timed.py --process-fixtures \
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/test_timed.py --process-fixtures \
   --rust-binary "$RUST_PILOT" --window-seconds 60
-"$PILOT_PYTHON" -B examples/fedot_pilot/test_finalist_confirmation.py \
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/test_finalist_confirmation.py \
   --rehearse --pins "$PINS" --output "$REHEARSAL_DIR" \
   --fedot-root "$FEDOT_ROOT" --golem-root "$GOLEM_ROOT"
 

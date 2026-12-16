@@ -15,13 +15,13 @@ outcomes before holdout access.
 
 | Item | Pin or constraint |
 | --- | --- |
-| Dataset order | `uci-emg-gestures`, `uci-mice-protein-expression`. Source index SHA-256 `5103e75ae7e3efe380f4f901f76cf657445b8d485e7ea160f332fd8d4e4ae8d0`. [Source and split pins](data/sources.json) |
+| Dataset order | `uci-emg-gestures`, `uci-mice-protein-expression`. Source index SHA-256 `5103e75ae7e3efe380f4f901f76cf657445b8d485e7ea160f332fd8d4e4ae8d0`. [Source and split pins](../../benchmarks/008-diversity-aware-shortlisting/data/sources.json) |
 | Rust | Rust 1.85.0, locked release `fedot_pilot` and `distinct-v1`. Record the release binary, `Cargo.lock` and harness digests before timing. |
 | FEDOT | `d1875e7a1ba49c94d13c51d97ec78829bf459ca8`, Python 3.10.18, NumPy 1.26.4, scikit-learn 1.6.1 and fitting seed 42. |
 | GOLEM | Native 0.5.0 at `2ee6d82b9e4846598020e39d5f052bef2669a7e7`. Match its 007 search settings. |
 | Graph workload | The 007 catalogue and six starters, population six, fixed model settings. Catalogue SHA-256 `bd0afb95942f9339d20b9603f7fb3e3520710ae6890ffc6b602f54f15baf5092`. |
 | Resources | One Apple M3 Pro host, one evaluator worker and one model thread. Pin the actual host, OS and runtime before measurement. Start a fresh evaluator with an empty fit cache in each window. |
-| Evidence | Suite at `examples/results/fedot-diversity-shortlisting/`. Inputs, reserve and holdout files stay in disjoint external roots. |
+| Evidence | Suite at `benchmarks/results/fedot-diversity-shortlisting/`. Inputs, reserve and holdout files stay in disjoint external roots. |
 
 ## Constitution check
 
@@ -42,9 +42,9 @@ outcomes before holdout access.
 | Mice Protein Expression | 8 | 8 | 630 / 42 | 225 / 15 | 225 / 15 | 135, 120, 135, 120, 120 |
 
 Implement the two parsers and split replay in
-`examples/fedot_pilot/diversity_data.py`. Use the 007 membership and
+`benchmarks/fedot_pilot/diversity_data.py`. Use the 007 membership and
 partition writers in `finalist_data.py` and `frozen_data.py`. The loader
-checks the [source index](data/sources.json), manifests, source bytes,
+checks the [source index](../../benchmarks/008-diversity-aware-shortlisting/data/sources.json), manifests, source bytes,
 row assignments and group and class counts before staging. Replay the
 [dataset recipes](research.md#reproduce-the-dataset-pins) from the
 original sources. Reject changed inputs, a missed class or a group or

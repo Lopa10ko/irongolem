@@ -59,7 +59,7 @@ the failure, the working path and the Rust mutation issue.
    a winner. [Evaluation contract](contracts/fedot-evaluation.md)
 4. **Compare two search drivers.** Use native GOLEM 0.5.0
    `EvoGraphOptimizer` and its sequential dispatcher, with a pre-dispatch
-   attempt cap and a counted evolution step as in `examples/bench_custom.py`.
+   attempt cap and a counted evolution step as in `benchmarks/bench_custom.py`.
    Match the two initial graphs, operation exchange groups, search limits, and
    CPU and fitting settings. Run the same Python evaluation in-process for
    GOLEM and through the child for Rust. Keep raw per-seed histories and
@@ -83,10 +83,10 @@ the failure, the working path and the Rust mutation issue.
 | --- | --- |
 | `crates/irongolem/src/golem/optimisers/genetic/{bounded.rs,mod.rs,params.rs}` | Fallible batch evaluation, explicit interruption, generic node exchange groups |
 | `irongolem-tests/tests/unit/optimizers/bounded_search.rs` | Tests for within-group mutation and stopping on interruption |
-| `examples/{Cargo.toml,bench_core.rs}` | Register the pilot binary and handle the new stop reason in the existing benchmark |
-| `examples/fedot_pilot/{main.rs,worker.rs}` | Rust CLI, request exchange, search and run record |
-| `examples/fedot_pilot/{evaluator.py,worker.py,baseline.py}` | Shared FEDOT evaluation, child entry point, native GOLEM comparison |
-| `examples/fedot_pilot/{test_evaluator.py,test_pilot.py}` | Direct FEDOT parity, failure cases and verification of saved runs |
+| `benchmarks/{Cargo.toml,bench_core.rs}` | Register the pilot binary and handle the new stop reason in the existing benchmark |
+| `benchmarks/fedot_pilot/{main.rs,worker.rs}` | Rust CLI, request exchange, search and run record |
+| `benchmarks/fedot_pilot/{evaluator.py,worker.py,baseline.py}` | Shared FEDOT evaluation, child entry point, native GOLEM comparison |
+| `benchmarks/fedot_pilot/{test_evaluator.py,test_pilot.py}` | Direct FEDOT parity, failure cases and verification of saved runs |
 
 Follow the [quickstart](quickstart.md) for executable checks once the code
 lands. The example uses one CPU worker. FEDOT's device selection and parallel

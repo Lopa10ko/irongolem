@@ -117,11 +117,11 @@ regressions and shorter or failed runs.
 
 | Path | Planned work |
 | --- | --- |
-| `examples/fedot_pilot/{dag_evaluator.py,evaluator.py,test_dag_evaluator.py}` | Shared DAG fitting and prediction, row alignment and independent direct FEDOT checks |
-| `examples/fedot_pilot/{graph_catalogue.py,frozen_data.py,test_graph_catalogue.py,test_frozen_data.py}` | Versioned edit catalogue, Steel Plates preparation, and partition and graph checks |
+| `benchmarks/fedot_pilot/{dag_evaluator.py,evaluator.py,test_dag_evaluator.py}` | Shared DAG fitting and prediction, row alignment and independent direct FEDOT checks |
+| `benchmarks/fedot_pilot/{graph_catalogue.py,frozen_data.py,test_graph_catalogue.py,test_frozen_data.py}` | Versioned edit catalogue, Steel Plates preparation, and partition and graph checks |
 | `crates/irongolem/src/golem/optimisers/genetic/{bounded.rs,mod.rs}`, `irongolem-tests/tests/unit/optimizers/bounded_search.rs` | Generic mutation hook and lineage, with existing budget and failure behavior preserved |
-| `examples/fedot_pilot/{main.rs,worker.py,baseline.py,test_baseline.py}` | Rust and GOLEM branching profiles, shared inputs, and matched attempt checks |
-| `examples/fedot_pilot/{branching_benchmark.py,test_branching_benchmark.py}` | Parity entry point, selection manifest, sealed scorer, and comparison and acceptance checks |
+| `benchmarks/fedot_pilot/{main.rs,worker.py,baseline.py,test_baseline.py}` | Rust and GOLEM branching profiles, shared inputs, and matched attempt checks |
+| `benchmarks/fedot_pilot/{branching_benchmark.py,test_branching_benchmark.py}` | Parity entry point, selection manifest, sealed scorer, and comparison and acceptance checks |
 
 Follow the [quickstart](quickstart.md) for the sequence from parity to
 the final comparison. Use the existing pilot entry points for the Wine

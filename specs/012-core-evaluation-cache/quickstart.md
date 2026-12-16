@@ -16,8 +16,8 @@ directory for any rerun. No holdout scoring step is permitted.
 
 ```sh
 cargo build --locked --release -p irongolem-bench --bin fedot_pilot
-"$python" -B examples/fedot_pilot/test_cross_restart_data.py --source-dir "$sources"
-"$python" -B examples/fedot_pilot/test_timed.py --process-fixtures \
+"$python" -B benchmarks/fedot_pilot/test_cross_restart_data.py --source-dir "$sources"
+"$python" -B benchmarks/fedot_pilot/test_timed.py --process-fixtures \
   --rust-binary "$PWD/target/release/fedot_pilot" --window-seconds 60
 ```
 
@@ -25,9 +25,9 @@ Resolve the scratch directory with `pwd -P` if the system temporary path
 is a symlink. The permission checks below use macOS `stat`.
 
 ```sh
-runner=examples/fedot_pilot/finalist_benchmark.py
-pins=specs/012-core-evaluation-cache/data
-suite=examples/results/fedot-core-evaluation-cache
+runner=benchmarks/fedot_pilot/finalist_benchmark.py
+pins=benchmarks/012-core-evaluation-cache/data
+suite=benchmarks/results/fedot-core-evaluation-cache
 
 "$python" -B "$runner" prepare --suite "$suite" --pins "$pins" \
   --source-dir "$sources" --rust-binary target/release/fedot_pilot \
@@ -45,7 +45,7 @@ for dataset in uci-parkinsons-replicated uci-anuran-calls; do
   target/release/fedot_pilot --python "$python" --fedot-root "$fedot" --golem-root "$golem" \
     --split-manifest "$work/development/split.json" --cv-folds "$work/development/folds.json" \
     --branching-catalogue "$suite/graph-catalogue.json" --verify-cv-batch --output "$work/cv-parity.json"
-  "$python" -B examples/fedot_pilot/cv_benchmark.py verify-parity --development "$work/development" \
+  "$python" -B benchmarks/fedot_pilot/cv_benchmark.py verify-parity --development "$work/development" \
     --fedot-root "$fedot" --golem-root "$golem" --report "$work/cv-parity.json"
 done
 stat -f '%Sp %N' "$holdout" > "$seal_log"
@@ -69,6 +69,6 @@ reserve predictions.
 
 ```sh
 stat -f '%Sp %N' "$holdout" >> "$seal_log"
-"$python" -B examples/fedot_pilot/test_cross_restart_live.py --suite "$suite" \
+"$python" -B benchmarks/fedot_pilot/test_cross_restart_live.py --suite "$suite" \
   --holdout-root "$holdout" --seal-log "$seal_log"
 ```

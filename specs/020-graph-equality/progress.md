@@ -6,7 +6,7 @@ or **32.9% less search time**. The ordered scores, survivors, lineage,
 Pareto archives and evaluation counts matched the original 019 runs.
 Median peak resident memory stayed at 17.51 MiB.
 
-[Interactive comparison](profile.html) · [288 rows of results](data/summary.csv)
+[Interactive comparison](../../benchmarks/020-graph-equality/profile.html) · [288 rows of results](../../benchmarks/020-graph-equality/data/summary.csv)
 · [Reproduction and audit](quickstart.md) · [Protocol](spec.md)
 
 ## What each change saved
@@ -117,12 +117,12 @@ The maintainer selected four interleaved builds. The main session ran
 `020-m3-pro` on an Apple M3 Pro with 12 CPU cores, 18 GPU cores and
 18 GiB of memory, macOS 26.6.2 and Rust 1.85.0. The working tree on
 `48c83b4` already contained earlier local milestones. The fresh control
-executable matched the original 019 SHA-256. The [manifest](data/environment.json)
-and [patches](data/changes/) identify the exact sources. Rebuilding in
+executable matched the original 019 SHA-256. The [manifest](../../benchmarks/020-graph-equality/data/environment.json)
+and [patches](../../benchmarks/020-graph-equality/data/changes/) identify the exact sources. Rebuilding in
 a temporary directory reproduced all four source states and a CPU
 smoke test matched for each.
 
-- The [runner](run.py) completed 48 separate hardware preflight searches
+- The [runner](../../benchmarks/020-graph-equality/run.py) completed 48 separate hardware preflight searches
   before the **1,728** matrix searches. Each build had 18 settings,
   four backends, one warm-up and five measured seeds per combination.
   The 288 warm-ups are excluded from timing summaries. Each release
@@ -133,11 +133,11 @@ smoke test matched for each.
   Caches were empty or primed by a three- or six-generation restart.
   The timer covers construction through the returned archive. Device
   setup, priming and post-search validation fall outside the timer.
-- Across 1,440 measured searches the [audit](audit.py) reconciled
+- Across 1,440 measured searches the [audit](../../benchmarks/020-graph-equality/audit.py) reconciled
   2,257,920 requests, 969,072 submissions and 1,288,848 cache hits.
   Zero evaluations failed or were inherited. Every observation matched
   the 019 score and trajectory checks, including the final front.
-  All observations are preserved in [four streams per phase](data/).
+  All observations are preserved in [four streams per phase](../../benchmarks/020-graph-equality/data/).
   The live and archived summaries matched byte for byte. Seven damaged
   copies failed checks for missing rows, job number, build order, score
   digest, history, peak RSS or elapsed time. All 72 interactive selections

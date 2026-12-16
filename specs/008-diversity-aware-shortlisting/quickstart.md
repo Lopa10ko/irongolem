@@ -4,16 +4,16 @@ Run these commands from the repository root after implementation. Use
 an empty `SUITE` directory and the Python, FEDOT and GOLEM paths in the
 [plan](plan.md#technical-context). `SOURCE_DIR` contains
 `uci-emg-gestures.zip` and `uci-mice-protein-expression.csv` from the
-[source manifests](data/sources.json). Prepare receives these source
+[source manifests](../../benchmarks/008-diversity-aware-shortlisting/data/sources.json). Prepare receives these source
 paths. Subsequent stages receive only the paths allowed by the contract.
 
 ## Data replay, cutoff and parity
 
 ```sh
 set -eu
-MAIN=examples/fedot_pilot/finalist_benchmark.py
-CV=examples/fedot_pilot/cv_benchmark.py
-PINS=specs/008-diversity-aware-shortlisting/data
+MAIN=benchmarks/fedot_pilot/finalist_benchmark.py
+CV=benchmarks/fedot_pilot/cv_benchmark.py
+PINS=benchmarks/008-diversity-aware-shortlisting/data
 RUST_PILOT="$PWD/target/release/fedot_pilot"
 REHEARSAL_DIR=$(mktemp -d)
 RESERVE_ROOT=$(mktemp -d)
@@ -21,10 +21,10 @@ HOLDOUT_ROOT=$(mktemp -d)
 
 cargo test --locked -p irongolem-bench --bin fedot_pilot
 cargo build --locked --release -p irongolem-bench --bin fedot_pilot
-"$PILOT_PYTHON" -B examples/fedot_pilot/test_diversity_data.py --source-dir "$SOURCE_DIR"
-"$PILOT_PYTHON" -B examples/fedot_pilot/test_timed.py --process-fixtures \
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/test_diversity_data.py --source-dir "$SOURCE_DIR"
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/test_timed.py --process-fixtures \
   --rust-binary "$RUST_PILOT" --window-seconds 60 90
-"$PILOT_PYTHON" -B examples/fedot_pilot/test_finalist_confirmation.py \
+"$PILOT_PYTHON" -B benchmarks/fedot_pilot/test_finalist_confirmation.py \
   --rehearse --pins "$PINS" --output "$REHEARSAL_DIR" \
   --fedot-root "$FEDOT_ROOT" --golem-root "$GOLEM_ROOT"
 

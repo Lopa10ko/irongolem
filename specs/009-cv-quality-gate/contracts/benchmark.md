@@ -1,6 +1,6 @@
 # CV quality gate benchmark contract
 
-Extend `examples/fedot_pilot/finalist_benchmark.py` with the
+Extend `benchmarks/fedot_pilot/finalist_benchmark.py` with the
 `cv_quality_gate` suite profile, selected by the exact 009 source index
 passed to `--pins`. The CLI, split, supervisor, Rust driver and FEDOT
 worker must agree on the profile. Reuse the 007–008 command sequence.

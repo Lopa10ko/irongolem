@@ -7,7 +7,7 @@ subtree crossover and their combination. A change in one metric does
 not imply a change in the other.
 
 Use a fresh [Spec 022](../022-allocation-reuse/) release with the same
-[workload](spec.md#agreed-timing-protocol) and [runner](run.py) as 023.
+[workload](spec.md#agreed-timing-protocol) and [runner](../../benchmarks/023-structural-variation/run.py) as 023.
 For each workload check the median paired time ratio above one and
 median paired peak RSS saving above zero. Publish the distributions
 and unfavorable settings. Five matched seeds per setting give local

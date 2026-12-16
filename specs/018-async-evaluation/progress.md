@@ -12,8 +12,8 @@ parity checks. Its end-to-end search speed remains an open question.
 
 ## Comparison
 
-The [runner](../../crates/irongolem/examples/metal_eval/apple/overlap.rs)
-used the [017 inputs and CPU controls](../../crates/irongolem/examples/metal_eval/apple/benchmark.rs).
+The [runner](../../benchmarks/metal_eval/apple/overlap.rs)
+used the [017 inputs and CPU controls](../../benchmarks/metal_eval/apple/benchmark.rs).
 Each observation covered eight consecutive batches of 256 branching
 arithmetic graphs, each evaluated on 16,384 f32 input and target pairs.
 All arms repeated the same graph programs with separate request IDs.
@@ -34,9 +34,9 @@ rounds. Each produced 20,480 successful measured rows and zero failures.
 | Synchronous, 64 groups | 457,551 | 464,791 | 4.408 | 208 |
 | Asynchronous, 64 groups | 699,187 | 732,160 | 2.797 | 416 |
 
-The [raw run](data/apple-m3-pro.json) records every elapsed time, rate,
+The [raw run](../../benchmarks/018-async-evaluation/data/apple-m3-pro.json) records every elapsed time, rate,
 error, allocation, copy count and asynchronous command interval. The
-[standard-library audit](audit.py) reproduced all means and medians from
+[standard-library audit](../../benchmarks/018-async-evaluation/audit.py) reproduced all means and medians from
 `2,048 × 10⁹ / elapsed_ns` for the ten measured rounds per arm. The
 204,800 measured evaluations all met the CPU tolerance. The 40,960
 warm-up evaluations were checked separately. No observations were dropped.
@@ -94,7 +94,7 @@ in the result. The sample supports a local throughput comparison only.
   slot has half of one page-rounded budget. Under a 1 MiB cap the
   largest pair used 425,984 bytes. The cap excludes driver memory,
   compiled pipelines and host-side collections.
-- In the [hardware replay](data/verified.json), every group count matched
+- In the [hardware replay](../../benchmarks/018-async-evaluation/data/verified.json), every group count matched
   synchronous Metal exactly on the standard batch. The CPU check also
   covered reversed requests with changed operations, a seven-graph tail,
   513 samples and ordered subtraction. All IDs and node counts matched.
@@ -104,7 +104,7 @@ in the result. The sample supports a local throughput comparison only.
   two-buffer footprint. Empty work, overfill, a malformed second
   submission and an empty collection failed as expected. A valid
   pending batch survived a rejected submission. Overflow affected only
-  the offending graph. The [017 replay](data/017-replay.json) preserved
+  the offending graph. The [017 replay](../../benchmarks/018-async-evaluation/data/017-replay.json) preserved
   the original kernel and all four streaming results under 64 KiB.
 - Each asynchronous setting reproduced the seed 42 six-generation CPU
   search, including the ordered archive and survivors at all eight
@@ -136,8 +136,8 @@ record the measured executable, source hashes and host details. The
   fixtures passed. The 011 and 012 replays matched stored audits byte
   for byte. Holdouts stayed sealed. No timed AutoML searches were rerun.
 - Some local regression commands initially wrote scratch logs under
-  `examples/results/metal-kernel-optimization/`. The current checks are
-  collected under `examples/results/async-evaluation/`. The archived
+  `benchmarks/results/metal-kernel-optimization/`. The current checks are
+  collected under `benchmarks/results/async-evaluation/`. The archived
   017 measurements and hardware replay retained their original hashes.
 - The audit rejected five deliberately damaged copies covering a missing
   observation, excess allocation, wrong order, a broken timestamp and

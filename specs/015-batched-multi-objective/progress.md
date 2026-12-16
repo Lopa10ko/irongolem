@@ -3,14 +3,14 @@
 The working tree extends `48c83b4` with the local milestones through
 014. The main session implemented and tested this feature. The
 [quickstart](quickstart.md) reproduces the checks with Rust 1.85.0.
-The local logs (`examples/results/batched-multi-objective/`) include
+The local logs (`benchmarks/results/batched-multi-objective/`) include
 the initial failures, release example, workspace results and live checks.
 
 ## Spec 014 parity
 
 The clean GOLEM 0.5.0 checkout at
 `2ee6d82b9e4846598020e39d5f052bef2669a7e7` reproduced the
-[014 fixture](../014-native-multi-objective/data/reference.json) byte for
+[014 fixture](../../benchmarks/014-native-multi-objective/data/reference.json) byte for
 byte. Python 3.10.18 ran the reference. Its SHA-256 digest was
 `105df2b2ae7fea7f5d5fe7f8ec6f3f4ca05737dd9d67236b05a077d3fa80fb4e`.
 
