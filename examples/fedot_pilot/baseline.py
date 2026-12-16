@@ -486,9 +486,9 @@ def main():
     args = parser.parse_args()
     if args.branching_catalogue and not args.split_manifest:
         parser.error("--branching-catalogue requires --split-manifest")
-    if args.cv_folds and (not args.branching_catalogue or not 1 <= args.seed <= 10):
-        parser.error("--cv-folds requires the branching catalogue and seed 1 through 10")
-    from timed import Journal
+    if args.cv_folds and (not args.branching_catalogue or not 1 <= args.seed <= 50):
+        parser.error("--cv-folds requires the branching catalogue and a pinned seed")
+    from timed import Journal, finalist_driver_window
 
     journal = Journal.from_env("driver")
     if journal is not None and not args.cv_folds:
@@ -500,14 +500,20 @@ def main():
         try:
             catalogue = None
             catalogue_sha256 = None
+            window = None
             if args.branching_catalogue:
                 catalogue_bytes = args.branching_catalogue.read_bytes()
                 catalogue_sha256 = hashlib.sha256(catalogue_bytes).hexdigest()
                 if args.cv_folds:
                     from cv_data import CATALOGUE_SHA256
+                    from frozen_data import FrozenSplit
 
                     if catalogue_sha256 != CATALOGUE_SHA256:
                         raise ValueError("CV requires the pinned graph catalogue")
+                    manifest = FrozenSplit(args.split_manifest).manifest
+                    window = finalist_driver_window(journal, manifest, "golem", seed=args.seed)
+                    if window is None and args.seed > 10:
+                        raise ValueError("This CV profile requires a seed from 1 through 10")
                 catalogue = parse_catalogue(catalogue_bytes)
                 cv_options = {"cv_path": args.cv_folds} if args.cv_folds else {}
                 if journal is not None:
@@ -516,6 +522,8 @@ def main():
                                       args.split_manifest, branching=True, **cv_options)
             else:
                 evaluator = Evaluator(args.fedot_root, args.golem_root, Path(directory), args.split_manifest)
+            if window is not None:
+                evaluator.manifest.update(window=window, time_budget_ns=window["time_budget_ns"])
         except Exception as exc:
             if journal is not None:
                 journal.emit("end", reason="evaluator_startup_failed", interruption=error_message(exc))

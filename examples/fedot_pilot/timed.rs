@@ -1,5 +1,5 @@
 use std::cell::Cell;
-use std::fs::{File, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -114,7 +114,7 @@ impl Journal {
         Ok(seq)
     }
 
-    fn before_cutoff(&self, kind: &str, fields: Value) -> Result<(), String> {
+    pub(crate) fn before_cutoff(&self, kind: &str, fields: Value) -> Result<(), String> {
         let now = now_ns();
         if !self.cutoff.admits(now) {
             return Err(DEADLINE_REACHED.into());
@@ -125,6 +125,72 @@ impl Journal {
 
 pub fn timed_profile(manifest: &Value) -> bool {
     manifest["mode"] == "fixed_time"
+}
+
+pub fn finalist_profile(manifest: &Value) -> bool {
+    manifest["suite_profile"] == "finalist_confirmation"
+}
+
+fn finalist_budget(window: &Value, dataset: &Value, seed: u64) -> Option<u64> {
+    let trial = window["trial"]
+        .as_u64()
+        .filter(|trial| (1..=10).contains(trial))?;
+    let restart = window["restart"]
+        .as_u64()
+        .filter(|restart| (1..=5).contains(restart))?;
+    let budget = match window["arm"].as_str()? {
+        "confirmation" => TIME_BUDGET_NS,
+        "rust" if restart == 5 => 90_000_000_000,
+        "rust" => TIME_BUDGET_NS,
+        _ => return None,
+    };
+    (window.as_object()?.len() == 7
+        && matches!(dataset.as_str(), Some("uci-cmc" | "uci-deterding-vowel"))
+        && window["dataset"] == *dataset
+        && window["driver"] == "rust"
+        && window["seed"] == seed
+        && seed == 5 * (trial - 1) + restart
+        && window["time_budget_ns"].as_u64() == Some(budget))
+    .then_some(budget)
+}
+
+pub fn finalist_window(
+    journal: Option<&Journal>,
+    manifest: &Value,
+    seed: Option<u64>,
+) -> Result<Option<Value>, String> {
+    let mut inputs = Value::Null;
+    if journal.is_some() {
+        let directory = std::env::var_os("IRONGOLEM_TIMED_DIR").ok_or("Missing timed directory")?;
+        let path = PathBuf::from(directory).join("run-inputs.json");
+        match fs::read(path) {
+            Ok(bytes) => {
+                inputs = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    let window = inputs.get("window");
+    if !finalist_profile(manifest) || seed.is_none() {
+        return if window.is_none() {
+            Ok(None)
+        } else {
+            Err("Finalist window requires a timed finalist search".into())
+        };
+    }
+    let (Some(journal), Some(window), Some(seed)) = (journal, window, seed) else {
+        return Err("Finalist search requires an assigned timed window".into());
+    };
+    if !timed_profile(manifest)
+        || inputs["implementation"] != "rust"
+        || inputs["manifest"]["policy_sha256"] != manifest["policy_sha256"]
+        || finalist_budget(window, &manifest["dataset_id"], seed)
+            != Some(journal.cutoff.0 - journal.origin)
+    {
+        return Err("Finalist window differs from the driver or prepared split".into());
+    }
+    Ok(Some(window.clone()))
 }
 
 pub fn search(
@@ -271,6 +337,25 @@ mod tests {
         assert!(cutoff.includes(cutoff.0));
         assert!(!cutoff.includes(cutoff.0 + 1));
         assert!(cutoff.clamp(Duration::from_secs(120)).is_err());
+    }
+
+    #[test]
+    fn fifth_control_window_uses_the_paired_seed_and_continuous_90_seconds() {
+        let dataset = json!("uci-cmc");
+        let mut window = json!({"dataset": dataset, "arm": "rust", "trial": 10, "restart": 5,
+                                "driver": "rust", "seed": 50, "time_budget_ns": 90_000_000_000_u64});
+        assert_eq!(finalist_budget(&window, &dataset, 50), Some(90_000_000_000));
+        assert_eq!(finalist_budget(&window, &dataset, 49), None);
+        assert_eq!(
+            finalist_budget(&window, &json!("uci-deterding-vowel"), 50),
+            None
+        );
+        window["arm"] = json!("confirmation");
+        assert_eq!(finalist_budget(&window, &dataset, 50), None);
+        window["time_budget_ns"] = json!(TIME_BUDGET_NS);
+        assert_eq!(finalist_budget(&window, &dataset, 50), Some(TIME_BUDGET_NS));
+        window["driver"] = json!("golem");
+        assert_eq!(finalist_budget(&window, &dataset, 50), None);
     }
 
     #[test]

@@ -87,13 +87,17 @@ if __name__ == "__main__":
             protocol.flush()
 
         try:
-            from timed import Journal
+            from timed import Journal, finalist_driver_window
 
             journal = Journal.from_env("worker")
             if journal is not None and args.dag_parity:
                 raise ValueError("Parity must run outside the timed process")
             if args.branching and args.split_manifest is None:
                 raise ValueError("Branching evaluation requires a development manifest")
+            if args.cv_folds and not args.dag_parity:
+                from frozen_data import FrozenSplit
+
+                finalist_driver_window(journal, FrozenSplit(args.split_manifest).manifest, "rust")
             evaluator = Evaluator(args.fedot_root, args.golem_root, args.cache_path, args.split_manifest,
                                   branching=args.branching, cv_path=args.cv_folds, journal=journal)
             if args.distinct_rust_binary:
