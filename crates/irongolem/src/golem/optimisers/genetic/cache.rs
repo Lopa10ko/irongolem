@@ -3,6 +3,26 @@ use std::collections::{hash_map::Entry, HashMap, HashSet};
 use super::{EvaluationRequest, EvaluationResult};
 use crate::golem::dag::ConvertedGraph;
 
+/// Validate the entire reply before any result is applied or cached.
+pub(crate) fn align_results<T>(
+    requests: &[EvaluationRequest],
+    replies: Vec<T>,
+    id: impl Fn(&T) -> usize,
+) -> Result<Vec<T>, String> {
+    let error = "Expected exactly one result per missing request ID";
+    if replies.len() != requests.len() {
+        return Err(error.into());
+    }
+    if requests.iter().zip(&replies).all(|(r, v)| r.id == id(v)) {
+        return Ok(replies);
+    }
+    let mut by_id: HashMap<_, _> = replies.into_iter().map(|r| (id(&r), r)).collect();
+    requests
+        .iter()
+        .map(|r| by_id.remove(&r.id).ok_or_else(|| error.into()))
+        .collect()
+}
+
 /// One deterministic workload, shared across independent search restarts.
 ///
 /// Include every input that can change a score in the scope (e.g. data, folds,
@@ -35,14 +55,33 @@ use crate::golem::dag::ConvertedGraph;
 /// ```
 pub struct EvaluationCache<S, P = ()> {
     scope: S,
-    entries: HashMap<ConvertedGraph, Saved<P>>,
+    entries: GraphCache<(f64, P)>,
 }
 
-struct Saved<P> {
-    restart: u64,
-    id: usize,
-    fitness: f64,
-    payload: P,
+pub(crate) struct Saved<T> {
+    pub restart: u64,
+    pub id: usize,
+    pub value: T,
+}
+
+/// Shared by the scalar and vector paths. Callers validate scores before insertion.
+pub(crate) struct GraphCache<T>(HashMap<ConvertedGraph, Saved<T>>);
+
+impl<T> GraphCache<T> {
+    pub fn new() -> Self {
+        Self(HashMap::new())
+    }
+
+    pub fn insert(&mut self, graph: ConvertedGraph, restart: u64, id: usize, value: T) -> bool {
+        let Entry::Vacant(slot) = self.0.entry(graph) else {
+            return false;
+        };
+        slot.insert(Saved { restart, id, value });
+        true
+    }
+    pub fn lookup(&self, graph: &ConvertedGraph, restart: u64) -> Option<&Saved<T>> {
+        self.0.get(graph).filter(|saved| saved.restart < restart)
+    }
 }
 
 /// The current individual's result and the original evaluation's provenance.
@@ -57,7 +96,7 @@ impl<S: Eq, P> EvaluationCache<S, P> {
     pub fn new(scope: S) -> Self {
         Self {
             scope,
-            entries: HashMap::new(),
+            entries: GraphCache::new(),
         }
     }
 
@@ -87,16 +126,8 @@ impl<S: Eq, P> EvaluationCache<S, P> {
         if !fitness.is_finite() {
             return false;
         }
-        let Entry::Vacant(slot) = self.entries.entry(graph) else {
-            return false;
-        };
-        slot.insert(Saved {
-            restart,
-            id: result.id,
-            fitness,
-            payload,
-        });
-        true
+        self.entries
+            .insert(graph, restart, result.id, (fitness, payload))
     }
 
     pub fn lookup(
@@ -108,15 +139,15 @@ impl<S: Eq, P> EvaluationCache<S, P> {
         if scope != &self.scope {
             return None;
         }
-        let saved = self.entries.get(&request.graph)?;
-        (saved.restart < restart).then_some(CacheHit {
+        let saved = self.entries.lookup(&request.graph, restart)?;
+        Some(CacheHit {
             result: EvaluationResult {
                 id: request.id,
-                fitness: Ok(saved.fitness),
+                fitness: Ok(saved.value.0),
             },
             source_restart: saved.restart,
             source_id: saved.id,
-            payload: &saved.payload,
+            payload: &saved.value.1,
         })
     }
 }
@@ -149,18 +180,12 @@ impl<S: Eq> EvaluationCache<S> {
             results.push(hit.map(|hit| hit.result));
         }
         if !missing.is_empty() {
-            let replies = dispatch(&missing)?;
-            let count = replies.len();
-            let mut by_id: HashMap<_, _> = replies.into_iter().map(|r| (r.id, r)).collect();
-            if count != missing.len() || missing.iter().any(|r| !by_id.contains_key(&r.id)) {
-                return Err("Expected exactly one result per missing request ID".into());
-            }
-            for (slot, request) in results
+            let replies = align_results(&missing, dispatch(&missing)?, |row| row.id)?;
+            for (slot, (request, result)) in results
                 .iter_mut()
                 .filter(|slot| slot.is_none())
-                .zip(missing)
+                .zip(missing.into_iter().zip(replies))
             {
-                let result = by_id.remove(&request.id).expect("validated response");
                 self.insert(restart, request.graph, &result, ());
                 *slot = Some(result);
             }

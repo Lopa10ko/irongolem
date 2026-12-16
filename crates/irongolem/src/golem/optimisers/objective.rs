@@ -81,6 +81,10 @@ impl Objective {
         self.names.clone()
     }
 
+    pub(crate) fn metric_layout(&self) -> (&[String], usize) {
+        (&self.names, self.quality_count)
+    }
+
     pub fn quality_metrics(&self) -> Vec<String> {
         self.names[..self.quality_count].to_vec()
     }

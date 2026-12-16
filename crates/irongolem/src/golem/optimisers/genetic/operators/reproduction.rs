@@ -90,10 +90,13 @@ impl ReproductionController {
         evaluator: &EvaluationOperator,
         pop_size: Option<usize>,
     ) -> PopulationT {
+        evaluator(self.offspring(population, pop_size))
+    }
+
+    fn offspring(&self, population: PopulationT, pop_size: Option<usize>) -> PopulationT {
         let selected = self.selection.call(population, pop_size);
         let crossed = self.crossover.call(selected);
-        let mutated = self.mutation.call_population(crossed);
-        evaluator(mutated)
+        self.mutation.call_population(crossed)
     }
 
     pub fn reproduce(
@@ -101,6 +104,18 @@ impl ReproductionController {
         population: PopulationT,
         evaluator: &EvaluationOperator,
     ) -> Result<PopulationT, EvaluationAttemptsError> {
+        self.try_reproduce(population, &mut |rows| Ok(evaluator(rows)))?
+            .ok_or_else(|| EvaluationAttemptsError::new(
+                "Could not collect valid individuals for next population. Check objective, constraints and evo operators. Possibly they return too few valid individuals.",
+            ))
+    }
+
+    // Exhausting the attempts ends evolution normally. A dispatch error aborts it.
+    pub(crate) fn try_reproduce(
+        &self,
+        population: PopulationT,
+        evaluator: &mut impl FnMut(PopulationT) -> Result<PopulationT, EvaluationAttemptsError>,
+    ) -> Result<Option<PopulationT>, EvaluationAttemptsError> {
         let total_target_size = self.parameters.pop_size;
         let mut collected = super::operator::PopulationByUid::default();
 
@@ -111,7 +126,7 @@ impl ReproductionController {
             batch_size = batch_size.min(population.len());
 
             let partial_next_population =
-                self.reproduce_uncontrolled(population.clone(), evaluator, Some(batch_size));
+                evaluator(self.offspring(population.clone(), Some(batch_size)))?;
 
             if partial_next_population.len() >= MIN_POP_SIZE {
                 let valid_ratio = partial_next_population.len() as f64 / batch_size as f64;
@@ -128,21 +143,12 @@ impl ReproductionController {
                 total_target_size as f64 * self.parameters.required_valid_ratio;
             if collected.individuals.len() as f64 >= required_threshold {
                 collected.individuals.truncate(total_target_size);
-                return Ok(collected.individuals);
+                return Ok(Some(collected.individuals));
             }
         }
 
-        let helpful_msg = "Check objective, constraints and evo operators. \
-                           Possibly they return too few valid individuals.";
         let collected_len = collected.individuals.len();
         let minimum_threshold = total_target_size as f64 * self.minimum_valid_ratio;
-
-        if collected_len as f64 >= minimum_threshold {
-            return Ok(collected.individuals);
-        }
-
-        Err(EvaluationAttemptsError::new(format!(
-            "Could not collect valid individuals for next population. {helpful_msg}"
-        )))
+        Ok((collected_len as f64 >= minimum_threshold).then_some(collected.individuals))
     }
 }

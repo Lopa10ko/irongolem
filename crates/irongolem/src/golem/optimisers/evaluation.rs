@@ -14,6 +14,11 @@ use crate::golem::adapter::{DirectAdapter, OptimizationAdapter};
 use crate::golem::dag::{ConvertedGraph, GraphDelegate};
 use crate::golem::utilities::determine_n_jobs;
 
+mod batch;
+mod device;
+pub use batch::*;
+pub use device::*;
+
 /// A private, reusable worker pool for independent CPU objectives.
 pub struct CpuEvaluator(rayon::ThreadPool);
 

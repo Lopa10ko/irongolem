@@ -39,6 +39,17 @@ lineage. The example prints each distinct chain once. See
 [Spec 014](specs/014-native-multi-objective/quickstart.md) for the
 selection rules and the GOLEM 0.5.0 replay.
 
+To repeat the same six generations five times with two CPU workers,
+four graphs per batch and one shared evaluation cache, run
+
+```sh
+cargo run --locked --release -p irongolem --example multi_objective -- --batched
+```
+
+Each restart prints its request, submission and hit counts. Use
+[Spec 015](specs/015-batched-multi-objective/quickstart.md) to configure
+a different objective or supply a device backend.
+
 For independent restarts with a deterministic objective, see the
 [batch cache example](crates/irongolem/src/golem/optimisers/genetic/cache.rs)
 and [verification steps](specs/012-core-evaluation-cache/quickstart.md).

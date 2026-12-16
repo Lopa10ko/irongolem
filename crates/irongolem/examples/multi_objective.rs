@@ -1,11 +1,13 @@
 //! Evolve chains that approximate 2x² + 1 and inspect the error–size trade-off.
+//! Pass --batched to replay five restarts with a shared evaluation cache.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use irongolem::golem::optimisers::{
-    EvaluationAttemptsError, EvoGraphOptimizer, GPAlgorithmParameters, GraphGenerationParams,
-    GraphRequirements, Inheritance, MutationTypesEnum, Objective, ObjectiveEvaluate,
+    EvoGraphOptimizer, GPAlgorithmParameters, GraphGenerationParams, GraphRequirements,
+    Inheritance, MultiObjectiveCache, MultiObjectiveEvaluator, MutationTypesEnum, Objective,
+    ObjectiveEvaluate, PopulationT,
 };
 use irongolem::{Graph, GraphDelegate, LinkedGraphNode};
 
@@ -45,13 +47,7 @@ fn loss(graph: Arc<GraphDelegate>) -> Result<f64, &'static str> {
     Ok(error / 5.0)
 }
 
-fn main() -> Result<(), EvaluationAttemptsError> {
-    let objective = Objective::multi_objective(
-        HashMap::from([("loss".into(), "mean squared error".into())]),
-        HashMap::from([("complexity".into(), "node count".into())]),
-    )
-    .with_fallible_evaluator("loss", loss)
-    .with_evaluator("complexity", Arc::new(|graph| graph.length() as f64));
+fn optimizer(objective: &Objective) -> EvoGraphOptimizer {
     let initial = vec![
         chain(&["square"]),
         chain(&["double"]),
@@ -73,14 +69,40 @@ fn main() -> Result<(), EvaluationAttemptsError> {
     };
     let operators =
         GraphGenerationParams::new(["square", "double", "increment"].map(String::from).to_vec());
-    let mut optimizer = EvoGraphOptimizer::new(
+    EvoGraphOptimizer::new(
         objective.clone(),
         Some(initial),
         requirements,
         operators,
         params,
-    );
-    let front = optimizer.optimise_individuals(&ObjectiveEvaluate::new(objective))?;
+    )
+}
+
+fn replay(objective: &Objective) -> Result<PopulationT, Box<dyn std::error::Error>> {
+    let scope = ("2x² + 1", -2..=2, "f64");
+    let mut cache = MultiObjectiveCache::new(scope.clone(), objective)?;
+    let mut front = Vec::new();
+    for restart in 1..=5 {
+        let mut evaluator = MultiObjectiveEvaluator::cpu(objective, 2, 4)?
+            .with_cache(&mut cache, &scope, restart)?;
+        front = optimizer(objective).optimise_batched(&mut evaluator)?;
+        eprintln!("Restart {restart}  {:?}", evaluator.counts());
+    }
+    Ok(front)
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let objective = Objective::multi_objective(
+        HashMap::from([("loss".into(), "mean squared error".into())]),
+        HashMap::from([("complexity".into(), "node count".into())]),
+    )
+    .with_fallible_evaluator("loss", loss)
+    .with_evaluator("complexity", Arc::new(|graph| graph.length() as f64));
+    let front = if std::env::args().any(|arg| arg == "--batched") {
+        replay(&objective)?
+    } else {
+        optimizer(&objective).optimise_individuals(&ObjectiveEvaluate::new(objective))?
+    };
     // The archive distinguishes generations. Display each chain only once.
     let mut displayed = std::collections::HashSet::new();
     println!("   MSE   nodes   operations");
