@@ -1,7 +1,9 @@
 """Use the recorded 019–023 manifests in the relocated benchmark workspace."""
+from hashlib import sha256
 import json
 from pathlib import Path
 import shutil
+import subprocess
 
 HERE = Path(__file__).resolve().parent
 WORKSPACE = HERE / "019-search-profile/workspace"
@@ -49,3 +51,14 @@ def copy_workspace(dest):
         shutil.copytree(root / name, dest / name, ignore=exclude)
     for name, saved in CARGO_INPUTS.items():
         shutil.copyfile(WORKSPACE / saved, dest / name)
+
+    # The 022 diagnostic can copy a workspace that was already restored by 023.
+    history = "crates/irongolem/src/golem/optimisers/opt_history.rs"
+    expected = original_sources()[history]
+    if sha256((dest / history).read_bytes()).hexdigest() != expected:
+        subprocess.run(
+            ["git", "apply", "--no-index", "--reverse", str(WORKSPACE / "history.patch")],
+            cwd=dest, check=True,
+        )
+        if sha256((dest / history).read_bytes()).hexdigest() != expected:
+            raise ValueError(f"Unexpected source {history}")

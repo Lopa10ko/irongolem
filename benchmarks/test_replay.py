@@ -17,9 +17,12 @@ class ReplayTests(unittest.TestCase):
         cls.workspace = Path(temp.name)
         copy_workspace(cls.workspace)
 
-    def test_rebuild_uses_the_archived_cargo_inputs(self):
+    def test_rebuild_uses_the_archived_inputs(self):
         expected = original_sources()
-        for name in ("Cargo.toml", "Cargo.lock", "crates/irongolem/Cargo.toml", "benchmarks/Cargo.toml"):
+        for name in (
+            "Cargo.toml", "Cargo.lock", "crates/irongolem/Cargo.toml", "benchmarks/Cargo.toml",
+            "crates/irongolem/src/golem/optimisers/opt_history.rs",
+        ):
             with self.subTest(name=name):
                 self.assertEqual(sha256((self.workspace / name).read_bytes()).hexdigest(), expected[name])
         self.assertFalse((self.workspace / "benchmarks/results").exists())

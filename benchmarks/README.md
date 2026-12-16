@@ -23,7 +23,7 @@ cargo build --locked --release -p irongolem-bench --features search-profile --ex
 Keep local runs in `benchmarks/results/`. Git ignores new files there,
 so links to raw run logs in older reports work only where those logs exist.
 The numbered directories hold dataset manifests, fixtures and saved
-measurements. Use Python 3.10 or later to check all seven saved comparisons
+measurements. Use Git and Python 3.10 or later to check all seven saved comparisons
 from 017 through 023 without a GPU.
 
 ```sh
@@ -37,9 +37,10 @@ New runs record the current hashes.
 
 Historical builds for 019–023 use the [Cargo files](019-search-profile/workspace/)
 from the benchmark relocation at `233c841`. The helper restores those manifests
-and the 0.1.0 lockfile only in temporary workspaces. This keeps the original
-dependency versions and example targets available to the build scripts.
-Release builds use the current workspace files.
+and the 0.1.0 lockfile only in temporary workspaces. It also reverses the
+[history loader change](019-search-profile/workspace/history.patch) there
+and checks the resulting source against the SHA-256 recorded in 019.
+Release builds and library tests use the current sources.
 
 ## Core graph search
 
