@@ -316,17 +316,24 @@ pub(crate) fn change_node_operation(
     factory: &OptNodeFactory,
     rng: &GeneticRng,
 ) -> bool {
-    let mut indices: Vec<usize> = (0..graph.length()).collect();
-    rng.shuffle(&mut indices);
     let nodes = graph.nodes();
-    for idx in indices {
-        let node = &nodes[idx];
-        if let Some(new_node) = factory.exchange_node(node) {
-            graph.update_node(node, &new_node);
-            return true;
-        }
+    if let Some((i, new_node)) = choose_exchange(&nodes, factory, rng) {
+        graph.update_node(&nodes[i], &new_node);
+        return true;
     }
     false
+}
+
+pub(super) fn choose_exchange(
+    nodes: &[Arc<RwLock<LinkedGraphNode>>],
+    factory: &OptNodeFactory,
+    rng: &GeneticRng,
+) -> Option<(usize, Arc<RwLock<LinkedGraphNode>>)> {
+    let mut indices: Vec<_> = (0..nodes.len()).collect();
+    rng.shuffle(&mut indices);
+    indices
+        .into_iter()
+        .find_map(|i| factory.exchange_node(&nodes[i]).map(|new| (i, new)))
 }
 
 pub fn single_drop_mutation(

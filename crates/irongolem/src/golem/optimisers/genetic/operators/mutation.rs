@@ -1,9 +1,11 @@
 use std::sync::Arc;
 
-use super::base_mutations::{mutation_fn, MutationTypesEnum};
+use super::base_mutations::{choose_exchange, mutation_fn, MutationTypesEnum};
 use super::operator::{OperatorBase, PopulationT};
-use crate::golem::dag::same_candidate;
-use crate::golem::optimisers::genetic::params::{GPAlgorithmParameters, GraphGenerationParams};
+use crate::golem::dag::{same_candidate, GraphDelegate, IndexedDag};
+use crate::golem::optimisers::genetic::params::{
+    GPAlgorithmParameters, GraphGenerationParams, DEFAULT_VERIFIER,
+};
 use crate::golem::optimisers::genetic::GraphRequirements;
 use crate::golem::optimisers::history::Individual;
 
@@ -53,6 +55,22 @@ impl Mutation {
         self.mutate_individual(self.base.rng.random_choice(parents)?, 1.0)
     }
 
+    fn indexed_change(&self, parent: &GraphDelegate) -> Option<GraphDelegate> {
+        let dag = profile_step!(clone_ns, IndexedDag::read(parent.operator()))?;
+        let exchange = profile_step!(
+            change_ns,
+            choose_exchange(
+                dag.nodes(),
+                &self.graph_generation_params.node_factory,
+                &self.base.rng
+            )
+        );
+        // A custom verifier may edit even a candidate with no exchange.
+        let mut candidate = GraphDelegate::empty();
+        *candidate.operator_mut() = profile_step!(clone_ns, dag.materialize(exchange));
+        Some(candidate)
+    }
+
     fn mutate_individual(&self, individual: Individual, probability: f64) -> Option<Individual> {
         let rng = &self.base.rng;
         let mutation_type = rng
@@ -64,22 +82,29 @@ impl Mutation {
 
         let mutation_func = mutation_fn(mutation_type);
         for _ in 0..self.base.parameters.max_num_of_operator_attempts {
-            let new_graph = profile_step!(clone_ns, individual.graph.deep_clone());
-            let new_graph = profile_step!(
-                change_ns,
-                mutation_func(
-                    new_graph,
-                    &self.base.requirements,
-                    &self.graph_generation_params,
-                    &self.base.parameters,
-                    rng,
+            let indexed = if mutation_type == MutationTypesEnum::SingleChange {
+                self.indexed_change(&individual.graph)
+            } else {
+                None
+            };
+            let verifier = &self.graph_generation_params.verifier;
+            // A single exchange leaves the validated indexed topology intact.
+            let verified = indexed.is_some() && Arc::ptr_eq(verifier, &DEFAULT_VERIFIER);
+            let new_graph = indexed.unwrap_or_else(|| {
+                let copy = profile_step!(clone_ns, individual.graph.deep_clone());
+                profile_step!(
+                    change_ns,
+                    mutation_func(
+                        copy,
+                        &self.base.requirements,
+                        &self.graph_generation_params,
+                        &self.base.parameters,
+                        rng,
+                    )
                 )
-            );
+            });
 
-            if !profile_step!(
-                verify_ns,
-                (self.graph_generation_params.verifier)(&new_graph)
-            ) {
+            if !verified && !profile_step!(verify_ns, verifier(&new_graph)) {
                 continue;
             }
             if profile_step!(equality_ns, same_candidate(&new_graph, &individual.graph)) {

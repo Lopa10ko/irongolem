@@ -108,13 +108,19 @@ impl GraphGenerationParams {
     }
 }
 
+// Identity distinguishes the stateless built-in rules from user callbacks.
+pub(super) static DEFAULT_VERIFIER: std::sync::LazyLock<GraphVerifier> =
+    std::sync::LazyLock::new(|| {
+        Arc::new(|graph: &GraphDelegate| {
+            has_no_cycle(graph).is_ok()
+                && has_no_isolated_nodes(graph).is_ok()
+                && has_no_self_cycled_nodes(graph).is_ok()
+                && has_no_isolated_components(graph).is_ok()
+        })
+    });
+
 pub fn default_graph_verifier() -> GraphVerifier {
-    Arc::new(|graph: &GraphDelegate| {
-        has_no_cycle(graph).is_ok()
-            && has_no_isolated_nodes(graph).is_ok()
-            && has_no_self_cycled_nodes(graph).is_ok()
-            && has_no_isolated_components(graph).is_ok()
-    })
+    DEFAULT_VERIFIER.clone()
 }
 
 #[derive(Debug)]

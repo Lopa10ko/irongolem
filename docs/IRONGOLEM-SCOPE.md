@@ -74,6 +74,7 @@ capability also needs a Rust caller and focused tests.
 | [018 · Asynchronous evaluation](../specs/018-async-evaluation/spec.md) | Two in-flight batches per population, one aggregate Metal memory limit and a matched comparison with synchronous evaluation. |
 | [019 · Complete search profiles](../specs/019-search-profile/spec.md) | Complete search timing, memory, cache reuse, paired CPU and Metal controls, and a breakdown of offspring generation. |
 | [020 · Native graph equality](../specs/020-graph-equality/spec.md) | Exact structural comparison, live root lookup and separate measurements of the mutation and crossover changes. |
+| [021 · Indexed mutation](../specs/021-indexed-mutation/spec.md) | Private indexed topology for a single operation exchange, isolated candidates, custom verifier parity and paired time and memory measurements. |
 
 The [seven-way comparison](../specs/017-metal-kernel-optimization/progress.md)
 preserved CPU search decisions. On the M3 Pro the fastest GPU variant
@@ -91,8 +92,12 @@ The [four-build comparison](../specs/020-graph-equality/progress.md)
 found a 1.49× median paired speedup over a fresh 019 control with the
 same scores and search histories. In the final build, asynchronous Metal
 beat both CPU pools consistently in one of 12 settings with uncached
-work. CPU remains the default. The next candidate is the cost of copying
-a graph to change a single operation while keeping the parent isolated.
+work. CPU remains the default.
+
+[Indexed mutation](../specs/021-indexed-mutation/progress.md) preserved
+the 020 trajectories and cut median paired search time by 34.37%. Peak
+RSS increased on deeper graphs. The next measurement should separate
+temporary storage from the linked nodes and history kept after mutation.
 The remaining graph operators, tuning and Fedot.Industrial integration
 also need their own evidence.
 

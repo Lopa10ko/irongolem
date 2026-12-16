@@ -136,6 +136,16 @@ crossover with its probability set to zero.
 Use the [interactive comparison](specs/020-graph-equality/profile.html)
 to inspect a workload or [rebuild and audit the four versions](specs/020-graph-equality/quickstart.md).
 
+### Indexed single-operation mutation
+
+[Spec 021](specs/021-indexed-mutation/progress.md) builds a private
+candidate from indexed parent links and validates the topology in the
+same traversal. The public graph API stays unchanged. Median paired
+speedup was **1.52×** over a fresh final Spec 020 build. Median paired
+peak RSS rose by 48 KiB, reaching a 600 KiB increase for 512 individuals
+with 16–18 nodes. See the [interactive time and memory comparison](specs/021-indexed-mutation/profile.html)
+and [reproduction guide](specs/021-indexed-mutation/quickstart.md).
+
 ## Layout
 
 ```
