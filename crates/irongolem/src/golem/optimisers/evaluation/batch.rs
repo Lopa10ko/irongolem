@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use rayon::prelude::*;
@@ -43,14 +44,28 @@ pub struct MultiObjectiveCache<S> {
 
 impl<S> MultiObjectiveCache<S> {
     pub fn new(scope: S, objective: &Objective) -> Result<Self, String> {
+        Self::bounded(scope, objective, usize::MAX)
+    }
+
+    /// Keep the first successful graphs up to the entry limit without eviction.
+    /// Zero disables retention. The limit counts distinct keys, not bytes.
+    pub fn bounded(scope: S, objective: &Objective, limit: usize) -> Result<Self, String> {
         validate_layout(objective)?;
         let (names, quality_count) = objective.metric_layout();
         Ok(Self {
             scope,
             names: names.to_vec(),
             quality_count,
-            entries: GraphCache::new(),
+            entries: GraphCache::bounded(limit),
         })
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
 }
 
@@ -149,54 +164,64 @@ impl<'a> MultiObjectiveEvaluator<'a> {
         self.counts.inherited += inherited.len();
         let base = self.counts.requests;
         self.counts.requests += pending.len();
+        let mut remaining = pending.iter_mut().enumerate();
+        let capacity = self.limit.min(remaining.len());
+        let indexed = self.cache.is_some() || matches!(self.backend, Backend::External(_));
+        let mut fresh = Vec::with_capacity(capacity);
         let mut requests = Vec::new();
-        let mut fresh = Vec::with_capacity(pending.len());
-        for (i, ind) in pending.iter_mut().enumerate() {
-            ind.graph = Arc::new(adapter.restore_graph(ind.graph.clone()));
-            let id = base + i;
-            ind.metadata.insert("evaluation_id".into(), json!(id));
-            if self.cache.is_some() || matches!(self.backend, Backend::External(_)) {
-                let graph = ConvertedGraph::from_graph(ind.graph.as_ref())?;
-                if let Some(hit) = self
-                    .cache
-                    .as_ref()
-                    .and_then(|(entries, restart)| entries.lookup(&graph, *restart))
-                {
-                    ind.set_fitness(hit.value.clone());
-                    ind.metadata
-                        .insert("cache_source_restart".into(), json!(hit.restart));
-                    ind.metadata.insert("cache_source_id".into(), json!(hit.id));
-                    self.counts.hits += 1;
-                    continue;
+        let mut staged = HashMap::new();
+        loop {
+            for (i, ind) in remaining.by_ref() {
+                ind.graph = Arc::new(adapter.restore_graph(ind.graph.clone()));
+                let id = base + i;
+                ind.metadata.insert("evaluation_id".into(), json!(id));
+                if indexed {
+                    let graph = ConvertedGraph::from_graph(ind.graph.as_ref())?;
+                    if let Some(hit) = self
+                        .cache
+                        .as_ref()
+                        .and_then(|(entries, restart)| entries.lookup(&graph, *restart))
+                    {
+                        ind.set_fitness(hit.value.clone());
+                        ind.metadata
+                            .insert("cache_source_restart".into(), json!(hit.restart));
+                        ind.metadata.insert("cache_source_id".into(), json!(hit.id));
+                        self.counts.hits += 1;
+                        continue;
+                    }
+                    requests.push(EvaluationRequest { id, graph });
                 }
-                requests.push(EvaluationRequest { id, graph });
+                fresh.push(ind);
+                if fresh.len() == self.limit {
+                    break;
+                }
             }
-            fresh.push(ind);
-        }
-        let objective = self.objective;
-        for (index, chunk) in fresh.chunks_mut(self.limit).enumerate() {
+            if fresh.is_empty() {
+                break;
+            }
             if timer.is_time_limit_reached(None) {
                 return Err("Time limit reached before batch dispatch".into());
             }
             self.counts.batches += 1;
-            self.counts.submitted += chunk.len();
+            self.counts.submitted += fresh.len();
             match &mut self.backend {
-                Backend::Cpu(workers) => workers.0.install(|| {
-                    chunk.par_iter_mut().for_each(|ind| {
-                        ind.set_fitness(objective.evaluate(ind.graph.clone()));
-                    });
-                }),
+                Backend::Cpu(workers) => {
+                    let objective = self.objective;
+                    workers.0.install(|| {
+                        fresh.par_iter_mut().for_each(|ind| {
+                            ind.set_fitness(objective.evaluate(ind.graph.clone()));
+                        });
+                    })
+                }
                 Backend::External(dispatch) => {
-                    let start = index * self.limit;
-                    let requests = &requests[start..start + chunk.len()];
-                    let (metric_names, quality_count) = objective.metric_layout();
+                    let (metric_names, quality_count) = self.objective.metric_layout();
                     let replies = dispatch(MultiObjectiveBatch {
-                        requests,
+                        requests: &requests,
                         metric_names,
                         quality_count,
                     })?;
-                    let replies = align_results(requests, replies, |row| row.id)?;
-                    for (ind, reply) in chunk.iter_mut().zip(replies) {
+                    let replies = align_results(&requests, replies, |row| row.id)?;
+                    for (ind, reply) in fresh.iter_mut().zip(replies) {
                         if let Ok(row) = reply.fitness {
                             if row.len() != metric_names.len() {
                                 return Err(format!("Wrong metric count for request {}", reply.id));
@@ -206,13 +231,20 @@ impl<'a> MultiObjectiveEvaluator<'a> {
                     }
                 }
             }
-        }
-        // A later malformed chunk must not leave the earlier chunks in the cache.
-        if let Some((entries, restart)) = &mut self.cache {
-            for (request, ind) in requests.into_iter().zip(fresh) {
-                if ind.fitness.is_valid() {
-                    entries.insert(request.graph, *restart, request.id, ind.fitness.clone());
+            if let Some((entries, _)) = &self.cache {
+                for (request, ind) in requests.drain(..).zip(&fresh) {
+                    if ind.fitness.is_valid() && entries.can_stage(&request.graph, staged.len()) {
+                        staged.entry(request.graph).or_insert(request.id);
+                    }
                 }
+            }
+            requests.clear();
+            fresh.clear();
+        }
+        // Keep only keys and IDs until all chunks succeed. Rows own the scores.
+        if let Some((entries, restart)) = &mut self.cache {
+            for (graph, id) in staged {
+                entries.insert(graph, *restart, id, pending[id - base].fitness.clone());
             }
         }
         let count = pending.len();

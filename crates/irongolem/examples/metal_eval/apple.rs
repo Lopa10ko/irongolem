@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 
 mod benchmark;
+const GROUPS: [usize; 4] = [1, 4, 16, 64];
 
 pub fn run() -> Result<(), String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -18,12 +19,14 @@ pub fn run() -> Result<(), String> {
     }
     let [mode, device, registry_id, memory, limit] = args.as_slice() else {
         return Err(
-            "Supply --list or (--verify | --benchmark) --device ID --memory-bytes LIMIT".into(),
+            "Supply --list, --verify[-optimized] or --benchmark[-optimized] with --device ID --memory-bytes LIMIT".into(),
         );
     };
+    let optimized = mode.ends_with("-optimized");
+    let mode = mode.strip_suffix("-optimized").unwrap_or(mode);
     if device != "--device"
         || memory != "--memory-bytes"
-        || !matches!(mode.as_str(), "--verify" | "--benchmark")
+        || !matches!(mode, "--verify" | "--benchmark")
     {
         return Err("Expected (--verify | --benchmark) --device ID --memory-bytes LIMIT".into());
     }
@@ -32,13 +35,68 @@ pub fn run() -> Result<(), String> {
     let mut gpu = MetalEvaluator::new(id, limit)?;
     let checked = verify(&mut gpu, limit)?;
     let mut report = json!({"device":gpu.device(),"memory_limit":limit,"verification":checked});
+    let mut variants = Vec::new();
+    if optimized {
+        for groups in GROUPS {
+            let mut candidate = MetalEvaluator::optimized(id, limit, groups)?;
+            let mut checks = verify(&mut candidate, limit)?;
+            if mode == "--verify" {
+                checks["batch"] = benchmark::verify_batch(&mut candidate, Some(groups))?;
+                checks["stream"] = verify_stream(id, limit, groups)?;
+            }
+            report["optimized"][groups.to_string()] = checks;
+            variants.push(candidate);
+        }
+    }
     if mode == "--benchmark" {
-        report["benchmark"] = benchmark::measure(&mut gpu)?;
+        report["benchmark"] = benchmark::measure(&mut gpu, &mut variants)?;
     } else {
-        report["full_batch_check"] = benchmark::verify_batch(&mut gpu)?;
+        report["full_batch_check"] = benchmark::verify_batch(&mut gpu, None)?;
     }
     println!("{report}");
     Ok(())
+}
+
+fn verify_stream(id: u64, limit: u64, groups: usize) -> Result<Value, String> {
+    let budget = limit.min(65536);
+    let mut gpu = MetalEvaluator::optimized(id, budget, groups)?;
+    let names = objective().metric_names();
+    let chains = (1..=32)
+        .map(|size| {
+            graph(
+                size,
+                &vec!["negate"; size],
+                (1..size).map(|i| (i - 1, i)).collect(),
+            )
+        })
+        .collect::<Vec<_>>();
+    let mut samples = (0..262_146)
+        .map(|i| [(i % 9) as f32 * 0.25 - 1., 0.5])
+        .collect::<Vec<_>>();
+    samples.push([0., 64.]);
+    let data = RegressionData::new(samples)?;
+    let cpu = data.evaluate_cpu(&CpuEvaluator::new(2)?, batch(&chains, &names))?;
+    if gpu.evaluate(&data, batch(&chains, &names)).is_ok() || gpu.last_dispatch().is_some() {
+        return Err("Oversized single dispatch accepted".into());
+    }
+    let actual = gpu.evaluate_streaming(data.samples().chunks(65537), batch(&chains, &names))?;
+    let error = compare(&cpu, &actual)?;
+    let stats = gpu.last_dispatch().ok_or("Missing streaming stats")?;
+    if stats.allocated_bytes > budget || stats.tiles < 2 || stats.buffer_reuses + 1 != stats.tiles {
+        return Err(format!("Unexpected streaming allocation: {stats:?}"));
+    }
+    let bad = [[f32::NAN, 0.]];
+    if gpu
+        .evaluate_streaming([&data.samples()[..3], &bad[..]], batch(&chains, &names))
+        .is_ok()
+        || gpu.last_dispatch().is_some()
+    {
+        return Err("Incomplete stream produced scores".into());
+    }
+    Ok(
+        json!({"rows":data.samples().len(),"graphs":chains.len(),"max_abs_loss_error":error,
+        "late_failure_rejected":true,"memory_limit":budget,"stats":stats}),
+    )
 }
 
 fn graph(id: usize, ops: &[&str], edges: Vec<(usize, usize)>) -> EvaluationRequest {

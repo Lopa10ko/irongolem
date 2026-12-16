@@ -10,7 +10,15 @@ const SAMPLES: usize = 16_384;
 const GRAPHS: usize = 256;
 const WARMUPS: usize = 2;
 const ROUNDS: usize = 10;
-const BACKENDS: [&str; 3] = ["cpu_2", "cpu_8", "metal"];
+const BACKENDS: [&str; 7] = [
+    "cpu_2",
+    "cpu_8",
+    "metal",
+    "optimized_1",
+    "optimized_4",
+    "optimized_16",
+    "optimized_64",
+];
 
 // Four independent operation choices encoded by the eight bits of the ID.
 // The two branches share a primary node. Alternate the merge and chain depth.
@@ -47,8 +55,12 @@ fn dataset() -> Result<RegressionData, String> {
             .collect(),
     )
 }
+
 /// Check the full workload independently of the timed rounds.
-pub(super) fn verify_batch(gpu: &mut MetalEvaluator) -> Result<Value, String> {
+pub(super) fn verify_batch(
+    gpu: &mut MetalEvaluator,
+    groups: Option<usize>,
+) -> Result<Value, String> {
     let data = dataset()?;
     let inputs = requests();
     let names = objective().metric_names();
@@ -56,7 +68,12 @@ pub(super) fn verify_batch(gpu: &mut MetalEvaluator) -> Result<Value, String> {
     let actual = gpu.evaluate(&data, batch(&inputs, &names))?;
     let error = compare(&cpu, &actual)?;
     let stats = gpu.last_dispatch().ok_or("Missing full-batch dispatch")?;
-    let mut smaller = MetalEvaluator::new(gpu.device().registry_id, stats.allocated_bytes - 1)?;
+    let id = gpu.device().registry_id;
+    let limit = stats.allocated_bytes - 1;
+    let mut smaller = match groups {
+        Some(n) => MetalEvaluator::optimized(id, limit, n)?,
+        None => MetalEvaluator::new(id, limit)?,
+    };
     let rejection = smaller
         .evaluate(&data, batch(&inputs, &names))
         .err()
@@ -72,11 +89,14 @@ pub(super) fn verify_batch(gpu: &mut MetalEvaluator) -> Result<Value, String> {
     }
     Ok(
         json!({"checked":actual.len(),"max_abs_loss_error":error,"max_tolerance_fraction":max_fraction,
-        "allocated_bytes":stats.allocated_bytes,"one_byte_short_rejection":rejection}),
+        "allocated_bytes":stats.allocated_bytes,"scratch_bytes":stats.scratch_bytes,"one_byte_short_rejection":rejection}),
     )
 }
 
-pub(super) fn measure(gpu: &mut MetalEvaluator) -> Result<Value, String> {
+pub(super) fn measure(
+    gpu: &mut MetalEvaluator,
+    variants: &mut [MetalEvaluator],
+) -> Result<Value, String> {
     if cfg!(debug_assertions) {
         return Err("Run the benchmark in release mode".into());
     }
@@ -85,16 +105,18 @@ pub(super) fn measure(gpu: &mut MetalEvaluator) -> Result<Value, String> {
     let names = objective().metric_names();
     let pools = [CpuEvaluator::new(2)?, CpuEvaluator::new(8)?];
     let mut runs = Vec::new();
-    let mut rates = [Vec::new(), Vec::new(), Vec::new()];
+    let arms = 3 + variants.len();
+    let mut rates = vec![Vec::new(); arms];
     let mut reference = None;
     for round in 0..WARMUPS + ROUNDS {
-        for slot in 0..3 {
-            let which = (round + slot) % 3;
+        for slot in 0..arms {
+            let which = (round + slot) % arms;
             let timer = Instant::now();
             let request = batch(&inputs, &names);
             let results = match which {
                 0 | 1 => data.evaluate_cpu(&pools[which], request)?,
-                _ => gpu.evaluate(&data, request)?,
+                2 => gpu.evaluate(&data, request)?,
+                _ => variants[which - 3].evaluate(&data, request)?,
             };
             let elapsed = timer.elapsed().as_nanos() as u64;
             if results.len() != GRAPHS
@@ -124,8 +146,13 @@ pub(super) fn measure(gpu: &mut MetalEvaluator) -> Result<Value, String> {
                 "elapsed_ns":elapsed,"graphs_per_second":rate,"successful":results.len(),
                 "max_abs_loss_error":error
             });
-            if which == 2 {
-                let stats = gpu.last_dispatch().ok_or("Missing Metal dispatch")?;
+            if which >= 2 {
+                let selected = if which == 2 {
+                    &*gpu
+                } else {
+                    &variants[which - 3]
+                };
+                let stats = selected.last_dispatch().ok_or("Missing Metal dispatch")?;
                 if stats.gpu_ns == 0 {
                     return Err("GPU timestamps unavailable".into());
                 }

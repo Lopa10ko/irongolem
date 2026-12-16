@@ -392,3 +392,59 @@ fn extension_does_not_spend_a_generation_or_change_mutation_during_search() {
         assert!(history.final_choices().is_some());
     }
 }
+
+#[test]
+fn large_history_saves_shared_lineage_once() {
+    let parent = Arc::new(create_individual());
+    let mut history = OptHistory::new(None);
+    for _ in 0..64 {
+        let rows = (0..16)
+            .map(|_| {
+                create_individual().with_parent_operator(ParentOperator::new(
+                    "mutation",
+                    "change",
+                    vec![parent.clone()],
+                ))
+            })
+            .collect::<Vec<_>>();
+        history.add_to_archive_history(&rows[..1]);
+        history.add_to_history(rows, None, None);
+    }
+    let saved = history.save(None, false).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(value["individuals_pool"].as_array().unwrap().len(), 1025);
+    let loaded = OptHistory::load(&saved).unwrap();
+    assert_eq!(loaded.archive_history, history.archive_history);
+    assert_eq!(
+        loaded.generations[63].individuals[15].parents()[0].uid,
+        parent.uid
+    );
+    assert_eq!(
+        loaded.historical_fitness_multi(),
+        history.historical_fitness_multi()
+    );
+    assert_eq!(
+        OptHistory::load(&history.save(None, true).unwrap())
+            .unwrap()
+            .generations
+            .len(),
+        64
+    );
+}
+
+#[test]
+fn flat_history_keeps_metric_order_and_missing_values() {
+    let mut history = OptHistory::new(Some(ObjectiveInfo {
+        is_multi_objective: true,
+        metric_names: vec!["a".into(), "b".into()],
+    }));
+    let mut a = create_individual();
+    a.set_fitness(Fitness::Multi(MultiObjFitness::new(&[1., 2.], None)));
+    let mut b = create_individual();
+    b.set_fitness(Fitness::Multi(MultiObjFitness::new(&[3., 4.], None)));
+    history.add_to_history(vec![a, b], None, None);
+    history.add_to_history(vec![Individual::new(Arc::new(graph_first()))], None, None);
+    assert_eq!(history.all_historical_fitness(), [1., 3., 0., 2., 4., 0.]);
+    assert_eq!(history.all_historical_quality(1), [2., 4., 0.]);
+    assert!(history.all_historical_quality(2).is_empty());
+}

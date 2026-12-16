@@ -9,7 +9,8 @@ use metal_rs::{
 use serde::Serialize;
 
 use super::{
-    compile, required_bytes, MultiObjectiveBatch, MultiObjectiveResult, RegressionData, LANES,
+    compact, compile, layout_bytes, required_bytes, MultiObjectiveBatch, MultiObjectiveResult,
+    Programs, RegressionData, LANES,
 };
 
 #[derive(Debug, Serialize)]
@@ -35,7 +36,7 @@ pub fn devices() -> Vec<MetalDevice> {
 }
 
 /// GPU time is contained within submit_wait_ns. It must not be added twice.
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Serialize)]
 pub struct DispatchStats {
     pub allocated_bytes: u64,
     pub input_bytes: u64,
@@ -46,6 +47,9 @@ pub struct DispatchStats {
     pub submit_wait_ns: u64,
     pub gpu_ns: u64,
     pub readback_ns: u64,
+    pub scratch_bytes: u64,
+    pub tiles: usize,
+    pub buffer_reuses: usize,
 }
 
 /// Synchronous Metal regression. The cap covers all explicit GPU data buffers.
@@ -54,6 +58,9 @@ pub struct MetalEvaluator {
     device: Device,
     queue: CommandQueue,
     pipeline: ComputePipelineState,
+    groups: Option<usize>,
+    merge: Option<ComputePipelineState>,
+    buffer: Option<Buffer>,
     byte_limit: u64,
     stats: Option<DispatchStats>,
 }
@@ -65,6 +72,17 @@ pub(super) fn page_budget(limit: u64, page: u64) -> u64 {
 
 impl MetalEvaluator {
     pub fn new(registry_id: u64, byte_limit: u64) -> Result<Self, String> {
+        Self::build(registry_id, byte_limit, None)
+    }
+
+    /// Vectorized Metal kernel. Select 1, 4, 16 or 64 threadgroups per graph.
+    /// The buffer is retained until this evaluator grows or is dropped.
+    pub fn optimized(registry_id: u64, byte_limit: u64, groups: usize) -> Result<Self, String> {
+        layout_bytes(0, 0, 0, groups)?;
+        Self::build(registry_id, byte_limit, Some(groups))
+    }
+
+    fn build(registry_id: u64, byte_limit: u64, groups: Option<usize>) -> Result<Self, String> {
         if byte_limit == 0 {
             return Err("Metal byte limit must be positive".into());
         }
@@ -84,18 +102,34 @@ impl MetalEvaluator {
                 .ok_or_else(|| format!("Metal device {registry_id} unavailable"))?;
             let options = CompileOptions::new();
             options.set_fast_math_enabled(false);
-            let library =
-                device.new_library_with_source(include_str!("regression.metal"), &options)?;
-            let function = library.get_function("regression", None)?;
-            let pipeline = device.new_compute_pipeline_state_with_function(&function)?;
-            if pipeline.max_total_threads_per_threadgroup() < LANES as u64 {
-                return Err("Device cannot run a 256-thread reduction".into());
-            }
+            let source = match groups {
+                None => include_str!("regression.metal").to_owned(),
+                Some(n) => format!("#define GROUPS {n}\n{}", include_str!("vector.metal")),
+            };
+            let library = device.new_library_with_source(&source, &options)?;
+            let make_pipeline = |name| -> Result<_, String> {
+                let function = library.get_function(name, None)?;
+                let pipeline = device.new_compute_pipeline_state_with_function(&function)?;
+                let threads = if groups.is_some() { 64 } else { LANES as u64 };
+                if pipeline.max_total_threads_per_threadgroup() < threads {
+                    return Err(format!("Device cannot run a {threads}-thread reduction"));
+                }
+                Ok(pipeline)
+            };
+            let pipeline = make_pipeline("regression")?;
+            let merge = if groups.unwrap_or(1) > 1 {
+                Some(make_pipeline("merge_losses")?)
+            } else {
+                None
+            };
             let queue = device.new_command_queue();
             Ok(Self {
                 device,
                 queue,
                 pipeline,
+                groups,
+                merge,
+                buffer: None,
                 byte_limit,
                 stats: None,
             })
@@ -110,6 +144,85 @@ impl MetalEvaluator {
         self.stats
     }
 
+    /// Consume borrowed input/target blocks without materializing a full dataset.
+    /// Weight the GPU means by tile length in f64. Stats report peak allocation
+    /// and scratch space, plus total transfers and dispatch time across tiles.
+    pub fn evaluate_streaming<'s>(
+        &mut self,
+        blocks: impl IntoIterator<Item = &'s [[f32; 2]]>,
+        batch: MultiObjectiveBatch<'_>,
+    ) -> Result<Vec<MultiObjectiveResult>, String> {
+        self.stats = None;
+        if batch.requests.is_empty() {
+            return Ok(Vec::new());
+        }
+        let start = Instant::now();
+        let graphs = compact(&batch)?;
+        let fixed = layout_bytes(
+            batch.requests.len(),
+            graphs.nodes.len(),
+            0,
+            self.groups.unwrap_or(1),
+        )?;
+        let cap = self
+            .byte_limit
+            .min(self.device.max_buffer_length())
+            .min(u32::MAX as u64 * 4);
+        let tile_size = (cap.saturating_sub(fixed) / 8) as usize;
+        if tile_size == 0 {
+            return Err("Metal memory limit cannot fit the graphs and one sample".into());
+        }
+        let mut stats = DispatchStats {
+            pack_ns: start.elapsed().as_nanos() as u64,
+            ..Default::default()
+        };
+        let mut total = 0usize;
+        let mut sums = vec![0f64; batch.requests.len()];
+        for block in blocks {
+            for samples in block.chunks(tile_size) {
+                if samples.iter().flatten().any(|v| !v.is_finite()) {
+                    return Err("Expected finite input and target pairs".into());
+                }
+                total = total.checked_add(samples.len()).ok_or("Too many samples")?;
+                let ((), tile) = autoreleasepool(|| {
+                    self.dispatch(samples, &graphs, 0, |outputs| {
+                        for (sum, pair) in sums.iter_mut().zip(outputs.chunks_exact(2)) {
+                            *sum += f64::from(pair[0]) * samples.len() as f64;
+                        }
+                    })
+                })?;
+                stats.tiles += 1;
+                stats.buffer_reuses += tile.buffer_reuses;
+                stats.allocated_bytes = stats.allocated_bytes.max(tile.allocated_bytes);
+                stats.scratch_bytes = tile.scratch_bytes;
+                stats.input_bytes += tile.input_bytes;
+                stats.output_bytes += tile.output_bytes;
+                stats.allocation_ns += tile.allocation_ns;
+                stats.upload_ns += tile.upload_ns;
+                stats.submit_wait_ns += tile.submit_wait_ns;
+                stats.gpu_ns += tile.gpu_ns;
+                stats.readback_ns += tile.readback_ns;
+            }
+        }
+        if total == 0 {
+            return Err("Expected nonempty input and target pairs".into());
+        }
+        self.stats = Some(stats);
+        Ok(batch
+            .requests
+            .iter()
+            .zip(sums)
+            .map(|(r, sum)| MultiObjectiveResult {
+                id: r.id,
+                fitness: if sum.is_finite() {
+                    Ok(vec![sum / total as f64, r.graph.nodes.len() as f64])
+                } else {
+                    Err("Non-finite regression loss".into())
+                },
+            })
+            .collect())
+    }
+
     /// The caller can plug this method into MultiObjectiveEvaluator::external.
     pub fn evaluate(
         &mut self,
@@ -120,7 +233,36 @@ impl MetalEvaluator {
         if batch.requests.is_empty() {
             return Ok(Vec::new());
         }
-        autoreleasepool(|| self.dispatch(data, batch))
+        let clock = Instant::now();
+        let programs = if self.groups.is_some() {
+            compact(&batch)?
+        } else {
+            let packed = compile(&batch)?;
+            Programs {
+                nodes: packed.nodes,
+                node_offsets: packed.node_offsets,
+            }
+        };
+        let pack_ns = clock.elapsed().as_nanos() as u64;
+        let (rows, stats) = autoreleasepool(|| {
+            self.dispatch(&data.samples, &programs, pack_ns, |outputs| {
+                batch
+                    .requests
+                    .iter()
+                    .zip(outputs.chunks_exact(2))
+                    .map(|(r, pair)| MultiObjectiveResult {
+                        id: r.id,
+                        fitness: if pair[0].is_finite() {
+                            Ok(vec![f64::from(pair[0]), f64::from(pair[1])])
+                        } else {
+                            Err("Non-finite regression loss".into())
+                        },
+                    })
+                    .collect()
+            })
+        })?;
+        self.stats = Some(stats);
+        Ok(rows)
     }
 
     fn allocate(&self, bytes: u64) -> Result<Buffer, String> {
@@ -150,21 +292,29 @@ impl MetalEvaluator {
         Ok(buffer)
     }
 
-    fn dispatch(
+    fn dispatch<R>(
         &mut self,
-        data: &RegressionData,
-        batch: MultiObjectiveBatch<'_>,
-    ) -> Result<Vec<MultiObjectiveResult>, String> {
+        samples: &[[f32; 2]],
+        graphs: &Programs,
+        pack_ns: u64,
+        read: impl FnOnce(&[f32]) -> R,
+    ) -> Result<(R, DispatchStats), String> {
         let clock = Instant::now();
         let ns = || clock.elapsed().as_nanos() as u64;
-        let graphs = compile(&batch)?;
-        let count = graphs.ids.len();
-        let n = data.samples.len();
-        let bytes = required_bytes(count, graphs.nodes.len(), n)?;
+        let count = graphs.node_offsets.len() - 1;
+        let n = samples.len();
+        let groups = self.groups.unwrap_or(1);
+        let bytes = layout_bytes(count, graphs.nodes.len(), n, groups)?;
+        let scratch_bytes = bytes - required_bytes(count, graphs.nodes.len(), n)?;
         let output_bytes = count as u64 * 8;
-        let input_bytes = bytes - output_bytes;
-        let pack_ns = ns();
-        let buffer = self.allocate(bytes)?;
+        let input_bytes = bytes - output_bytes - scratch_bytes;
+        // Drop an undersized buffer before allocating its replacement.
+        let prior = self.buffer.take().filter(|buffer| buffer.length() >= bytes);
+        let buffer_reuses = usize::from(prior.is_some());
+        let buffer = match prior {
+            Some(b) => b,
+            None => self.allocate(bytes)?,
+        };
         let allocated_bytes = buffer.allocated_size();
         let allocated = ns();
         let ptr = buffer.contents().cast::<u32>();
@@ -178,18 +328,32 @@ impl MetalEvaluator {
             let ops = offsets.add(count + 1);
             ops.copy_from_nonoverlapping(graphs.nodes.as_ptr(), graphs.nodes.len());
             let pairs = ops.add(graphs.nodes.len()).cast::<[f32; 2]>();
-            pairs.copy_from_nonoverlapping(data.samples.as_ptr(), n);
+            pairs.copy_from_nonoverlapping(samples.as_ptr(), n);
         }
         let uploaded = ns();
         let command = self.queue.new_command_buffer();
         let encoder = command.new_compute_command_encoder();
         encoder.set_compute_pipeline_state(&self.pipeline);
         encoder.set_buffer(0, Some(&buffer), 0);
+        let threads = if self.groups.is_some() {
+            64
+        } else {
+            LANES as u64
+        };
         encoder.dispatch_thread_groups(
-            MTLSize::new(count as u64, 1, 1),
-            MTLSize::new(LANES as u64, 1, 1),
+            MTLSize::new(count as u64, groups as u64, 1),
+            MTLSize::new(threads, 1, 1),
         );
         encoder.end_encoding();
+        if let Some(merge) = &self.merge {
+            // Separate tracked encoders serialize partial writes and reduction.
+            let encoder = command.new_compute_command_encoder();
+            encoder.set_compute_pipeline_state(merge);
+            encoder.set_buffer(0, Some(&buffer), 0);
+            encoder
+                .dispatch_thread_groups(MTLSize::new(count as u64, 1, 1), MTLSize::new(64, 1, 1));
+            encoder.end_encoding();
+        }
         command.commit();
         command.wait_until_completed();
         if command.status() != MTLCommandBufferStatus::Completed {
@@ -210,33 +374,29 @@ impl MetalEvaluator {
                     .map_err(|e| e.to_string())?,
             )
         };
-        // SAFETY: one completed threadgroup wrote exactly two f32 values for
+        // SAFETY: the final completed pass wrote exactly two f32 values for
         // each graph. The shared buffer remains alive for the entire read.
         let outputs = unsafe {
             std::slice::from_raw_parts(ptr.add(input_bytes as usize / 4).cast::<f32>(), count * 2)
         };
-        let scores: Vec<_> = outputs.iter().copied().map(f64::from).collect();
-        let mut rows = batch.unpack(&graphs.ids, &scores)?;
-        for row in &mut rows {
-            if row
-                .fitness
-                .as_ref()
-                .is_ok_and(|values| !values[0].is_finite())
-            {
-                row.fitness = Err("Non-finite regression loss".into());
-            }
+        let rows = read(outputs);
+        if self.groups.is_some() {
+            self.buffer = Some(buffer);
         }
-        self.stats = Some(DispatchStats {
+        let stats = DispatchStats {
             allocated_bytes,
             input_bytes,
             output_bytes,
             pack_ns,
-            allocation_ns: allocated - pack_ns,
+            allocation_ns: allocated,
             upload_ns: uploaded - allocated,
             submit_wait_ns: completed - uploaded,
             gpu_ns: ((end - start) * 1e9).round() as u64,
             readback_ns: ns() - completed,
-        });
-        Ok(rows)
+            scratch_bytes,
+            tiles: 1,
+            buffer_reuses,
+        };
+        Ok((rows, stats))
     }
 }

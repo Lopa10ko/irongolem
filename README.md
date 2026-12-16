@@ -71,11 +71,20 @@ Rust CPU evaluation.
 target/release/examples/metal_eval --verify --device "$DEVICE" --memory-bytes 1048576
 ```
 
-The kernel evaluates arithmetic DAGs on input and target pairs. The
-[device guide](specs/016-metal-evaluation/quickstart.md) covers supported
-operations, memory accounting and the benchmark. In the
-[M3 Pro measurement](specs/016-metal-evaluation/progress.md) eight CPU
-workers gave the highest throughput. CPU evaluation remains the default.
+To compare the original kernel and 1, 4, 16 or 64 threadgroups per
+graph against the same two CPU pools, run the hardware check first.
+
+```sh
+runner=target/release/examples/metal_eval
+"$runner" --verify-optimized --device "$DEVICE" --memory-bytes 1048576 &&
+  "$runner" --benchmark-optimized --device "$DEVICE" --memory-bytes 1048576
+```
+
+The [M3 Pro comparison](specs/017-metal-kernel-optimization/progress.md)
+measured 256,758 median arithmetic graphs/s with 64 groups and 316,425
+with eight CPU workers. **CPU remains the default.** The
+[usage guide](specs/017-metal-kernel-optimization/quickstart.md) covers
+sample streaming, memory limits and bounded caching.
 
 ## Layout
 

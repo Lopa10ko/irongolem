@@ -70,12 +70,15 @@ capability also needs a Rust caller and focused tests.
 | [014 · Multi-objective search](../specs/014-native-multi-objective/spec.md) | Scored Pareto archives, SPEA2 survivor selection and a live GOLEM 0.5.0 reference generation. |
 | [015 · Batched multi-objective evaluation](../specs/015-batched-multi-objective/spec.md) | CPU batches, reusable score vectors across restarts, numeric graph buffers and a device callback checked against 014. |
 | [016 · Metal evaluation](../specs/016-metal-evaluation/spec.md) | Explicit device selection, capped buffers and measured arithmetic DAG evaluation against two CPU pools. |
+| [017 · GPU kernel optimization](../specs/017-metal-kernel-optimization/spec.md) | Vectorized arithmetic evaluation, multiple threadgroups per graph, streamed samples, bounded cache entries and smaller temporary graph buffers. |
 
-The [first Metal run](../specs/016-metal-evaluation/progress.md) preserved
-the CPU search decisions. Eight CPU workers were faster on this arithmetic
-workload even when comparing their full time to the GPU command alone.
-Keep CPU evaluation as the default. A follow-up can test how much time
-the kernel spends interpreting graph operations and reducing errors.
+The [seven-way comparison](../specs/017-metal-kernel-optimization/progress.md)
+preserved CPU search decisions. On the M3 Pro the fastest GPU variant
+more than doubled median throughput versus the original Metal kernel.
+Eight CPU workers still led when packing, transfers and synchronization
+were included. CPU evaluation remains the default. A useful next test
+would overlap preparation and GPU execution across independent batches
+while holding the total memory budget fixed.
 The remaining graph operators, tuning and Fedot.Industrial integration
 also need their own evidence.
 
@@ -93,9 +96,8 @@ changes once model fitting dominates.
 | FEDOT and Fedot.Industrial | Use the same datasets, splits, metric direction, model backends, hardware and resource budget. Report time to a predeclared quality target, quality after a fixed evaluation budget and after a fixed wall-clock budget, and fitting, conversion and search times. Keep the final test set outside the search. |
 | GPU | Record device, precision, seeds, batch and worker limits, memory and transfer costs. Verify execution on the selected device and attribute the result to the measured stage. Compare with a resource-matched reference where available. Report CPU-to-GPU gains separately from language and algorithm changes. |
 
-Start GPU work with batched candidate evaluation. The GPU feature will specify
-availability reporting, device and memory limits, and what happens when the
-requested backend cannot run. Port a graph or evolution kernel to the GPU when
+The optional Metal evaluator requires an explicit device and memory limit.
+An unavailable device returns an error. Port another graph or evolution kernel to the GPU when
 profiling and an equivalent-work comparison show an advantage for the target
 workload.
 

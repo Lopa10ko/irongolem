@@ -32,6 +32,10 @@ pub struct RegressionData {
 }
 
 impl RegressionData {
+    pub fn samples(&self) -> &[[f32; 2]] {
+        &self.samples
+    }
+
     pub fn new(samples: Vec<[f32; 2]>) -> Result<Self, String> {
         if samples.is_empty() || samples.iter().flatten().any(|v| !v.is_finite()) {
             return Err("Expected nonempty finite input and target pairs".into());
@@ -116,7 +120,7 @@ fn apply(dst: &mut [f32], a: &[f32; LANES], b: &[f32; LANES], f: impl Fn(f32, f3
     }
 }
 
-fn compile(batch: &MultiObjectiveBatch<'_>) -> Result<PackedGraphs, String> {
+fn validate_layout(batch: &MultiObjectiveBatch<'_>) -> Result<(), String> {
     if batch.quality_count != 1 || batch.metric_names != ["loss", "complexity"] {
         return Err("Expected loss and complexity in that order".into());
     }
@@ -127,15 +131,22 @@ fn compile(batch: &MultiObjectiveBatch<'_>) -> Result<PackedGraphs, String> {
     {
         return Err("Arithmetic graphs support at most 32 nodes".into());
     }
-    let mut graphs = batch.pack(|node| {
-        if !node.params.is_empty() {
-            return Err(format!("Unexpected parameters for {}", node.name));
-        }
-        OPS.iter()
-            .position(|&op| op == node.name)
-            .map(|i| i as u32)
-            .ok_or_else(|| format!("Unsupported operation {}", node.name))
-    })?;
+    Ok(())
+}
+
+fn opcode(node: &crate::golem::dag::ConvertedNode) -> Result<u32, String> {
+    if !node.params.is_empty() {
+        return Err(format!("Unexpected parameters for {}", node.name));
+    }
+    OPS.iter()
+        .position(|&op| op == node.name)
+        .map(|i| i as u32)
+        .ok_or_else(|| format!("Unsupported operation {}", node.name))
+}
+
+fn compile(batch: &MultiObjectiveBatch<'_>) -> Result<PackedGraphs, String> {
+    validate_layout(batch)?;
+    let mut graphs = batch.pack(opcode)?;
     for (nodes, edges) in graphs
         .node_offsets
         .windows(2)
@@ -143,25 +154,69 @@ fn compile(batch: &MultiObjectiveBatch<'_>) -> Result<PackedGraphs, String> {
     {
         let program = &mut graphs.nodes[nodes[0] as usize..nodes[1] as usize];
         let links = &graphs.edges[edges[0] as usize..edges[1] as usize];
-        order_instructions(program, links)?;
+        order_instructions(
+            program,
+            links.iter().map(|&[a, b]| (a as usize, b as usize)),
+        )?;
     }
     Ok(graphs)
 }
 
-// The packer checked edge bounds and acyclicity. Slot 0 holds the input.
+#[cfg(any(target_os = "macos", test))]
+struct Programs {
+    nodes: Vec<u32>,
+    node_offsets: Vec<u32>,
+}
+
+/// Compile directly from the ordered edges. IDs stay in the borrowed requests.
+#[cfg(any(target_os = "macos", test))]
+fn compact(batch: &MultiObjectiveBatch<'_>) -> Result<Programs, String> {
+    validate_layout(batch)?;
+    let count = batch.requests.iter().try_fold(0u32, |total, r| {
+        total
+            .checked_add(r.graph.nodes.len() as u32)
+            .ok_or("Too many instructions")
+    })?;
+    let mut nodes = Vec::with_capacity(count as usize);
+    let mut node_offsets = Vec::with_capacity(batch.requests.len() + 1);
+    node_offsets.push(0);
+    for r in batch.requests {
+        let start = nodes.len();
+        for node in &r.graph.nodes {
+            nodes.push(opcode(node)?);
+        }
+        order_instructions(&mut nodes[start..], r.graph.edges.iter().copied())?;
+        node_offsets.push(nodes.len() as u32);
+    }
+    Ok(Programs {
+        nodes,
+        node_offsets,
+    })
+}
+
+// Slot 0 holds the input. One output plus acyclicity implies connectivity.
 // Each subsequent word stores the opcode and two earlier slots in three bytes.
-fn order_instructions(ops: &mut [u32], edges: &[[u32; 2]]) -> Result<(), String> {
+fn order_instructions(
+    ops: &mut [u32],
+    edges: impl Iterator<Item = (usize, usize)>,
+) -> Result<(), String> {
     let n = ops.len();
     let mut parents = [[None; 2]; MAX_NODES];
     let mut root = [true; MAX_NODES];
-    for &[parent, child] in edges {
-        root[parent as usize] = false;
-        let row = &mut parents[child as usize];
+    for (parent, child) in edges {
+        if parent >= n || child >= n {
+            return Err("Invalid edge endpoint".into());
+        }
+        root[parent] = false;
+        let row = &mut parents[child];
+        if row.contains(&Some(parent)) {
+            return Err("Duplicate operand edge".into());
+        }
         let slot = row
             .iter_mut()
             .find(|p| p.is_none())
             .ok_or("Too many operands")?;
-        *slot = Some(parent as usize);
+        *slot = Some(parent);
     }
     if root[..n].iter().filter(|&&flag| flag).count() != 1 {
         return Err("Expected one output node".into());
@@ -185,9 +240,22 @@ fn order_instructions(ops: &mut [u32], edges: &[[u32; 2]]) -> Result<(), String>
 
 #[cfg(any(target_os = "macos", test))]
 fn required_bytes(graphs: usize, nodes: usize, samples: usize) -> Result<u64, String> {
+    layout_bytes(graphs, nodes, samples, 1)
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn layout_bytes(graphs: usize, nodes: usize, samples: usize, groups: usize) -> Result<u64, String> {
+    if !matches!(groups, 1 | 4 | 16 | 64) {
+        return Err("Expected 1, 4, 16 or 64 threadgroups per graph".into());
+    }
     // Two header words, graph offsets including the end, one word per node,
     // a pair per sample and two output words per graph.
-    let words = 3 + 3 * graphs as u128 + nodes as u128 + 2 * samples as u128;
+    let scratch = if groups == 1 {
+        0
+    } else {
+        groups as u128 * graphs as u128
+    };
+    let words = 3 + 3 * graphs as u128 + nodes as u128 + 2 * samples as u128 + scratch;
     if words > u32::MAX as u128 {
         return Err("Batch exceeds the 32-bit Metal address range".into());
     }
