@@ -1,49 +1,38 @@
 use std::collections::{hash_map::Entry, HashMap, HashSet};
 
-use rayon::prelude::*;
-use rayon::{ThreadPool, ThreadPoolBuilder};
-
 use super::{EvaluationRequest, EvaluationResult};
 use crate::golem::dag::ConvertedGraph;
-
-/// A private, reusable worker pool for independent CPU objectives.
-pub struct CpuEvaluator(ThreadPool);
-
-impl CpuEvaluator {
-    pub fn new(workers: usize) -> Result<Self, String> {
-        if workers == 0 {
-            return Err("A CPU evaluator needs at least one worker".into());
-        }
-        ThreadPoolBuilder::new()
-            .num_threads(workers)
-            .build()
-            .map(Self)
-            .map_err(|error| error.to_string())
-    }
-
-    /// Preserves request order even when objectives finish out of order.
-    pub fn evaluate(
-        &self,
-        requests: &[EvaluationRequest],
-        objective: impl Fn(&ConvertedGraph) -> Result<f64, String> + Sync,
-    ) -> Vec<EvaluationResult> {
-        self.0.install(|| {
-            requests
-                .par_iter()
-                .map(|request| EvaluationResult {
-                    id: request.id,
-                    fitness: objective(&request.graph),
-                })
-                .collect()
-        })
-    }
-}
 
 /// One deterministic workload, shared across independent search restarts.
 ///
 /// Include every input that can change a score in the scope (e.g. data, folds,
 /// objective, fit seed and trial). Start a new cache when any of them changes.
 /// Keys are exact ordered graphs. No graph canonicalization is assumed.
+///
+/// ```
+/// use irongolem::golem::dag::{ConvertedGraph, ConvertedNode};
+/// use irongolem::golem::optimisers::{CpuEvaluator, EvaluationCache, EvaluationRequest};
+/// # fn main() -> Result<(), String> {
+/// let workers = CpuEvaluator::new(2)?;
+/// let scope = ("node count", 1);
+/// let mut cache = EvaluationCache::new(scope);
+/// let mut request = EvaluationRequest {
+///     id: 12,
+///     graph: ConvertedGraph {
+///         nodes: vec![ConvertedNode { name: "a".into(), params: Default::default() }],
+///         edges: vec![],
+///     },
+/// };
+/// cache.evaluate_batch(&scope, 1, std::slice::from_ref(&request), |misses| {
+///     Ok(workers.evaluate(misses, |graph| Ok(graph.nodes.len() as f64)))
+/// })?;
+/// request.id = 3;
+/// let hit = cache.lookup(&scope, 2, &request).unwrap();
+/// assert_eq!((hit.source_id, hit.result.id), (12, 3));
+/// assert_eq!(hit.result.fitness, Ok(1.0));
+/// # Ok(())
+/// # }
+/// ```
 pub struct EvaluationCache<S, P = ()> {
     scope: S,
     entries: HashMap<ConvertedGraph, Saved<P>>,
@@ -82,13 +71,23 @@ impl<S: Eq, P> EvaluationCache<S, P> {
         result: &EvaluationResult,
         payload: P,
     ) -> bool {
+        scope == &self.scope && self.insert(restart, graph.clone(), result, payload)
+    }
+
+    fn insert(
+        &mut self,
+        restart: u64,
+        graph: ConvertedGraph,
+        result: &EvaluationResult,
+        payload: P,
+    ) -> bool {
         let Ok(fitness) = result.fitness else {
             return false;
         };
-        if scope != &self.scope || !fitness.is_finite() {
+        if !fitness.is_finite() {
             return false;
         }
-        let Entry::Vacant(slot) = self.entries.entry(graph.clone()) else {
+        let Entry::Vacant(slot) = self.entries.entry(graph) else {
             return false;
         };
         slot.insert(Saved {
@@ -156,12 +155,14 @@ impl<S: Eq> EvaluationCache<S> {
             if count != missing.len() || missing.iter().any(|r| !by_id.contains_key(&r.id)) {
                 return Err("Expected exactly one result per missing request ID".into());
             }
-            for (slot, request) in results.iter_mut().zip(requests) {
-                if slot.is_none() {
-                    let result = by_id.remove(&request.id).expect("validated response");
-                    self.record(scope, restart, &request.graph, &result, ());
-                    *slot = Some(result);
-                }
+            for (slot, request) in results
+                .iter_mut()
+                .filter(|slot| slot.is_none())
+                .zip(missing)
+            {
+                let result = by_id.remove(&request.id).expect("validated response");
+                self.insert(restart, request.graph, &result, ());
+                *slot = Some(result);
             }
         }
         Ok(results

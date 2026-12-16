@@ -54,6 +54,7 @@ pub fn keep_n_best_elitism(
 ) -> PopulationT {
     let target_len = new_population.len();
     let mut final_population = best_individuals;
+    final_population.truncate(target_len.saturating_sub(1));
     let mut new_unique: Vec<_> = new_population
         .into_iter()
         .filter(|ind| !final_population.iter().any(|b| b.uid == ind.uid))

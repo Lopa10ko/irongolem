@@ -9,6 +9,7 @@ pub mod params;
 pub mod rng;
 pub mod structure;
 
+pub use super::evaluation::CpuEvaluator;
 pub use bounded::{
     evaluate_sequential, optimise_bounded, optimise_bounded_distinct,
     optimise_bounded_distinct_observed, optimise_bounded_with, optimise_bounded_with_mutation,
@@ -16,7 +17,7 @@ pub use bounded::{
     EvaluationResult, GraphRejection, GraphSource, IndexedGraph, MutationProposal, RunReport,
     SearchConfig, StopReason,
 };
-pub use cache::{CacheHit, CpuEvaluator, EvaluationCache};
+pub use cache::{CacheHit, EvaluationCache};
 pub use constants::*;
 pub use gp_operators::*;
 pub use gp_optimizer::*;

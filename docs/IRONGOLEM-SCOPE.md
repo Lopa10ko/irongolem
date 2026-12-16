@@ -46,6 +46,35 @@ The prototype [deferred test list](../irongolem-tests/tests/unit/DEFERRED.md)
 describes current coverage. The full rewrite includes a decision for each deferred
 capability in a later feature specification.
 
+## Rewrite milestones and remaining work
+
+Use this table to resume development. A passing consumer experiment
+establishes behavior for its pinned workload. Each new general-purpose
+capability also needs a Rust caller and focused tests.
+
+| Spec | What carries forward |
+| --- | --- |
+| [001 · Core graph search](../specs/001-core-graph-search/spec.md) | Checked graph conversion, bounded optimization, history, evaluation IDs and failures. |
+| [002 · Classification](../specs/002-fedot-classification-pilot/spec.md) | Rust generates graphs. A pinned FEDOT process fits and scores them. |
+| [003 · Branching graphs](../specs/003-fedot-graph-benchmark/spec.md) | Shared ancestors, aligned rows and direct DAG fitting parity. |
+| [004 · Cross-validation](../specs/004-cv-winner-selection/spec.md) | Fold membership, pooled predictions and physical fit counts. |
+| [005 · Search policy](../specs/005-rust-search-policy/spec.md) | Distinct indexed graph search, lineage and finite catalogue exhaustion. |
+| [006 · Fixed time](../specs/006-fixed-time-benchmark/spec.md) | Admission, completion, deadlines and partial batch handling. |
+| [007 · Confirmation](../specs/007-finalist-confirmation/spec.md) | Five independent restarts, reserve scoring and a joint freeze. |
+| [008 · Diversity](../specs/008-diversity-aware-shortlisting/spec.md) | Distinguish graph coverage from prediction coverage on grouped data. |
+| [009 · CV gate](../specs/009-cv-quality-gate/spec.md) | Compare selection rules on shared fits using the declared 0.010 margin. |
+| [010 · Blocked promotions](../specs/010-blocked-promotions/spec.md) | One-slot substitution and reserve-only reporting under a permanent seal. |
+| [011 · Restart reuse](../specs/011-cross-restart-cache/spec.md) | Earlier fresh evaluations, exact fold payloads and physical work accounting. |
+| [012 · Library evaluation](../specs/012-core-evaluation-cache/spec.md) | Workload isolation, batch dispatch, reusable CPU workers and a second development split. |
+| [013 · Native evolution](../specs/013-native-evolution/spec.md) | Generation accounting, reproducible population ordering, inheritance and elitism. |
+
+The next step for native search is to check multi-objective selection and
+the Pareto front through the public optimizer. Include competing and equal
+objectives, failed evaluations, archive limits and a deterministic reference
+trace. Keep the CPU batch interface usable for future GPU evaluators.
+GPU throughput, the rest of the operator set, tuning, and Fedot.Industrial
+integration still need their own evidence.
+
 ## Performance and search quality
 
 Use the existing [custom-graph example](../examples/README.md) to start the

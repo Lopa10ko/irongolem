@@ -3,12 +3,11 @@ use std::sync::Arc;
 use super::constants::MAX_GRAPH_GEN_ATTEMPTS;
 use super::operators::crossover::Crossover;
 use super::operators::elitism::Elitism;
-use super::operators::mutation::{Mutation, MutationResult, MutationTarget};
+use super::operators::mutation::Mutation;
 use super::operators::reproduction::{EvaluationAttemptsError, ReproductionController};
 use super::operators::selection::Selection;
 use super::operators::{EvaluationOperator, PopulationT};
 use super::params::{GPAlgorithmParameters, GraphGenerationParams, GraphRequirements};
-use super::rng::random_choice;
 use crate::golem::dag::{Graph, GraphDelegate};
 use crate::golem::optimisers::evaluation::ObjectiveFn;
 use crate::golem::optimisers::history::Individual;
@@ -19,7 +18,6 @@ use crate::golem::optimisers::populational_optimizer::PopulationalOptimizer;
 
 pub struct EvoGraphOptimizer {
     pub populational: PopulationalOptimizer,
-    mutation: Mutation,
     elitism: Elitism,
     reproducer: ReproductionController,
     initial_individuals: Vec<Individual>,
@@ -66,9 +64,9 @@ impl EvoGraphOptimizer {
         let elitism = Elitism::new(graph_optimizer_params.clone(), requirements.clone());
         let reproducer = ReproductionController::new(
             graph_optimizer_params.clone(),
-            selection.clone(),
-            mutation.clone(),
-            crossover.clone(),
+            selection,
+            mutation,
+            crossover,
         );
 
         let populational = PopulationalOptimizer::new(
@@ -89,7 +87,6 @@ impl EvoGraphOptimizer {
 
         Self {
             populational,
-            mutation,
             elitism,
             reproducer,
             initial_individuals,
@@ -149,14 +146,9 @@ impl EvoGraphOptimizer {
 
         let pop_size = self.populational.base.graph_optimizer_params.pop_size;
         if self.initial_individuals.len() < pop_size {
-            if let Some(pop) = self.populational.population.clone() {
-                let extended = self.extend_population(&pop, pop_size);
-                let evaluated = evaluator(extended);
-                self.populational.update_population(
-                    evaluated,
-                    Some("extended_initial_assumptions"),
-                    None,
-                );
+            if let Some(pop) = &self.populational.population {
+                let extended = self.extend_population(pop, pop_size);
+                self.populational.record_extension(evaluator(extended));
             }
         }
         Ok(())
@@ -170,26 +162,18 @@ impl EvoGraphOptimizer {
             .verifier
             .clone();
         let mut extended = pop.clone();
-        let mut pop_graph_ids: Vec<String> = extended
-            .iter()
-            .map(|i| i.graph.as_ref().descriptive_id())
-            .collect();
+        let mut graph_ids: std::collections::HashSet<_> =
+            pop.iter().map(|i| i.graph.descriptive_id()).collect();
 
         for _ in 0..MAX_GRAPH_GEN_ATTEMPTS {
-            if extended.len() >= target {
+            if extended.len() >= target || pop.is_empty() {
                 break;
             }
-            let Some(parent) = random_choice(pop) else {
-                break;
-            };
-            if let MutationResult::Individual(Some(new_ind)) = self
-                .mutation
-                .call(MutationTarget::Individual(parent.clone()))
-            {
-                let desc = new_ind.graph.as_ref().descriptive_id();
-                if !pop_graph_ids.contains(&desc) && verifier(&new_ind.graph) {
-                    pop_graph_ids.push(desc);
-                    extended.push(new_ind);
+            if let Some(offspring) = self.reproducer.mutation.mutate_for_extension(pop) {
+                let id = offspring.graph.descriptive_id();
+                if !graph_ids.contains(&id) && verifier(&offspring.graph) {
+                    graph_ids.insert(id);
+                    extended.push(offspring);
                 }
             }
         }
@@ -200,13 +184,15 @@ impl EvoGraphOptimizer {
         &self,
         evaluator: &EvaluationOperator,
     ) -> Result<PopulationT, EvaluationAttemptsError> {
-        let population = self
-            .populational
-            .population
-            .as_ref()
-            .cloned()
-            .unwrap_or_default();
-        let new_population = self.reproducer.reproduce(population, evaluator)?;
+        let parents = self.populational.population.as_deref().unwrap_or_default();
+        let offspring = self.reproducer.reproduce(parents.to_vec(), evaluator)?;
+        let params = &self.reproducer.parameters;
+        let new_population = params.inheritance.select(
+            parents,
+            offspring,
+            params.pop_size,
+            &self.reproducer.selection,
+        );
         let best = self.populational.best_individuals();
         Ok(self.elitism.call(best, new_population))
     }

@@ -87,6 +87,10 @@ impl Crossover {
             let mut second_object = ind_second.graph.deep_clone();
             crossover_func(&mut first_object, &mut second_object, max_depth, rng);
 
+            if first_object == *ind_first.graph && second_object == *ind_second.graph {
+                continue;
+            }
+
             let are_correct = (self.graph_generation_params.verifier)(&first_object)
                 && (self.graph_generation_params.verifier)(&second_object);
             if are_correct {

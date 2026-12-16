@@ -790,6 +790,14 @@ fn malformed_dispatch_does_not_seed_the_cache() {
         graph: graph_named(id),
     });
     let mut cache = EvaluationCache::new(1);
+    let duplicate = [requests[0].clone(), requests[0].clone()];
+    assert!(cache
+        .evaluate_batch(&1, 1, &duplicate, |_| panic!())
+        .is_err());
+    assert!(cache
+        .evaluate_batch(&1, 1, &[], |_| panic!())
+        .unwrap()
+        .is_empty());
     for ids in [vec![0], vec![0, 0], vec![0, 2]] {
         assert!(cache
             .evaluate_batch(&1, 1, &requests, |_| Ok(ids

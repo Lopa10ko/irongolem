@@ -135,3 +135,78 @@ fn test_pop_size_progression() {
         reproducer.parameters.pop_size = pop_size_progress.next(&pop);
     }
 }
+
+#[test]
+fn reproduction_retains_evaluator_order_when_truncating() {
+    use std::sync::Arc;
+    let reproducer = reproducer_fixture();
+    let population = get_rand_population(reproducer.parameters.pop_size);
+    let supplied = get_rand_population(reproducer.parameters.pop_size + 1);
+    let mut expected = supplied.clone();
+    expected.pop();
+    let evaluator: irongolem::golem::optimisers::genetic::EvaluationOperator =
+        Arc::new(move |_| supplied.clone());
+    assert_eq!(
+        reproducer.reproduce(population, &evaluator).unwrap(),
+        expected
+    );
+}
+
+#[test]
+fn seeded_reproduction_preserves_the_ordered_graph_trace() {
+    use irongolem::golem::dag::ConvertedGraph;
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    let trace = || {
+        let reproducer = reproducer_fixture();
+        let evaluator = mock_evaluator(0.5);
+        let mut population = get_rand_population(reproducer.parameters.pop_size);
+        (0..5)
+            .map(|_| {
+                population = reproducer
+                    .reproduce(std::mem::take(&mut population), &evaluator)
+                    .unwrap();
+                population
+                    .iter()
+                    .map(|i| ConvertedGraph::from_graph(i.graph.as_ref()).unwrap())
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>()
+    };
+    let expected = trace();
+    assert_eq!(expected, trace());
+    let mut digest = DefaultHasher::new();
+    expected.hash(&mut digest);
+    println!("Ordered graph trace {:016x}", digest.finish());
+}
+
+#[test]
+fn default_depth_allows_addition_to_a_five_layer_graph() {
+    use irongolem::golem::optimisers::genetic::{
+        single_add_mutation, GPAlgorithmParameters, GeneticRng, GraphGenerationParams,
+        GraphRequirements,
+    };
+    use irongolem::{Graph, GraphDelegate, LinkedGraphNode};
+    let mut node = LinkedGraphNode::from_name("a");
+    for _ in 1..5 {
+        node = LinkedGraphNode::with_parents("a", vec![node]);
+    }
+    let graph = GraphDelegate::new(node);
+    assert_eq!(graph.depth(), 5);
+    let params = GPAlgorithmParameters::default();
+    let gen = GraphGenerationParams::new(vec!["b".into()]);
+    let mut limits = GraphRequirements::default();
+    let add = |requirements: &GraphRequirements| {
+        single_add_mutation(
+            graph.deep_clone(),
+            requirements,
+            &gen,
+            &params,
+            &GeneticRng::seeded(42),
+        )
+    };
+    assert_eq!(add(&limits).length(), 6);
+    assert_eq!(limits.max_depth, 10);
+    limits.max_depth = 5;
+    assert_eq!(add(&limits), graph);
+}
