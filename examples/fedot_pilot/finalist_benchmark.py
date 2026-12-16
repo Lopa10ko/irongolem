@@ -11,6 +11,7 @@ from cv_benchmark import cv_workload, fold_manifest, timed_environment, validate
 from cv_data import (
     BLOCKED_PROMOTIONS_DATASETS, BLOCKED_PROMOTIONS_MODE, GATED_COHORTS, GATED_MODES,
     CATALOGUE_SHA256, DIVERSITY_DATASETS, DIVERSITY_MODE, FINALIST_DATASETS, FINALIST_MODE, FINALIST_PIN_DIR,
+    CROSS_RESTART_ARMS, CROSS_RESTART_DATASETS, CROSS_RESTART_MODE,
     QUALITY_GATE_DATASETS, QUALITY_GATE_MODE,
     cv_folds, load_pins, read_policy,
 )
@@ -34,6 +35,8 @@ def search_plan(through=10, *, datasets=FINALIST_DATASETS):
     arms = (common_block(datasets),)
     if datasets not in GATED_COHORTS:
         arms += ("rust", "golem")
+    if datasets == CROSS_RESTART_DATASETS:
+        arms, through = CROSS_RESTART_ARMS, min(through, 1)
     for trial in range(1, through+1):
         for dataset_index, dataset in enumerate(datasets):
             rotation = (trial-1+dataset_index) % len(arms)
@@ -45,11 +48,15 @@ def search_plan(through=10, *, datasets=FINALIST_DATASETS):
 
 def confirmation_keys(through, datasets):
     keys = []
+    if datasets == CROSS_RESTART_DATASETS:
+        through = min(through, 1)
     for trial in range(1, through+1):
         for index, dataset in enumerate(datasets):
             arms = (None,)
             if datasets == DIVERSITY_DATASETS:
                 arms = CONFIRMATION_ARMS[::-1] if (trial-1+index) % 2 else CONFIRMATION_ARMS
+            elif datasets == CROSS_RESTART_DATASETS:
+                arms = CROSS_RESTART_ARMS[::-1] if index % 2 else CROSS_RESTART_ARMS
             keys.extend((dataset, trial, arm) for arm in arms)
     return keys
 
@@ -77,7 +84,8 @@ class Suite:
         self.diversity = self.pin["mode"] == DIVERSITY_MODE
         self.quality_gate = self.pin["mode"] in GATED_MODES
         cohorts = {FINALIST_MODE: FINALIST_DATASETS, DIVERSITY_MODE: DIVERSITY_DATASETS,
-                   QUALITY_GATE_MODE: QUALITY_GATE_DATASETS, BLOCKED_PROMOTIONS_MODE: BLOCKED_PROMOTIONS_DATASETS}
+                   QUALITY_GATE_MODE: QUALITY_GATE_DATASETS, BLOCKED_PROMOTIONS_MODE: BLOCKED_PROMOTIONS_DATASETS,
+                   CROSS_RESTART_MODE: CROSS_RESTART_DATASETS}
         require(self.datasets == cohorts.get(self.pin["mode"]) == tuple(self.pin["datasets"]),
                 "The active policy or source pins are not the finalist benchmark")
         self.catalogue_path = self.path / "graph-catalogue.json"
@@ -102,6 +110,21 @@ class Suite:
     @property
     def blocked_promotions(self):
         return self.datasets == BLOCKED_PROMOTIONS_DATASETS
+
+    @property
+    def cross_restart(self):
+        return self.datasets == CROSS_RESTART_DATASETS
+
+    @property
+    def sealed_holdouts(self):
+        return self.blocked_promotions or self.cross_restart
+
+    @property
+    def last_trial(self):
+        return 1 if self.cross_restart else 10
+
+    def confirmation_search_arm(self, arm):
+        return arm if self.cross_restart else common_block(self.datasets)
 
     @contextmanager
     def lock(self):
@@ -135,7 +158,7 @@ class Suite:
                     f"Benchmark artifact changed: {name}")
 
     def search_inputs(self, dataset, trial, entries, arm=None):
-        selected = phase_trials(entries, dataset, trial, common_block(self.datasets))
+        selected = phase_trials(entries, dataset, trial, self.confirmation_search_arm(arm))
         require(len(selected) == 5, "Missing trials for the confirmation shortlist")
         rows = [fold["score_rows"] for fold in self.folds[dataset]]
         order = confirmation.fold_order(rows)
@@ -148,7 +171,8 @@ class Suite:
         if arm is not None or self.quality_gate:
             inputs["identity"] = {"dataset": dataset, "trial": trial, "arm": arm or "shared",
                                   "shared_sha256": timed.sha(json_bytes(inputs))}
-            inputs["arm"] = BLOCKED_PROMOTIONS_MODE if self.blocked_promotions else arm or "diversity"
+            inputs["arm"] = (BLOCKED_PROMOTIONS_MODE if self.blocked_promotions else
+                             "diversity" if self.cross_restart else arm or "diversity")
         return inputs
 
     def verify_search_audit(self, through):
@@ -168,11 +192,11 @@ class Suite:
 
     def verify_shortlists(self):
         receipt, receipt_sha = verify_receipt(self.path / SHORTLIST_RECEIPT)
-        search = self.verify_search_audit(10)
+        search = self.verify_search_audit(self.last_trial)
         require(receipt["policy_sha256"] == self.policy_sha and receipt["starters"] == self.starters
-                and receipt["search_audit_sha256"] == digest(self.audit_path("search", 10)),
+                and receipt["search_audit_sha256"] == digest(self.audit_path("search", self.last_trial)),
                 "Shortlist receipt differs from the completed search audit")
-        keys = confirmation_keys(10, self.datasets)
+        keys = confirmation_keys(self.last_trial, self.datasets)
         require(set(receipt["shortlists"]) == {str_key(*key) for key in keys},
                 "Both datasets require all frozen shortlist outcomes")
         shortlists = {}
@@ -187,7 +211,7 @@ class Suite:
                     "Shortlist charge differs from its allocated time")
             self.verify_files({str((directory / name).relative_to(self.path)): sha
                                for name, sha in short["journal"]["files"].items()})
-            if self.blocked_promotions:
+            if self.sealed_holdouts:
                 replay = confirmation.shortlist_record(directory, confirmation.shortlist_from_inputs(expected))
                 require(short == replay | {"identity": expected["identity"]}, "Frozen shortlist disagrees with replay")
             require(short["timing"]["origin_ns"] >= search["windows"][-1]["finished_ns"],
@@ -230,6 +254,10 @@ def verify_run_runtime(suite, window, run):
     if window["trial"] == 1:
         require(run["timed"]["valid"] and (run["timed"]["ready"] or run["stop_reason"] == "deadline"),
                 f"{dataset} trial 1 search failed the cutoff gate")
+    if suite.cross_restart:
+        require(run["timed"]["ready"] and run["timed"]["valid"]
+                and run["stop_reason"] != "driver_failure" and run["counts"]["successful"] > 0,
+                f"{dataset} cross-restart search failed to produce valid evaluations")
 
 
 def search(args, suite):
@@ -267,6 +295,13 @@ def audit_search(args, suite):
             validate_evaluation(row, folds, targets, len(row["graph"]["nodes"]), split["n_classes"], name)
         records.append(search_evidence(suite, window, run))
     require(nonoverlapping(records), "Timed search windows overlap or ran out of schedule order")
+    if suite.cross_restart:
+        for dataset in suite.datasets:
+            cached = [entry for entry in records if entry["window"]["dataset"] == dataset
+                      and entry["window"]["arm"] == "cached"]
+            require(cached[0]["counts"]["cache_hits"] == 0
+                    and any(entry["counts"]["cache_hits"] for entry in cached[1:]),
+                    f"{dataset} requires a cold first restart and an observed subsequent hit")
     target = suite.audit_path("search", args.through_trial)
     target.parent.mkdir(exist_ok=True)
     write_receipt(target, {"policy_sha256": suite.policy_sha, "windows": records,
@@ -287,9 +322,9 @@ def phase_trials(entries, dataset, trial, arm):
 
 def freeze_shortlists(args, suite):
     require(not (suite.path / SHORTLIST_RECEIPT).exists(), "Shortlists are already frozen")
-    audit = suite.verify_search_audit(10)
+    audit = suite.verify_search_audit(suite.last_trial)
     paths = {}
-    for dataset, trial, arm in confirmation_keys(10, suite.datasets):
+    for dataset, trial, arm in confirmation_keys(suite.last_trial, suite.datasets):
         inputs = suite.search_inputs(dataset, trial, audit["windows"], arm)
         directory = suite.trial_path("shortlists", dataset, trial, arm)
         if not (directory / "supervisor.json").exists():
@@ -307,7 +342,8 @@ def freeze_shortlists(args, suite):
         paths[str_key(dataset, trial, arm)] = digest(target)
     write_receipt(suite.path / SHORTLIST_RECEIPT, {
         "version": 1, "policy_sha256": suite.policy_sha, "shortlists": paths, "starters": suite.starters,
-        "frozen_at_unix_ns": time.time_ns(), "search_audit_sha256": digest(suite.audit_path("search", 10)),
+        "frozen_at_unix_ns": time.time_ns(),
+        "search_audit_sha256": digest(suite.audit_path("search", suite.last_trial)),
     })
     print(suite.path / SHORTLIST_RECEIPT)
 
@@ -321,7 +357,7 @@ def confirm(args, suite):
     require(all((suite.trial_path("confirmations", *key) / "confirmation.json").exists() for key in earlier),
             "Earlier confirmation trials are missing")
     require(not args.reserve_root.resolve().is_relative_to(suite.path), "Reserve root must be outside the suite")
-    if suite.blocked_promotions:
+    if suite.sealed_holdouts:
         for split in suite.splits.values():
             confirmation.verify_reserve_root(args.reserve_root, split.manifest)
     require(timed.pin_host(suite.path) == search_audit["host_sha256"], "Confirmation host has changed")
@@ -335,7 +371,8 @@ def confirm(args, suite):
             continue
         key = str_key(dataset, trial, arm)
         short = shortlists[key]
-        provisional = audit_winner(phase_trials(search_audit["windows"], dataset, trial, common_block(suite.datasets)))
+        provisional = audit_winner(phase_trials(search_audit["windows"], dataset, trial,
+                                                suite.confirmation_search_arm(arm)))
         split = suite.splits[dataset]
         if short["candidates"] and short["remaining_ns"] > 0:
             inputs = {"candidates": short["candidates"], "runtime": suite.runtimes[dataset],
@@ -374,7 +411,8 @@ def audit_confirm(args, suite):
                     "Confirmation inventory differs from the shared schedule")
     for dataset, trial, arm in keys:
         directory = suite.trial_path("confirmations", dataset, trial, arm)
-        provisional = audit_winner(phase_trials(search_audit["windows"], dataset, trial, common_block(suite.datasets)))
+        provisional = audit_winner(phase_trials(search_audit["windows"], dataset, trial,
+                                                suite.confirmation_search_arm(arm)))
         key = str_key(dataset, trial, arm)
         short = shortlists[key]
         manifest = suite.splits[dataset].manifest
@@ -397,7 +435,7 @@ def audit_confirm(args, suite):
             if "identity" in short:
                 require(inputs["identity"] == short["identity"] and inputs["shortlist"]["sha256"] == phase["shortlists"][key],
                         "Confirmation belongs to a different shortlist or arm")
-            if suite.blocked_promotions:
+            if suite.sealed_holdouts:
                 require(inputs["reserve_root"] == manifest["reserve_root"], "Confirmation used a different reserve root")
         elif suite.quality_gate:
             require(set(directory.iterdir()) == {output}, "Unlaunched confirmation has unexpected artifacts")
@@ -475,12 +513,39 @@ def search_summary(suite, entries):
 
 def selection_document(suite, when):
     phase, receipt_sha, search_audit, shortlists = suite.verify_shortlists()
-    audit, audit_sha = verify_confirmation_audit(suite, 10, receipt_sha)
+    audit, audit_sha = verify_confirmation_audit(suite, suite.last_trial, receipt_sha)
     outcomes = {(e["dataset"], e["trial"], e.get("arm")): e for e in audit["trials"]}
     selected = {}
     common = common_block(suite.datasets)
     for dataset in suite.datasets:
         records, split = {}, suite.splits[dataset]
+        if suite.cross_restart:
+            for arm in CROSS_RESTART_ARMS:
+                history = phase_trials(search_audit["windows"], dataset, 1, arm)
+                summary = search_summary(suite, history)
+                final = outcomes[dataset, 1, arm]
+                key = str_key(dataset, 1, arm)
+                short = shortlists[key]
+                require(short["identity"]["shared_sha256"] == final["shared_sha256"]
+                        and len(history) == 5
+                        and sum(item["window"]["time_budget_ns"] for item in history)
+                        + suite.pin["confirmation_budget_ns"] == 330_000_000_000,
+                        "Cache comparison changed its search identity or time allocation")
+                path = suite.trial_path("confirmations", dataset, 1, arm) / "confirmation.json"
+                sha = final["files"][str(path.relative_to(suite.path))]
+                result = confirmation.checked_json(path, sha)
+                starter = next((row for row in result["outcomes"] if row["id"] == 0 and "fitness" in row), None)
+                records[f"{arm}-1.json"] = summary | {
+                    "winner": final["winner"], "reserve_starter": starter["fitness"] if starter else None,
+                    "confirmation_sha256": sha, "shortlist_sha256": phase["shortlists"][key],
+                    "confirmation": final["counts"] | {
+                        field: final[field] for field in ("shortlist_ns", "allocated_ns", "elapsed_ns")
+                    },
+                    "valid_timing": summary["valid_timing"] and final["valid_timing"],
+                }
+            selected[dataset] = {"starter": suite.starters[dataset]["winner"], "runtime": suite.runtimes[dataset],
+                                 "inputs": split.manifest, "runs": records}
+            continue
         for trial in range(1, 11):
             shared = phase_trials(search_audit["windows"], dataset, trial, common)
             summary = search_summary(suite, shared)
@@ -538,6 +603,8 @@ def selection_document(suite, when):
               "frozen_at_unix_ns": when}
     if suite.diversity:
         record["suite_profile"] = DIVERSITY_MODE
+    elif suite.cross_restart:
+        record["suite_profile"] = CROSS_RESTART_MODE
     elif suite.quality_gate:
         profile = BLOCKED_PROMOTIONS_MODE if suite.blocked_promotions else QUALITY_GATE_MODE
         record.update(suite_profile=profile, cv_margin=suite.pin["cv_margin"])
@@ -555,8 +622,8 @@ def freeze(args, suite):
 def score_or_compare(args, suite):
     import finalist_score
 
-    if suite.blocked_promotions:
-        require(args.command == "compare", "Blocked promotions keeps holdouts sealed")
+    if suite.sealed_holdouts:
+        require(args.command == "compare", "This benchmark keeps holdouts sealed")
     frozen, receipt = verify_receipt(suite.path / FINAL_RECEIPT)
     require(frozen == selection_document(suite, frozen["frozen_at_unix_ns"]),
             "Final choice disagrees with the complete audit")
@@ -595,7 +662,9 @@ def main():
     args = parser.parse_args()
     if args.command == "prepare":
         datasets = tuple(load_pins(args.pins))
-        if datasets == BLOCKED_PROMOTIONS_DATASETS:
+        if datasets == CROSS_RESTART_DATASETS:
+            from cross_restart_data import prepare_suite
+        elif datasets == BLOCKED_PROMOTIONS_DATASETS:
             from blocked_promotions_data import prepare_suite
         elif datasets == QUALITY_GATE_DATASETS:
             from quality_gate_data import prepare_suite
@@ -607,6 +676,9 @@ def main():
         return
     args.suite = args.suite.resolve()
     suite = Suite(args.suite, args.pins)
+    if suite.cross_restart:
+        require(getattr(args, "trial", 1) == 1 and getattr(args, "through_trial", 1) == 1,
+                "The cross-restart benchmark has one trial per dataset")
     handlers = {"search": search, "audit-search": audit_search, "freeze-shortlists": freeze_shortlists,
                 "confirm": confirm, "audit-confirm": audit_confirm, "freeze": freeze,
                 "score": score_or_compare, "compare": score_or_compare}

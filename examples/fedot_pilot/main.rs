@@ -932,7 +932,11 @@ fn check_manifest(manifest: &Value, branching: bool, cv: bool) -> Result<(), Str
                     MAX_STEPS
                 }
     };
-    let min_classes = if cv && manifest["suite_profile"] == timed::BLOCKED_PROMOTIONS_PROFILE {
+    let min_classes = if cv
+        && matches!(
+            manifest["suite_profile"].as_str(),
+            Some(timed::BLOCKED_PROMOTIONS_PROFILE | timed::CROSS_RESTART_CACHE_PROFILE)
+        ) {
         2
     } else {
         3

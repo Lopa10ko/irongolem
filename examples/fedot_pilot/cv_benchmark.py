@@ -14,7 +14,7 @@ from branching_benchmark import (
     winner_of, write_record,
 )
 from cv_data import (
-    BLOCKED_PROMOTIONS_DATASETS, GATED_COHORTS,
+    BLOCKED_PROMOTIONS_DATASETS, CROSS_RESTART_DATASETS, GATED_COHORTS,
     CATALOGUE_SHA256, CV_PROFILE, DATASETS, DISTINCT_DATASETS, DISTINCT_POLICY, DIVERSITY_DATASETS,
     FINALIST_DATASETS, FIT_BUDGET, FOLD_COUNT, GOLEM_POLICY, PIN_DIR, QUALITY_GATE_DATASETS, TIMED_DATASETS,
     cv_folds, load_pins, prepare_suite, read_policy,
@@ -104,7 +104,9 @@ def validate_evaluation(row, expected, targets, n_nodes, classes, tag):
     import numpy as np
 
     slots = row["folds"]
-    require(row["charged_slots"] == FOLD_COUNT and len(slots) == FOLD_COUNT, f"{tag} has missing fit slots")
+    reused = "cache_source" in row
+    require(row["charged_slots"] == (0 if reused else FOLD_COUNT) and len(slots) == FOLD_COUNT,
+            f"{tag} has inconsistent fit slots")
     pooled = np.empty_like(targets)
     all_scored = True
     for slot, fold in zip(slots, expected, strict=True):
@@ -126,7 +128,8 @@ def validate_evaluation(row, expected, targets, n_nodes, classes, tag):
                 and seconds_valid(slot["fit_seconds"]) and seconds_valid(slot["score_seconds"]),
                 f"{tag} has inconsistent fold provenance or fit work")
         if status == "scored":
-            require(all_scored and invoked and "error" not in slot and known_fitness(slot.get("fitness"))
+            require(all_scored and invoked is not reused
+                    and (not reused or node_fits == 0) and "error" not in slot and known_fitness(slot.get("fitness"))
                     and labels_valid(slot.get("labels"), len(score), classes),
                     f"{tag} has an invalid scored fold")
             require(abs(f1_for(targets[score], slot["labels"], classes) + slot["fitness"]) <= TOLERANCE,
@@ -340,7 +343,8 @@ def verify_parity(args):
     split = FrozenSplit(args.development / "split.json")
     manifest = split.manifest
     dataset = manifest["dataset_id"]
-    datasets = next((cohort for cohort in (TIMED_DATASETS, FINALIST_DATASETS, DIVERSITY_DATASETS, *GATED_COHORTS)
+    datasets = next((cohort for cohort in (TIMED_DATASETS, FINALIST_DATASETS, DIVERSITY_DATASETS,
+                                           CROSS_RESTART_DATASETS, *GATED_COHORTS)
                      if dataset in cohort), ())
     if not datasets:
         verify_live(args)
@@ -605,7 +609,8 @@ def score(args):
 
 
 def score_frozen(args, selection, receipt, splits, catalogue, holdout_root, *, read_confirmation=None):
-    require(not set(splits).intersection(BLOCKED_PROMOTIONS_DATASETS), "Blocked promotions keeps holdouts sealed")
+    require(not set(splits).intersection((*BLOCKED_PROMOTIONS_DATASETS, *CROSS_RESTART_DATASETS)),
+            "This benchmark keeps holdouts sealed")
     from threadpoolctl import threadpool_info, threadpool_limits
 
     suite = args.suite

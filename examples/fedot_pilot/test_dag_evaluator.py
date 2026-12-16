@@ -50,7 +50,7 @@ def direct_operations(evaluator, graph, rows=None):
     from fedot.core.pipelines.verification import verify_pipeline
     from fedot.core.repository.dataset_types import DataTypesEnum
     from sklearn.metrics import f1_score
-    from cv_data import BLOCKED_PROMOTIONS_MODE
+    from cv_data import PERMANENT_SEAL_MODES
 
     np, torch = evaluator.np, evaluator.torch
     nodes = []
@@ -93,7 +93,7 @@ def direct_operations(evaluator, graph, rows=None):
                            target=torch.as_tensor(evaluator.targets[score_ids]),
                            idx=np.asarray(score_ids), task=evaluator.task, data_type=DataTypesEnum.tabular)
     expected = -f1_score(evaluator.targets[score_ids], labels, average="weighted")
-    if evaluator.manifest.get("suite_profile") == BLOCKED_PROMOTIONS_MODE and evaluator.manifest["n_classes"] == 2:
+    if evaluator.manifest.get("suite_profile") in PERMANENT_SEAL_MODES and evaluator.manifest["n_classes"] == 2:
         fitness = expected
     else:
         fitness = F1.metric(reference, replace(reference, target=None, predict=torch.as_tensor(labels)))
