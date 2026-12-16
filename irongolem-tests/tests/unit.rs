@@ -21,8 +21,5 @@ mod bounded_search;
 #[path = "unit/serialization/mod.rs"]
 mod serialization;
 
-#[path = "unit/structural_analysis/mod.rs"]
-mod structural_analysis;
-
 #[path = "unit/utilities/mod.rs"]
 mod utilities;

@@ -259,14 +259,6 @@ fn test_newly_generated_history() {
 }
 
 #[test]
-#[ignore = "visualisation deferred"]
-fn test_history_show_saving_plots() {}
-
-#[test]
-#[ignore = "visualisation deferred"]
-fn test_extra_history_visualizer() {}
-
-#[test]
 fn test_history_correct_serialization() {
     let history = generate_history(3, 4);
     let dumped = history.save(None, false).expect("save");
