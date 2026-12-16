@@ -226,3 +226,40 @@ fn unchanged_pair_keeps_both_evaluations() {
         .dispatch(Arc::new(|_| panic!("redundant evaluation")), None);
     assert_eq!(evaluate(next), parents);
 }
+
+#[test]
+fn active_crossover_retries_and_preserves_lineage_and_odd_tail() {
+    use irongolem::{GraphDelegate, LinkedGraphNode};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let mut params = GPAlgorithmParameters::new(3)
+        .with_crossover_prob(1.)
+        .with_crossover_types(vec![CrossoverTypesEnum::Subtree])
+        .with_random_seed(42);
+    params.max_num_of_operator_attempts = 2;
+    let mut generation = graph_generation_params();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let seen = calls.clone();
+    generation.verifier = Arc::new(move |_| seen.fetch_add(1, Ordering::Relaxed) > 0);
+    let operation = Crossover::new(params, GraphRequirements::default(), generation);
+    let parent = |name| {
+        Individual::new(Arc::new(GraphDelegate::new(LinkedGraphNode::from_name(
+            name,
+        ))))
+    };
+    let parents = vec![parent("first"), parent("second"), parent("odd")];
+    let out = operation.call(parents.clone());
+    assert_eq!(calls.load(Ordering::Relaxed), 3);
+    assert_eq!(out.len(), 3);
+    assert_eq!(out[2].uid, parents[2].uid);
+    for (i, child) in out[..2].iter().enumerate() {
+        assert_eq!(child.graph, parents[1 - i].graph);
+        assert!(!Arc::ptr_eq(&child.graph, &parents[1 - i].graph));
+        assert!(!child.fitness.is_valid());
+        assert_ne!(child.uid, parents[i].uid);
+        assert_eq!(
+            child.parent_operator.as_ref().unwrap().parent_uids,
+            vec![parents[0].uid.clone(), parents[1].uid.clone()]
+        );
+    }
+}

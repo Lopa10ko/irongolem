@@ -73,6 +73,7 @@ capability also needs a Rust caller and focused tests.
 | [017 · GPU kernel optimization](../specs/017-metal-kernel-optimization/spec.md) | Vectorized arithmetic evaluation, multiple threadgroups per graph, streamed samples, bounded cache entries and smaller temporary graph buffers. |
 | [018 · Asynchronous evaluation](../specs/018-async-evaluation/spec.md) | Two in-flight batches per population, one aggregate Metal memory limit and a matched comparison with synchronous evaluation. |
 | [019 · Complete search profiles](../specs/019-search-profile/spec.md) | Complete search timing, memory, cache reuse, paired CPU and Metal controls, and a breakdown of offspring generation. |
+| [020 · Native graph equality](../specs/020-graph-equality/spec.md) | Exact structural comparison, live root lookup and separate measurements of the mutation and crossover changes. |
 
 The [seven-way comparison](../specs/017-metal-kernel-optimization/progress.md)
 preserved CPU search decisions. On the M3 Pro the fastest GPU variant
@@ -84,9 +85,14 @@ For [eight consecutive batches](../specs/018-async-evaluation/progress.md),
 asynchronous Metal at 64 groups achieved 1.58× the synchronous median
 and 2.06× the eight-worker CPU median. In the
 [complete searches](../specs/019-search-profile/progress.md), neither
-Metal path consistently beat both CPU pools. CPU remains the default.
-The next candidate is the cost of graph equality during variation,
-including its use before checking whether crossover can run.
+Metal path consistently beat both CPU pools.
+
+The [four-build comparison](../specs/020-graph-equality/progress.md)
+found a 1.49× median paired speedup over a fresh 019 control with the
+same scores and search histories. In the final build, asynchronous Metal
+beat both CPU pools consistently in one of 12 settings with uncached
+work. CPU remains the default. The next candidate is the cost of copying
+a graph to change a single operation while keeping the parent isolated.
 The remaining graph operators, tuning and Fedot.Industrial integration
 also need their own evidence.
 

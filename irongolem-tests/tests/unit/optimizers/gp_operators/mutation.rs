@@ -429,3 +429,43 @@ fn test_mutation_with_max_prob() {
         _ => panic!("expected empty population"),
     }
 }
+
+#[test]
+fn single_change_compares_the_verified_candidate_and_keeps_the_parent() {
+    use irongolem::golem::optimisers::{
+        GPAlgorithmParameters, GraphGenerationParams, GraphRequirements,
+    };
+    use irongolem::{GraphDelegate, LinkedGraphNode};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let params = GPAlgorithmParameters::new(1)
+        .with_mutation_types(vec![MutationTypesEnum::SingleChange])
+        .with_mutation_prob(1.0)
+        .with_random_seed(42);
+    let parent = Individual::new(Arc::new(GraphDelegate::new(LinkedGraphNode::from_name(
+        "a",
+    ))));
+    for undo in [true, false] {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        let mut generation = GraphGenerationParams::new(vec!["b".into()]);
+        generation.verifier = Arc::new(move |g| {
+            if counter.fetch_add(1, Ordering::Relaxed) == 0 {
+                return false;
+            }
+            if undo {
+                g.nodes()[0].write().unwrap().content.name = "a".into();
+            }
+            true
+        });
+        let mutation = Mutation::new(params.clone(), GraphRequirements::default(), generation);
+        let rows = mutation.call_population(vec![parent.clone()]);
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
+        assert_eq!(rows.len(), usize::from(!undo));
+        if !undo {
+            assert_ne!(rows[0].graph, parent.graph);
+            assert_eq!(rows[0].parents()[0].uid, parent.uid);
+            assert!(!rows[0].fitness.is_valid());
+        }
+        assert_eq!(parent.graph.nodes()[0].read().unwrap().content.name, "a");
+    }
+}

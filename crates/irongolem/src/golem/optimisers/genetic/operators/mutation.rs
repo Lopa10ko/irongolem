@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use super::base_mutations::{mutation_fn, MutationTypesEnum};
 use super::operator::{OperatorBase, PopulationT};
+use crate::golem::dag::same_candidate;
 use crate::golem::optimisers::genetic::params::{GPAlgorithmParameters, GraphGenerationParams};
 use crate::golem::optimisers::genetic::GraphRequirements;
 use crate::golem::optimisers::history::Individual;
@@ -61,13 +62,9 @@ impl Mutation {
             return Some(individual);
         }
 
-        let init_graph = individual.graph.clone();
-        let parent = individual;
-        let mut result = parent.clone();
-
+        let mutation_func = mutation_fn(mutation_type);
         for _ in 0..self.base.parameters.max_num_of_operator_attempts {
-            let new_graph = profile_step!(clone_ns, result.graph.deep_clone());
-            let mutation_func = mutation_fn(mutation_type);
+            let new_graph = profile_step!(clone_ns, individual.graph.deep_clone());
             let new_graph = profile_step!(
                 change_ns,
                 mutation_func(
@@ -79,25 +76,23 @@ impl Mutation {
                 )
             );
 
-            if profile_step!(
+            if !profile_step!(
                 verify_ns,
                 (self.graph_generation_params.verifier)(&new_graph)
             ) {
-                result = Individual::new(Arc::new(new_graph));
-                break;
+                continue;
             }
-        }
-
-        if profile_step!(equality_ns, *result.graph == *init_graph) {
-            None
-        } else {
+            if profile_step!(equality_ns, same_candidate(&new_graph, &individual.graph)) {
+                return None;
+            }
             let op = crate::golem::optimisers::history::ParentOperator::new(
                 "mutation",
                 format!("{mutation_type:?}"),
-                vec![Arc::new(parent)],
+                vec![Arc::new(individual)],
             );
-            Some(result.with_parent_operator(op))
+            return Some(Individual::new(Arc::new(new_graph)).with_parent_operator(op));
         }
+        None
     }
 }
 

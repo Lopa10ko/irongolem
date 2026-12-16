@@ -123,6 +123,19 @@ python3 specs/019-search-profile/audit.py > "$out/summary.csv"
 cmp "$out/summary.csv" specs/019-search-profile/data/summary.csv
 ```
 
+### Compare graph equality, mutation and crossover
+
+[Spec 020](specs/020-graph-equality/progress.md) repeated that workload
+with four interleaved Rust builds. Structural comparison and faster root
+lookup delivered most of the gain. With mutation and crossover changes
+included, the median paired speedup was **1.49×** over a fresh Spec 019
+control. All 360 measured pairs preserved the search trajectory and
+finished faster on the M3 Pro. This workload checks whether to skip
+crossover with its probability set to zero.
+
+Use the [interactive comparison](specs/020-graph-equality/profile.html)
+to inspect a workload or [rebuild and audit the four versions](specs/020-graph-equality/quickstart.md).
+
 ## Layout
 
 ```
