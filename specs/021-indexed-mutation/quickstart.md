@@ -1,4 +1,4 @@
-# Reproduce Spec 021
+# Check the results for Spec 021
 
 From the repository root, open the [interactive comparison](../../benchmarks/021-indexed-mutation/profile.html)
 offline or read the [results](progress.md). The audit uses Python 3.10+
@@ -26,25 +26,16 @@ index establishes the default DAG rules for supported graphs, which
 removes the separate verification pass. Equality is timed separately.
 See the [019 measurement boundaries](../019-search-profile/quickstart.md).
 
-## Build and run
+## Compare existing binaries
 
-Use the full local workspace matching the [manifest](../../benchmarks/021-indexed-mutation/data/environment.json),
-including the earlier uncommitted milestones. The base Git commit alone
-does not reproduce these sources. The [builder](../../benchmarks/020-graph-equality/build.py)
-checks the 019 sources with the final 020 and 021 changes applied in order.
-It compiles 021 in a temporary copy, reverses the [patch](../../benchmarks/021-indexed-mutation/data/indexed.patch),
-checks the 020 source hashes and builds the control. This leaves the
-working checkout intact. Executable hashes can differ by build directory.
-
-On macOS use Rust 1.85 and a visible Metal device. This machine used
-`SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX15.4.sdk` and
-the host GPU was only visible outside the sandbox.
+For a fresh comparison on a Mac with Metal, set `BIN_DIR` to the directory
+containing the `baseline` and `indexed` executables.
+To profile the current checkout alone, use the [019 guide](../019-search-profile/quickstart.md#repeat-the-experiment).
 
 ```sh
 set -e
 bench=benchmarks/021-indexed-mutation
 out=$(mktemp -d)
-python3 benchmarks/020-graph-equality/build.py --compare-indexed --bin-dir "$out/bin"
 cargo run --locked --release -p irongolem-bench --features metal --example metal_eval -- --list
 ```
 
@@ -53,8 +44,8 @@ Run preflight before the timed suite. Use an otherwise idle machine.
 
 ```sh
 set -e
-python3 "$bench/run.py" --verify --device "$DEVICE" --bin-dir "$out/bin" --output "$out/runs"
-python3 "$bench/run.py" --suite --device "$DEVICE" --bin-dir "$out/bin" --output "$out/runs"
+python3 "$bench/run.py" --verify --device "$DEVICE" --bin-dir "$BIN_DIR" --output "$out/runs"
+python3 "$bench/run.py" --suite --device "$DEVICE" --bin-dir "$BIN_DIR" --output "$out/runs"
 python3 "$bench/audit.py" "$out/runs" > "$out/observed.csv"
 python3 "$bench/audit.py" "$out/runs" --overall
 ```

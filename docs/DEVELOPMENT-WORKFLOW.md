@@ -53,9 +53,10 @@ can be recorded for each task.
 5. Update `tasks.md` and `progress.md` before moving to the next batch or
    handing off. Record the last integrated revision, evidence locations,
    active assignments and the next dependency or decision. Keep the spec
-   and reproduction guide in `specs/<feature>/`. Put benchmark code, fixtures,
-   patches and saved evidence in `benchmarks/<feature>/`. Write local runs
-   to `benchmarks/results/`.
+   and reproduction guide in `specs/<feature>/`. Commit implementation changes
+   directly in the source files and record the revision used for measurements.
+   Keep benchmark code, fixtures and saved evidence in `benchmarks/<feature>/`.
+   Write local runs to `benchmarks/results/`.
 
 On resume, use the progress record to find the last verified revision and
 compare it with the current checkout. Recover an assignment from its packet,

@@ -33,7 +33,7 @@ class AuditTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     check(self.preflight, rows, self.device)
 
-    def test_preflight_must_replay(self):
+    def test_preflight_history_must_match_matrix(self):
         before = deepcopy(self.preflight)
         for row in before[:8]:
             row["trace"]["history"] = "0000000000000000"

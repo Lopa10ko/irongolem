@@ -58,8 +58,7 @@ It includes preparing scoring copies, transfers, dispatch and drain.
 The [preflight](../../benchmarks/023-structural-variation/data/preflight.jsonl.gz) verified 24 searches before
 the [matrix](../../benchmarks/023-structural-variation/data/matrix.jsonl.gz) started. A fresh control used the
 71 verified 022 source hashes. Both releases used identical
-[profiling code](../../benchmarks/023-structural-variation/workload.patch), [counters](../../benchmarks/023-structural-variation/events.rs) and
-[scoring adapter](../../benchmarks/023-structural-variation/scoring.rs). Each release ran first 180 times,
+profiling code, counters and scoring adapters. Each release ran first 180 times,
 45 per backend. Of 864 matrix searches, 144 were warm-ups and 720
 were measured. There were no skipped measurements or failed evaluations.
 

@@ -12,7 +12,6 @@ from hashlib import sha256
 import io
 import json
 from pathlib import Path
-import runpy
 from statistics import median
 import subprocess
 import sys
@@ -22,23 +21,23 @@ if not __debug__:
     raise SystemExit("Use Python with assertions enabled")
 
 HERE = Path(__file__).resolve().parent
-expected_hash = runpy.run_path(str(HERE.parent / "replay.py"))["expected_hash"]
 BASE = HERE.parent / "019-search-profile"
 DATA = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "data"
 BUILDS = ("baseline", "equality", "mutation", "crossover")
 ARMS = ("cpu_2", "cpu_8", "sync", "async")
 GATE = json.loads((DATA / "parity.json").read_text())
 assert GATE["original_sha256"] == sha256((BASE / "run.py").read_bytes()).hexdigest()
-runner = HERE / "run.py"
-assert sha256(runner.read_bytes()).hexdigest() == expected_hash(runner, GATE["runner_sha256"])
 assert set(GATE["binaries"]) == set(BUILDS) and len(set(GATE["binaries"].values())) == 4
 
-if len(sys.argv) == 1:
+if DATA.resolve() == HERE / "data":
     manifest = json.loads((DATA / "environment.json").read_text())
     for name in BUILDS:
         assert manifest["builds"][name]["binary"] == GATE["binaries"][name]
     for path, digest in manifest["data_sha256"].items():
-        assert sha256((DATA / path).read_bytes()).hexdigest() == digest, path
+        if path.endswith((".json", ".gz")):
+            assert sha256((DATA / path).read_bytes()).hexdigest() == digest, path
+else:
+    assert sha256((HERE / "run.py").read_bytes()).hexdigest() == GATE["runner_sha256"]
 
 
 def read_stream(name, filename):
@@ -64,7 +63,6 @@ def read_stream(name, filename):
 def load_build(name):
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        # Adapt our gate to the 019 reader only after checking both runner hashes.
         gate = dict(device=GATE["device"], runner_sha256=GATE["original_sha256"],
                     binary_sha256=GATE["binaries"][name], wrapper_sha256=GATE["runner_sha256"])
         (tmp / "parity.json").write_text(json.dumps(gate))

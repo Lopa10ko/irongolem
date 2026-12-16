@@ -48,7 +48,7 @@ The search evolves chains of arithmetic operations for `2x² + 1`.
 `optimise_individuals` returns the Pareto front with both scores and
 lineage. The example prints each distinct chain once. See
 [Spec 014](specs/014-native-multi-objective/quickstart.md) for the
-selection rules and the GOLEM 0.5.0 replay.
+selection rules and the GOLEM 0.5.0 reference checks.
 
 To repeat the same six generations five times with two CPU workers,
 four graphs per batch and one shared evaluation cache, run
@@ -147,7 +147,7 @@ finished faster on the M3 Pro. This workload checks whether to skip
 crossover with its probability set to zero.
 
 Use the [interactive comparison](benchmarks/020-graph-equality/profile.html)
-to inspect a workload or [rebuild and audit the four versions](specs/020-graph-equality/quickstart.md).
+to inspect a workload or [audit the four recorded versions](specs/020-graph-equality/quickstart.md).
 
 ### Indexed single-operation mutation
 
@@ -157,7 +157,7 @@ same traversal. The public graph API stays unchanged. Median paired
 speedup was **1.52×** over a fresh final Spec 020 build. Median paired
 peak RSS rose by 48 KiB, reaching a 600 KiB increase for 512 individuals
 with 16–18 nodes. See the [interactive time and memory comparison](benchmarks/021-indexed-mutation/profile.html)
-and [reproduction guide](specs/021-indexed-mutation/quickstart.md).
+and [benchmark guide](specs/021-indexed-mutation/quickstart.md).
 
 ### Memory use in large searches
 
@@ -168,7 +168,7 @@ needs a map. At 512 individuals and 16–18 nodes, peak RSS fell in
 **4.16 MiB of peak memory** and **5.61% of search time**. The smallest
 short-graph searches used a median 48 KiB more peak memory.
 Explore [timings and allocation lifetimes](benchmarks/022-allocation-reuse/profile.html)
-or [reproduce the comparison](specs/022-allocation-reuse/quickstart.md).
+or [verify the recorded comparison](specs/022-allocation-reuse/quickstart.md).
 
 ### Structural mutation and crossover
 
@@ -178,7 +178,7 @@ child list. Across 360 measured pairs against
 022, median paired time fell **23.94% for mutation, 15.70% for subtree
 crossover and 22.56% for both**. All 120 pairs at population 512 used
 less peak memory. [Explore the 72 settings](benchmarks/023-structural-variation/profile.html)
-or [reproduce the comparison](specs/023-structural-variation/quickstart.md).
+or [verify the recorded comparison](specs/023-structural-variation/quickstart.md).
 
 ## Layout
 
@@ -188,7 +188,7 @@ crates/
   irongolem/            # GOLEM port (all framework logic)
   test-support/         # test fixtures + helpers
 irongolem-tests/        # unit test package + JSON fixtures
-benchmarks/             # runners, fixtures, patches, audits and saved measurements
+benchmarks/             # runners, fixtures, audits and saved measurements
 specs/                  # design documents, progress records and reproduction guides
 ```
 

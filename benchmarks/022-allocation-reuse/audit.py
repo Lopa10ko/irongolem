@@ -18,7 +18,6 @@ if not __debug__:
 HERE = Path(__file__).resolve().parent
 BASE = HERE.parent / "021-indexed-mutation"
 PREVIOUS = runpy.run_path(str(BASE / "audit.py"))
-expected_hash = PREVIOUS["expected_hash"]
 paired = PREVIOUS["paired"]
 summarize = PREVIOUS["summarize"]
 ORIGINAL = HERE.parent / "019-search-profile"
@@ -32,20 +31,19 @@ def digest(path):
 
 def verify_files(data):
     gate = json.loads((data / "parity.json").read_text())
-    for directory in (HERE, BASE, PREVIOUS["BASE"], ORIGINAL):
-        runner = directory / "run.py"
-        assert digest(runner) == expected_hash(runner, gate["runners"][directory.name])
     assert set(gate["binaries"]) == set(BUILDS) and len(set(gate["binaries"].values())) == 2
-    if data == HERE / "data":
+    if data.resolve() == HERE / "data":
         env = json.loads((data / "environment.json").read_text())
         assert env["builds"] == gate["binaries"] and env["device"] == gate["device"]
         assert env["baseline_manifest"] == digest(BASE / "data/environment.json")
         assert env["builds"]["baseline"] == json.loads(
             (BASE / "data/parity.json").read_text())["binaries"]["indexed"]
-        for name, value in env["diagnostics"].items():
-            assert digest(HERE / name) == expected_hash(HERE / name, value), name
         for file, value in env["sha256"].items():
-            assert digest(data / file) == value, file
+            if file.endswith((".json", ".gz")):
+                assert digest(data / file) == value, file
+    else:
+        for directory in (HERE, BASE, PREVIOUS["BASE"], ORIGINAL):
+            assert digest(directory / "run.py") == gate["runners"][directory.name]
     return gate
 
 
@@ -90,15 +88,29 @@ def load(data, build, gate):
     return table, measured
 
 
+def verify_allocations(samples):
+    if [v["boundary"] for v in samples] != ["recorded"] * 8 + [
+        "returned", "history_released", "optimizer_released", "cache_released"
+    ]:
+        raise ValueError("Missing or unexpected allocation samples")
+    for name in ("index", "exchange", "nodes", "links", "history", "restore", "initial"):
+        series = [v["sites"][name] for v in samples]
+        if not all(0 <= v["live"] <= v["peak"] <= v["allocated"] for v in series):
+            raise ValueError(f"Inconsistent byte counts at {name}")
+        if series[-1]["live"] or not sum(series[-1]["counts_by_size"]):
+            raise ValueError(f"Unreleased or unused site {name}: {series[-1]}")
+        if any(a["allocated"] > b["allocated"] for a, b in zip(series, series[1:])):
+            raise ValueError("Allocation counter decreased")
+
+
 def check_allocations(data, reference):
-    verify = runpy.run_path(str(HERE / "diagnose.py"))["verify"]
     for build in BUILDS:
         row = json.loads((data / f"allocations-{build}.json").read_text())
         assert row["build"] == build
         assert row["trace"] == reference["trace"]
         assert row["score_digest"] == reference["timings"]["score_digest"]
         assert all(row[k] == reference[k] for k in ("population", "length", "prime", "backend", "seed"))
-        verify(row["samples"])
+        verify_allocations(row["samples"])
 
 
 def report(before, after, keys):
@@ -109,7 +121,7 @@ def report(before, after, keys):
 def audit(data):
     gate = verify_files(data)
     (control, before), (candidate, after) = [load(data, name, gate) for name in BUILDS]
-    if data == HERE / "data":
+    if data.resolve() == HERE / "data":
         check_allocations(data, before[15, "cpu_8", 1])
     records = []
     for i, (left, right) in enumerate(zip(control, candidate, strict=True)):

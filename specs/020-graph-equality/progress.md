@@ -118,7 +118,7 @@ The maintainer selected four interleaved builds. The main session ran
 18 GiB of memory, macOS 26.6.2 and Rust 1.85.0. The working tree on
 `48c83b4` already contained earlier local milestones. The fresh control
 executable matched the original 019 SHA-256. The [manifest](../../benchmarks/020-graph-equality/data/environment.json)
-and [patches](../../benchmarks/020-graph-equality/data/changes/) identify the exact sources. Rebuilding in
+records the source hashes for each build. Rebuilding in
 a temporary directory reproduced all four source states and a CPU
 smoke test matched for each.
 

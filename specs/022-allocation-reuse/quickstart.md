@@ -1,4 +1,4 @@
-# Reproduce Spec 022
+# Check the results for Spec 022
 
 Open the [interactive comparison](../../benchmarks/022-allocation-reuse/profile.html) or read the [analysis](progress.md).
 From the repository root, verify the saved runs with Python 3.10+ and
@@ -15,62 +15,33 @@ cmp "$out/summary.csv" "$bench/data/summary.csv"
 cmp "$out/overall.json" "$bench/data/overall.json"
 ```
 
-The [reader](../../benchmarks/022-allocation-reuse/audit.py) checks source and artifact digests recorded for
-the runners and diagnostic tools, the archived 021 trajectory per job,
-allocation lifetimes and the original 019 audit for each stream.
+The [reader](../../benchmarks/022-allocation-reuse/audit.py) checks the saved data hashes,
+the 021 trajectory for each job and allocation lifetimes. It also runs
+the original 019 audit on each stream.
 The [CSV](../../benchmarks/022-allocation-reuse/data/summary.csv) has one row per setting and backend.
 [Overall results](../../benchmarks/022-allocation-reuse/data/overall.json) give the target and the full matrix.
 Savings use 021 minus 022. A time ratio over one favors 022. RSS includes
 setup and priming through the end of the search. Heap is a point sample.
 See the [019 field definitions](../019-search-profile/quickstart.md).
 
-## Repeat the allocation diagnostic
+## Inspect the allocation diagnostic
 
-Use macOS, Git and Rust 1.85. From the 023 checkout, restore the 022
-sources matching the [manifest](../../benchmarks/022-allocation-reuse/data/environment.json)
-in a temporary directory. The original host used MacOSX15.4.sdk. If needed, set
-`SDKROOT` to the installed SDK path. Each [diagnostic](../../benchmarks/022-allocation-reuse/diagnose.py)
-builds in a new temporary directory and runs the existing CPU case.
+The [021](../../benchmarks/022-allocation-reuse/data/allocations-baseline.json)
+and [022](../../benchmarks/022-allocation-reuse/data/allocations-reuse.json)
+records describe the same cold search with eight CPU workers and seed 1.
+The audit checks the eight generation snapshots, allocation totals and
+the release of tracked memory after the search.
 
-```sh
-set -e
-out=$(mktemp -d)
-python3 benchmarks/023-structural-variation/restore.py "$out/control"
-bench="$out/control/benchmarks/022-allocation-reuse"
-for version in baseline reuse; do
-  python3 "$bench/diagnose.py" "$version" > "$out/$version.json"
-done
-```
+## Compare existing binaries
 
-The [allocation counter](../../benchmarks/022-allocation-reuse/allocations.rs) tags requests in selected
-construction and recording scopes on the coordinating thread. It adds
-one byte to each allocation so a later deallocation can subtract the
-original requested size from the correct site. The counters exclude
-the tag itself. Reallocation is counted as a new request followed by
-release. The four count bins are 1–32, 33–128, 129–512 and over 512
-bytes. A site's peak is its own maximum live requested bytes. Peaks
-need not coincide. Time and RSS from these builds are excluded.
-
-The cold, seed 1 diagnostic checks the same ordered search signature as
-the 021 archive, then drops the front and history, optimizer and cache
-separately. Compare `samples` by boundary and site. The eight `recorded`
-snapshots cover initial assumptions, six generations and final choices.
-The remaining snapshots follow return and each cleanup step. Executable
-hashes may vary with build paths. The original observations are saved for
-[021](../../benchmarks/022-allocation-reuse/data/allocations-baseline.json) and [022](../../benchmarks/022-allocation-reuse/data/allocations-reuse.json).
-
-## Repeat the paired matrix
-
-Use the [shared builder](../../benchmarks/020-graph-equality/build.py). It verifies
-the matching sources, compiles the ordinary profiled 022 release,
-then reverses the [patch](../../benchmarks/022-allocation-reuse/data/reuse.patch) in the temporary copy and
-compiles the 021 control. Neither release includes the allocation counter.
+For a fresh comparison on a Mac with Metal, set `BIN_DIR` to the directory
+containing the `baseline` and `reuse` executables.
+To profile the current checkout alone, use the [019 guide](../019-search-profile/quickstart.md#repeat-the-experiment).
 
 ```sh
 set -e
 bench=benchmarks/022-allocation-reuse
 out=$(mktemp -d)
-python3 benchmarks/020-graph-equality/build.py --compare-reuse --bin-dir "$out/bin"
 cargo run --locked --release -p irongolem-bench --features metal --example metal_eval -- --list
 ```
 
@@ -80,8 +51,8 @@ exposed the Metal device only on the host.
 
 ```sh
 set -e
-python3 "$bench/run.py" --verify --device "$DEVICE" --bin-dir "$out/bin" --output "$out/runs"
-python3 "$bench/run.py" --suite --device "$DEVICE" --bin-dir "$out/bin" --output "$out/runs"
+python3 "$bench/run.py" --verify --device "$DEVICE" --bin-dir "$BIN_DIR" --output "$out/runs"
+python3 "$bench/run.py" --suite --device "$DEVICE" --bin-dir "$BIN_DIR" --output "$out/runs"
 python3 "$bench/audit.py" "$out/runs" > "$out/observed.csv"
 python3 "$bench/audit.py" "$out/runs" --overall
 ```

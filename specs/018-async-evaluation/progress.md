@@ -104,7 +104,7 @@ in the result. The sample supports a local throughput comparison only.
   two-buffer footprint. Empty work, overfill, a malformed second
   submission and an empty collection failed as expected. A valid
   pending batch survived a rejected submission. Overflow affected only
-  the offending graph. The [017 replay](../../benchmarks/018-async-evaluation/data/017-replay.json) preserved
+  the offending graph. A separate check of [017](../017-metal-kernel-optimization/progress.md) preserved
   the original kernel and all four streaming results under 64 KiB.
 - Each asynchronous setting reproduced the seed 42 six-generation CPU
   search, including the ordered archive and survivors at all eight
@@ -116,7 +116,7 @@ in the result. The sample supports a local throughput comparison only.
 ## Regression record and handoff
 
 The main session integrated the local work through 018 on
-`48c83b4ade198c498d2218bf01638c68d3a7de06`. The three archived reports
+`48c83b4ade198c498d2218bf01638c68d3a7de06`. The archived reports
 record the measured executable, source hashes and host details. The
 [quickstart](quickstart.md) reproduces the checks. The processor has
 12 CPU cores and 18 GPU cores. The build used Rust 1.85 and metal-rs 0.31.

@@ -1,4 +1,4 @@
-"""Audit the Spec 018 replay and paired timing records using only the standard library."""
+"""Audit the Spec 018 verification and paired timing records using only the standard library."""
 
 import json
 import sys
@@ -32,9 +32,10 @@ for doc in (verified, run):
         assert 0 < check["two_buffers_bytes"] <= run["memory_limit"]
 
 if len(sys.argv) == 1:
-    replay = json.loads((data / "017-replay.json").read_text())
-    assert replay["device"] == run["device"]
-    for g, control in replay["optimized"].items():
+    baseline = data.parents[1] / "017-metal-kernel-optimization/data/verified.json"
+    control_run = json.loads(baseline.read_text())
+    assert control_run["device"] == run["device"]
+    for g, control in control_run["optimized"].items():
         assert control["batch"]["checked"] == 256
         assert control["batch"]["max_tolerance_fraction"] <= 1
         assert control["batch"]["allocated_bytes"] * 2 == verified["verification"][g]["two_buffers_bytes"]

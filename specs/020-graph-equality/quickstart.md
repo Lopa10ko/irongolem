@@ -1,4 +1,4 @@
-# Reproduce Spec 020
+# Check the results for Spec 020
 
 Use the repository root. Start with [the results](progress.md).
 The standard-library audit works on any host with Python 3.10+ and the
@@ -59,22 +59,16 @@ for name in ("baseline", "equality", "mutation", "crossover"):
 PY
 ```
 
-## Rebuild and remeasure
+## Compare existing binaries
 
-Use macOS with Rust 1.85, Git, Python and a visible Metal device. This
-checkout includes uncommitted earlier milestones. The recorded base commit
-alone cannot reconstruct the control. Use the complete source tree matching
-the [manifest](../../benchmarks/020-graph-equality/data/environment.json). The [builder](../../benchmarks/020-graph-equality/build.py) copies the
-workspace sources to a temporary directory, validates hashes at each step
-and reverses the three [incremental patches](../../benchmarks/020-graph-equality/data/changes/) there. The
-working checkout stays untouched. Executable hashes may differ with build
-directory or toolchain. Each run pins its own binaries at verification.
+For a fresh comparison on a Mac with Metal, set `BIN_DIR` to the directory
+containing the `baseline`, `equality`, `mutation` and `crossover` executables.
+To profile the current checkout alone, use the [019 guide](../019-search-profile/quickstart.md#repeat-the-experiment).
 
 ```sh
 set -e
 bench=benchmarks/020-graph-equality
 out=$(mktemp -d)
-python3 "$bench/build.py" --bin-dir "$out/bin"
 cargo run --locked --release -p irongolem-bench --features metal --example metal_eval -- --list
 ```
 
@@ -83,8 +77,8 @@ on the host only. Use the same shell and an otherwise idle machine.
 
 ```sh
 set -e
-python3 "$bench/run.py" --verify --device "$DEVICE" --bin-dir "$out/bin" --output "$out/runs"
-python3 "$bench/run.py" --suite --device "$DEVICE" --bin-dir "$out/bin" --output "$out/runs"
+python3 "$bench/run.py" --verify --device "$DEVICE" --bin-dir "$BIN_DIR" --output "$out/runs"
+python3 "$bench/run.py" --suite --device "$DEVICE" --bin-dir "$BIN_DIR" --output "$out/runs"
 python3 "$bench/audit.py" "$out/runs" > "$out/comparison.csv"
 ```
 
