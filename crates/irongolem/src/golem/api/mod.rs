@@ -9,7 +9,7 @@ use crate::golem::optimisers::genetic::operators::{
 use crate::golem::optimisers::genetic::params::{
     GPAlgorithmParameters, GraphGenerationParams, GraphRequirements,
 };
-use crate::golem::optimisers::genetic::EvoGraphOptimizer;
+use crate::golem::optimisers::genetic::{EvaluationAttemptsError, EvoGraphOptimizer, PopulationT};
 use crate::golem::optimisers::objective::{Objective, ObjectiveEvaluate};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,9 +85,9 @@ impl Golem {
             max_pop_size,
             mutation_types,
             crossover_types,
-            multi_objective: objective.is_multi_objective(),
             ..GPAlgorithmParameters::default()
-        };
+        }
+        .for_objective(objective.is_multi_objective());
 
         let graph_generation_parameters = GraphGenerationParams::new(available_node_types);
 
@@ -103,12 +103,16 @@ impl Golem {
         })
     }
 
-    pub fn optimise(
-        &mut self,
-    ) -> Result<
-        Vec<Arc<GraphDelegate>>,
-        crate::golem::optimisers::genetic::operators::reproduction::EvaluationAttemptsError,
-    > {
+    pub fn optimise(&mut self) -> Result<Vec<Arc<GraphDelegate>>, EvaluationAttemptsError> {
+        Ok(self
+            .optimise_individuals()?
+            .into_iter()
+            .map(|i| i.graph)
+            .collect())
+    }
+
+    /// Return scored alternatives in archive order without another objective call.
+    pub fn optimise_individuals(&mut self) -> Result<PopulationT, EvaluationAttemptsError> {
         let mut optimizer = EvoGraphOptimizer::new(
             self.objective.clone(),
             self.initial_graphs.clone(),
@@ -117,6 +121,6 @@ impl Golem {
             self.gp_algorithm_parameters.clone(),
         );
         let objective_eval = ObjectiveEvaluate::new(self.objective.clone());
-        optimizer.optimise(&objective_eval)
+        optimizer.optimise_individuals(&objective_eval)
     }
 }

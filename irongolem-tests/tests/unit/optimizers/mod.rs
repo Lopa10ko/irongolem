@@ -4,5 +4,6 @@ pub mod fitness;
 pub mod generation_keeper;
 pub mod gp_operators;
 pub mod initial_population_generator;
+pub mod multi_objective;
 pub mod optimization_timer;
 pub mod random_graph_factory;

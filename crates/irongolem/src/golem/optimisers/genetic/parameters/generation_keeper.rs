@@ -1,8 +1,6 @@
-use std::collections::HashMap;
 use std::time::Instant;
 
 use crate::golem::optimisers::archive::{HallOfFame, ParetoFront};
-use crate::golem::optimisers::fitness::is_metric_worse;
 use crate::golem::optimisers::genetic::operators::PopulationT;
 use crate::golem::optimisers::objective::Objective;
 
@@ -29,20 +27,20 @@ impl Archive {
         }
     }
 
-    fn items(&self) -> Vec<crate::golem::optimisers::history::Individual> {
+    fn items(&self) -> &[crate::golem::optimisers::history::Individual] {
         match self {
-            Archive::Hall(h) => h.items.clone(),
-            Archive::Pareto(p) => p.items.clone(),
+            Archive::Hall(h) => &h.items,
+            Archive::Pareto(p) => &p.items,
         }
     }
 }
 
 pub struct GenerationKeeper {
-    objective: Option<Objective>,
+    quality_count: usize,
     generation_num: usize,
     stagnation_counter: usize,
     stagnation_start: Instant,
-    metrics_improvement: HashMap<String, bool>,
+    metrics_improvement: Vec<bool>,
     archive: Archive,
 }
 
@@ -52,27 +50,27 @@ impl GenerationKeeper {
     }
 
     pub fn with_keep_n_best(objective: Option<Objective>, keep_n_best: usize) -> Self {
+        let count = objective.as_ref().map_or(0, |o| o.metric_names().len());
+        let quality_count = objective.as_ref().map_or(0, |o| o.quality_metrics().len());
         let archive = if objective
             .as_ref()
-            .map(|o| o.is_multi_objective())
-            .unwrap_or(false)
+            .is_some_and(Objective::is_multi_objective)
         {
-            Archive::Pareto(ParetoFront::new(
-                keep_n_best * PARETO_MAX_POP_SIZE_MULTIPLIER,
+            Archive::Pareto(ParetoFront::for_objective(
+                keep_n_best.saturating_mul(PARETO_MAX_POP_SIZE_MULTIPLIER),
+                count,
             ))
         } else {
             Archive::Hall(HallOfFame::new(keep_n_best.max(1)))
         };
-        let mut keeper = Self {
-            objective,
+        Self {
+            quality_count,
             generation_num: 0,
             stagnation_counter: 0,
             stagnation_start: Instant::now(),
-            metrics_improvement: HashMap::new(),
+            metrics_improvement: vec![false; count],
             archive,
-        };
-        keeper.reset_metrics_improvement();
-        keeper
+        }
     }
 
     pub fn with_initial_generation(mut self, population: PopulationT) -> Self {
@@ -85,7 +83,7 @@ impl GenerationKeeper {
     }
 
     pub fn best_individuals(&self) -> Vec<crate::golem::optimisers::history::Individual> {
-        self.archive.items()
+        self.archive.items().to_vec()
     }
 
     pub fn stagnation_iter_count(&self) -> usize {
@@ -110,9 +108,16 @@ impl GenerationKeeper {
 
     /// Update the archive without consuming a generation or changing stagnation.
     pub fn update_archive(&mut self, population: &PopulationT) {
-        let previous = self.archive_fitness();
+        let previous = self.worst_values();
         self.archive.update(population);
-        self.update_improvements(&previous);
+        let current = self.worst_values();
+        for (improved, (before, after)) in self
+            .metrics_improvement
+            .iter_mut()
+            .zip(previous.into_iter().zip(current))
+        {
+            *improved = after < before;
+        }
     }
 
     pub fn append(&mut self, population: &PopulationT) {
@@ -126,63 +131,19 @@ impl GenerationKeeper {
         }
     }
 
-    fn metric_ids(&self) -> Vec<String> {
-        self.objective
-            .as_ref()
-            .map(|o| {
-                let mut ids = o.quality_metrics();
-                ids.extend(o.complexity_metrics());
-                ids
-            })
-            .unwrap_or_default()
-    }
-
-    fn reset_metrics_improvement(&mut self) {
-        self.metrics_improvement = self
-            .metric_ids()
-            .into_iter()
-            .map(|id| (id, false))
-            .collect();
-    }
-
-    fn archive_fitness(&self) -> HashMap<String, Vec<f64>> {
+    fn worst_values(&self) -> Vec<f64> {
         let items = self.archive.items();
         if items.is_empty() {
-            return HashMap::new();
+            return vec![f64::INFINITY; self.metrics_improvement.len()];
         }
-        let mut result = HashMap::new();
-        for (metric_idx, metric_id) in self.metric_ids().iter().enumerate() {
-            let values: Vec<f64> = items
-                .iter()
-                .map(|ind| {
-                    ind.fitness
-                        .values()
-                        .get(metric_idx)
-                        .copied()
-                        .unwrap_or(f64::INFINITY)
-                })
-                .collect();
-            result.insert(metric_id.clone(), values);
-        }
-        result
-    }
-
-    fn update_improvements(&mut self, previous_metric_archive: &HashMap<String, Vec<f64>>) {
-        self.reset_metrics_improvement();
-        let current = self.archive_fitness();
-        for metric in self.metric_ids() {
-            let previous_worst = previous_metric_archive
-                .get(&metric)
-                .and_then(|v| v.iter().copied().reduce(f64::max))
-                .unwrap_or(f64::INFINITY);
-            let current_worst = current
-                .get(&metric)
-                .and_then(|v| v.iter().copied().reduce(f64::max))
-                .unwrap_or(f64::INFINITY);
-            if is_metric_worse(&[previous_worst], &[current_worst]) {
-                self.metrics_improvement.insert(metric.clone(), true);
+        let mut worst = vec![f64::NEG_INFINITY; self.metrics_improvement.len()];
+        for item in items {
+            let values = item.fitness.values();
+            for (index, value) in worst.iter_mut().enumerate() {
+                *value = value.max(values.get(index).copied().unwrap_or(f64::INFINITY));
             }
         }
+        worst
     }
 }
 
@@ -196,28 +157,14 @@ impl ImprovementWatcher for GenerationKeeper {
     }
 
     fn is_any_improved(&self) -> bool {
-        self.metrics_improvement.values().any(|&v| v)
+        self.metrics_improvement.contains(&true)
     }
 
     fn is_quality_improved(&self) -> bool {
-        self.objective
-            .as_ref()
-            .map(|o| {
-                o.quality_metrics()
-                    .iter()
-                    .any(|id| self.metrics_improvement.get(id).copied().unwrap_or(false))
-            })
-            .unwrap_or(self.is_any_improved())
+        self.metrics_improvement[..self.quality_count].contains(&true)
     }
 
     fn is_complexity_improved(&self) -> bool {
-        self.objective
-            .as_ref()
-            .map(|o| {
-                o.complexity_metrics()
-                    .iter()
-                    .any(|id| self.metrics_improvement.get(id).copied().unwrap_or(false))
-            })
-            .unwrap_or(false)
+        self.metrics_improvement[self.quality_count..].contains(&true)
     }
 }

@@ -176,8 +176,7 @@ fn evaluate_population_parallel(
     pool: &CpuEvaluator,
     population: Vec<Individual>,
 ) -> Vec<Individual> {
-    let (individuals_to_evaluate, individuals_to_skip) =
-        split_individuals_to_evaluate(population.clone());
+    let (individuals_to_evaluate, individuals_to_skip) = split_individuals_to_evaluate(population);
 
     let evaluation_results: Vec<Option<GraphEvalResult>> = pool.0.install(|| {
         individuals_to_evaluate
@@ -195,13 +194,9 @@ fn evaluate_population_parallel(
             .collect()
     });
 
-    let individuals_evaluated =
-        apply_evaluation_results(individuals_to_evaluate, evaluation_results);
-    let mut successful_evals = individuals_evaluated;
-    successful_evals.extend(individuals_to_skip);
-
-    if successful_evals.is_empty() {
-        for single_ind in population {
+    // Only retry a population that timed out before any evaluation began.
+    if individuals_to_skip.is_empty() && evaluation_results.iter().all(Option::is_none) {
+        for single_ind in individuals_to_evaluate {
             if let Some(result) = evaluate_single(
                 &adapter,
                 &objective,
@@ -212,14 +207,16 @@ fn evaluate_population_parallel(
             ) {
                 let applied = apply_evaluation_results(vec![single_ind], vec![Some(result)]);
                 if !applied.is_empty() {
-                    successful_evals = applied;
-                    break;
+                    return applied;
                 }
             }
         }
+        return Vec::new();
     }
 
-    successful_evals
+    let mut successful = apply_evaluation_results(individuals_to_evaluate, evaluation_results);
+    successful.extend(individuals_to_skip);
+    successful
 }
 
 #[derive(Clone)]

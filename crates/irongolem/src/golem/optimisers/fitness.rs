@@ -115,11 +115,7 @@ impl MultiObjFitness {
         let weights: Vec<f64> = match weights {
             Some(w) if w.len() == values.len() => w.to_vec(),
             Some(w) if w.len() == 1 && !values.is_empty() => vec![w[0]; values.len()],
-            Some(w) => {
-                let mut padded = w.to_vec();
-                padded.resize(values.len(), 1.0);
-                padded
-            }
+            Some(_) => return Self::from_wvalues(Vec::new(), Vec::new()),
             None => vec![1.0; values.len()],
         };
         let wvalues: Vec<f64> = values
@@ -136,6 +132,12 @@ impl MultiObjFitness {
 
     pub fn is_valid(&self) -> bool {
         !self.wvalues.is_empty()
+            && self.wvalues.len() == self.weights.len()
+            && self
+                .wvalues
+                .iter()
+                .chain(&self.weights)
+                .all(|x| x.is_finite())
     }
 
     pub fn values(&self) -> &[f64] {
@@ -147,6 +149,10 @@ impl MultiObjFitness {
     }
 
     pub fn set_values(&mut self, values: &[f64]) {
+        if values.len() != self.weights.len() {
+            self.clear_values();
+            return;
+        }
         self.wvalues = values
             .iter()
             .zip(self.weights.iter())
@@ -159,18 +165,10 @@ impl MultiObjFitness {
     }
 
     pub fn dominates(&self, other: &MultiObjFitness) -> bool {
-        if !self.is_valid() || !other.is_valid() {
+        if self.wvalues.len() != other.wvalues.len() || !self.is_valid() || !other.is_valid() {
             return false;
         }
-        let mut not_equal = false;
-        for (s, o) in self.wvalues.iter().zip(other.wvalues.iter()) {
-            if is_metric_worse(std::slice::from_ref(o), std::slice::from_ref(s)) {
-                not_equal = true;
-            } else if is_metric_worse(std::slice::from_ref(s), std::slice::from_ref(o)) {
-                return false;
-            }
-        }
-        not_equal
+        dominates(&self.wvalues, &other.wvalues)
     }
 
     fn cmp_lex(&self, other: &Self) -> Option<Ordering> {
@@ -190,6 +188,19 @@ impl MultiObjFitness {
             None
         }
     }
+}
+
+/// Compare two validated, equally sized vectors of weighted costs.
+pub(crate) fn dominates(left: &[f64], right: &[f64]) -> bool {
+    debug_assert_eq!(left.len(), right.len());
+    let mut better = false;
+    for (a, b) in left.iter().zip(right) {
+        if a > b {
+            return false;
+        }
+        better |= a < b;
+    }
+    better
 }
 
 impl PartialEq for MultiObjFitness {
@@ -232,6 +243,13 @@ impl Fitness {
             Fitness::Invalid => vec![],
             Fitness::Single(s) => s.values(),
             Fitness::Multi(m) => m.values().to_vec(),
+        }
+    }
+
+    pub(crate) fn multi_values(&self) -> Option<&[f64]> {
+        match self {
+            Self::Multi(fitness) if fitness.is_valid() => Some(fitness.values()),
+            _ => None,
         }
     }
 
