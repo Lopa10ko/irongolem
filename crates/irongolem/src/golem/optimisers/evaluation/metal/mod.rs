@@ -8,7 +8,9 @@ use rayon::prelude::*;
 #[cfg(target_os = "macos")]
 mod runtime;
 #[cfg(target_os = "macos")]
-pub use runtime::{devices, DispatchStats, MetalDevice, MetalEvaluator};
+pub use runtime::{
+    devices, DispatchStats, MetalDevice, MetalEvaluator, MetalPipeline, PipelineStats,
+};
 #[cfg(test)]
 mod tests;
 

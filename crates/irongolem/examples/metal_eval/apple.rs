@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 
 mod benchmark;
+mod overlap;
 const GROUPS: [usize; 4] = [1, 4, 16, 64];
 
 pub fn run() -> Result<(), String> {
@@ -19,19 +20,23 @@ pub fn run() -> Result<(), String> {
     }
     let [mode, device, registry_id, memory, limit] = args.as_slice() else {
         return Err(
-            "Supply --list, --verify[-optimized] or --benchmark[-optimized] with --device ID --memory-bytes LIMIT".into(),
+            "Supply --list, --verify or --benchmark (optional -optimized or -async suffix) with --device ID --memory-bytes LIMIT".into(),
         );
     };
-    let optimized = mode.ends_with("-optimized");
-    let mode = mode.strip_suffix("-optimized").unwrap_or(mode);
-    if device != "--device"
-        || memory != "--memory-bytes"
-        || !matches!(mode, "--verify" | "--benchmark")
-    {
-        return Err("Expected (--verify | --benchmark) --device ID --memory-bytes LIMIT".into());
+    if device != "--device" || memory != "--memory-bytes" {
+        return Err("Expected --device ID --memory-bytes LIMIT".into());
     }
     let id = registry_id.parse().map_err(|_| "Invalid registry ID")?;
     let limit = limit.parse().map_err(|_| "Invalid byte limit")?;
+    if matches!(mode.as_str(), "--verify-async" | "--benchmark-async") {
+        println!("{}", overlap::run(mode, id, limit)?);
+        return Ok(());
+    }
+    let optimized = mode.ends_with("-optimized");
+    let mode = mode.strip_suffix("-optimized").unwrap_or(mode);
+    if !matches!(mode, "--verify" | "--benchmark") {
+        return Err("Unknown Metal evaluation mode".into());
+    }
     let mut gpu = MetalEvaluator::new(id, limit)?;
     let checked = verify(&mut gpu, limit)?;
     let mut report = json!({"device":gpu.device(),"memory_limit":limit,"verification":checked});

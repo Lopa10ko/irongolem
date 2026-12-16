@@ -3,7 +3,7 @@ use std::time::Instant;
 use metal_rs::{
     foreign_types::ForeignType,
     objc::{rc::autoreleasepool, runtime::Sel, Message},
-    Buffer, CommandQueue, CompileOptions, ComputePipelineState, Device, MTLBuffer,
+    Buffer, CommandBuffer, CommandQueue, CompileOptions, ComputePipelineState, Device, MTLBuffer,
     MTLCommandBufferStatus, MTLResourceOptions, MTLSize,
 };
 use serde::Serialize;
@@ -28,6 +28,31 @@ fn describe(device: &Device) -> MetalDevice {
         unified_memory: device.has_unified_memory(),
         max_buffer_bytes: device.max_buffer_length(),
     }
+}
+
+mod pipeline;
+pub use pipeline::{MetalPipeline, PipelineStats};
+
+fn scores(ids: impl ExactSizeIterator<Item = usize>, outputs: &[f32]) -> Vec<MultiObjectiveResult> {
+    ids.zip(outputs.chunks_exact(2))
+        .map(|(id, pair)| MultiObjectiveResult {
+            id,
+            fitness: if pair[0].is_finite() {
+                Ok(vec![f64::from(pair[0]), f64::from(pair[1])])
+            } else {
+                Err("Non-finite regression loss".into())
+            },
+        })
+        .collect()
+}
+
+// Host uptime in nanoseconds, in the time domain used by the command timestamps.
+fn uptime_ns() -> u64 {
+    unsafe extern "C" {
+        fn clock_gettime_nsec_np(clock: std::ffi::c_int) -> u64;
+    }
+    // SAFETY: CLOCK_UPTIME_RAW is 8 in the macOS SDK.
+    unsafe { clock_gettime_nsec_np(8) }
 }
 
 /// A missing device can mean the host has denied this process GPU access.
@@ -140,6 +165,11 @@ impl MetalEvaluator {
         autoreleasepool(|| describe(&self.device))
     }
 
+    /// Free the reusable data buffer without rebuilding the Metal pipeline.
+    pub fn release_buffer(&mut self) {
+        self.buffer = None;
+    }
+
     pub fn last_dispatch(&self) -> Option<DispatchStats> {
         self.stats
     }
@@ -246,19 +276,7 @@ impl MetalEvaluator {
         let pack_ns = clock.elapsed().as_nanos() as u64;
         let (rows, stats) = autoreleasepool(|| {
             self.dispatch(&data.samples, &programs, pack_ns, |outputs| {
-                batch
-                    .requests
-                    .iter()
-                    .zip(outputs.chunks_exact(2))
-                    .map(|(r, pair)| MultiObjectiveResult {
-                        id: r.id,
-                        fitness: if pair[0].is_finite() {
-                            Ok(vec![f64::from(pair[0]), f64::from(pair[1])])
-                        } else {
-                            Err("Non-finite regression loss".into())
-                        },
-                    })
-                    .collect()
+                scores(batch.requests.iter().map(|r| r.id), outputs)
             })
         })?;
         self.stats = Some(stats);
@@ -299,6 +317,22 @@ impl MetalEvaluator {
         pack_ns: u64,
         read: impl FnOnce(&[f32]) -> R,
     ) -> Result<(R, DispatchStats), String> {
+        let reusable = self.buffer.take();
+        let flight = self.enqueue(samples, graphs, pack_ns, reusable)?;
+        let (rows, completed) = flight.finish(read)?;
+        if self.groups.is_some() {
+            self.buffer = Some(completed.buffer);
+        }
+        Ok((rows, completed.stats))
+    }
+
+    fn enqueue(
+        &self,
+        samples: &[[f32; 2]],
+        graphs: &Programs,
+        pack_ns: u64,
+        reusable: Option<Buffer>,
+    ) -> Result<InFlight, String> {
         let clock = Instant::now();
         let ns = || clock.elapsed().as_nanos() as u64;
         let count = graphs.node_offsets.len() - 1;
@@ -309,7 +343,7 @@ impl MetalEvaluator {
         let output_bytes = count as u64 * 8;
         let input_bytes = bytes - output_bytes - scratch_bytes;
         // Drop an undersized buffer before allocating its replacement.
-        let prior = self.buffer.take().filter(|buffer| buffer.length() >= bytes);
+        let prior = reusable.filter(|buffer| buffer.length() >= bytes);
         let buffer_reuses = usize::from(prior.is_some());
         let buffer = match prior {
             Some(b) => b,
@@ -331,6 +365,7 @@ impl MetalEvaluator {
             pairs.copy_from_nonoverlapping(samples.as_ptr(), n);
         }
         let uploaded = ns();
+        let prep_end_ns = uptime_ns();
         let command = self.queue.new_command_buffer();
         let encoder = command.new_compute_command_encoder();
         encoder.set_compute_pipeline_state(&self.pipeline);
@@ -354,7 +389,55 @@ impl MetalEvaluator {
                 .dispatch_thread_groups(MTLSize::new(count as u64, 1, 1), MTLSize::new(64, 1, 1));
             encoder.end_encoding();
         }
+        let command = command.to_owned();
         command.commit();
+        Ok(InFlight {
+            command,
+            buffer,
+            clock,
+            prep_end_ns,
+            stats: DispatchStats {
+                allocated_bytes,
+                input_bytes,
+                output_bytes,
+                pack_ns,
+                allocation_ns: allocated,
+                upload_ns: uploaded - allocated,
+                scratch_bytes,
+                tiles: 1,
+                buffer_reuses,
+                ..Default::default()
+            },
+        })
+    }
+}
+
+// A retained command survives the submitter's autorelease pool. Its private
+// buffer is unavailable for reuse until the command has completed.
+struct InFlight {
+    command: CommandBuffer,
+    buffer: Buffer,
+    clock: Instant,
+    prep_end_ns: u64,
+    stats: DispatchStats,
+}
+
+struct Completed {
+    buffer: Buffer,
+    stats: DispatchStats,
+    gpu_start_ns: u64,
+    gpu_end_ns: u64,
+}
+
+impl InFlight {
+    fn finish<R>(self, read: impl FnOnce(&[f32]) -> R) -> Result<(R, Completed), String> {
+        let Self {
+            command,
+            buffer,
+            clock,
+            mut stats,
+            ..
+        } = self;
         command.wait_until_completed();
         if command.status() != MTLCommandBufferStatus::Completed {
             return Err(format!(
@@ -362,7 +445,7 @@ impl MetalEvaluator {
                 command.status()
             ));
         }
-        let completed = ns();
+        let completed = clock.elapsed().as_nanos() as u64;
         // SAFETY: both MTLCommandBuffer timestamp properties return CFTimeInterval (f64).
         let (start, end): (f64, f64) = unsafe {
             (
@@ -374,29 +457,24 @@ impl MetalEvaluator {
                     .map_err(|e| e.to_string())?,
             )
         };
-        // SAFETY: the final completed pass wrote exactly two f32 values for
-        // each graph. The shared buffer remains alive for the entire read.
-        let outputs = unsafe {
-            std::slice::from_raw_parts(ptr.add(input_bytes as usize / 4).cast::<f32>(), count * 2)
-        };
+        let count = stats.output_bytes as usize / 4;
+        let ptr = buffer.contents().cast::<f32>();
+        // SAFETY: only the completed command writes the checked output region.
+        // The owning buffer lives until the caller finishes reading the slice.
+        let outputs =
+            unsafe { std::slice::from_raw_parts(ptr.add(stats.input_bytes as usize / 4), count) };
         let rows = read(outputs);
-        if self.groups.is_some() {
-            self.buffer = Some(buffer);
-        }
-        let stats = DispatchStats {
-            allocated_bytes,
-            input_bytes,
-            output_bytes,
-            pack_ns,
-            allocation_ns: allocated,
-            upload_ns: uploaded - allocated,
-            submit_wait_ns: completed - uploaded,
-            gpu_ns: ((end - start) * 1e9).round() as u64,
-            readback_ns: ns() - completed,
-            scratch_bytes,
-            tiles: 1,
-            buffer_reuses,
-        };
-        Ok((rows, stats))
+        stats.submit_wait_ns = completed - stats.allocation_ns - stats.upload_ns;
+        stats.gpu_ns = ((end - start) * 1e9).round() as u64;
+        stats.readback_ns = clock.elapsed().as_nanos() as u64 - completed;
+        Ok((
+            rows,
+            Completed {
+                buffer,
+                stats,
+                gpu_start_ns: (start * 1e9).round() as u64,
+                gpu_end_ns: (end * 1e9).round() as u64,
+            },
+        ))
     }
 }
