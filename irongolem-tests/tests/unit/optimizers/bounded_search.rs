@@ -678,3 +678,160 @@ fn operation_groups_preserve_pipeline_roles_and_produce_novel_offspring() {
     assert_eq!(report.counts.attempted, 12);
     assert_eq!(report.evolution_steps, 5);
 }
+
+#[test]
+fn cached_restarts_match_fresh_parallel_and_sequential_runs() {
+    use irongolem::golem::optimisers::genetic::{CpuEvaluator, EvaluationCache};
+    use std::collections::HashSet;
+
+    let graphs: Vec<_> = (0..20).map(graph_named).collect();
+    let space: Vec<_> = graphs
+        .iter()
+        .map(|graph| IndexedGraph {
+            graph,
+            edits: vec![("replace", (0..graphs.len()).collect())],
+        })
+        .collect();
+    let mut cache = EvaluationCache::new("fixed fit seed");
+    assert!(CpuEvaluator::new(0).is_err());
+    let pool = CpuEvaluator::new(2).unwrap();
+    let objective = |graph: &ConvertedGraph| Ok(graph.nodes[0].name.parse::<f64>().unwrap());
+    let mut dispatched = HashSet::new();
+    for restart in 1..=5 {
+        let config = SearchConfig {
+            seed: restart,
+            ..config(12, 20)
+        };
+        let fresh = optimise_bounded_distinct(
+            &space,
+            &[0, 1],
+            &config,
+            |_| true,
+            |batch| Ok(evaluate_sequential(batch, objective)),
+        )
+        .unwrap();
+        let actual = optimise_bounded_distinct(
+            &space,
+            &[0, 1],
+            &config,
+            |_| true,
+            |batch| {
+                cache.evaluate_batch(&"fixed fit seed", restart, batch, |missing| {
+                    assert_eq!(restart, 1);
+                    assert!(!missing.is_empty());
+                    for request in missing {
+                        assert!(dispatched.insert(request.graph.nodes[0].name.clone()));
+                    }
+                    let mut results = pool.evaluate(missing, objective);
+                    results.reverse();
+                    Ok(results)
+                })
+            },
+        )
+        .unwrap();
+        assert_eq!(actual, fresh);
+    }
+    assert_eq!(dispatched.len(), graphs.len());
+}
+
+#[test]
+fn cache_misses_retry_failures_and_rebind_hits_by_request_id() {
+    use irongolem::golem::optimisers::genetic::{EvaluationCache, EvaluationRequest};
+    let mut cache = EvaluationCache::new(42);
+    let request = |id, g| EvaluationRequest {
+        id,
+        graph: graph_named(g),
+    };
+    let cold = [request(2, 0), request(1, 1), request(4, 2)];
+    let results = cache
+        .evaluate_batch(&42, 1, &cold, |_| {
+            Ok(vec![
+                EvaluationResult {
+                    id: 1,
+                    fitness: Err("failed".into()),
+                },
+                EvaluationResult {
+                    id: 4,
+                    fitness: Ok(f64::NAN),
+                },
+                EvaluationResult {
+                    id: 2,
+                    fitness: Ok(-0.9317292281383386),
+                },
+            ])
+        })
+        .unwrap();
+    assert!(results[1].fitness.is_err());
+    let warm = [request(8, 1), request(5, 0), request(7, 2)];
+    let results = cache
+        .evaluate_batch(&42, 2, &warm, |missing| {
+            assert_eq!(missing.iter().map(|r| r.id).collect::<Vec<_>>(), [8, 7]);
+            Ok(evaluate_sequential(missing, |_| Ok(0.25)))
+        })
+        .unwrap();
+    assert_eq!(results.iter().map(|r| r.id).collect::<Vec<_>>(), [8, 5, 7]);
+    assert_eq!(results[1].fitness, Ok(-0.9317292281383386));
+    let hit = cache.lookup(&42, 5, &warm[1]).unwrap();
+    assert_eq!(
+        (hit.source_restart, hit.source_id, hit.result.id),
+        (1, 2, 5)
+    );
+    assert!(cache.lookup(&43, 5, &warm[1]).is_none());
+    assert!(cache.lookup(&42, 1, &warm[1]).is_none());
+    assert!(cache.lookup(&42, 1, &warm[0]).is_none());
+    assert!(cache.evaluate_batch(&43, 5, &warm, |_| panic!()).is_err());
+}
+
+#[test]
+fn malformed_dispatch_does_not_seed_the_cache() {
+    use irongolem::golem::optimisers::genetic::{EvaluationCache, EvaluationRequest};
+    let requests = [0, 1].map(|id| EvaluationRequest {
+        id,
+        graph: graph_named(id),
+    });
+    let mut cache = EvaluationCache::new(1);
+    for ids in [vec![0], vec![0, 0], vec![0, 2]] {
+        assert!(cache
+            .evaluate_batch(&1, 1, &requests, |_| Ok(ids
+                .into_iter()
+                .map(|id| EvaluationResult {
+                    id,
+                    fitness: Ok(0.)
+                })
+                .collect()))
+            .is_err());
+        assert!(cache.lookup(&1, 2, &requests[0]).is_none());
+    }
+    assert!(cache
+        .evaluate_batch(&1, 1, &requests, |_| Err("interrupted".into()))
+        .is_err());
+    assert!(cache.lookup(&1, 2, &requests[0]).is_none());
+}
+
+#[test]
+fn cache_identity_includes_topology_and_parameters_and_keeps_first_payload() {
+    use irongolem::golem::optimisers::genetic::{EvaluationCache, EvaluationRequest};
+    let mut cache = EvaluationCache::new("fixture");
+    let mut request = EvaluationRequest {
+        id: 3,
+        graph: starting_graph(&fixture(), "shared-parent"),
+    };
+    let result = EvaluationResult {
+        id: 12,
+        fitness: Ok(0.5),
+    };
+    assert!(!cache.record(&"other", 1, &request.graph, &result, vec![1]));
+    assert!(cache.record(&"fixture", 1, &request.graph, &result, vec![1]));
+    assert!(!cache.record(&"fixture", 2, &request.graph, &result, vec![0]));
+    let hit = cache.lookup(&"fixture", 3, &request).unwrap();
+    assert_eq!((hit.source_id, hit.result.id), (12, 3));
+    assert_eq!(hit.payload, &[1]);
+    let original = request.graph.clone();
+    request.graph.nodes[0]
+        .params
+        .insert("new".into(), Value::from(2));
+    assert!(cache.lookup(&"fixture", 3, &request).is_none());
+    request.graph = original;
+    request.graph.edges.pop();
+    assert!(cache.lookup(&"fixture", 3, &request).is_none());
+}

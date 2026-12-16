@@ -14,7 +14,7 @@ pub struct SearchConfig {
     pub operations: Vec<String>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct EvaluationRequest {
     pub id: usize,
     pub graph: ConvertedGraph,

@@ -25,6 +25,8 @@ BLOCKED_PROMOTIONS_PIN_DIR = PIN_DIR.parents[1] / "010-blocked-promotions/data"
 BLOCKED_PROMOTIONS_SOURCES_SHA256 = "d09f3d9455b3d4dae290432ab709f50b3878cec0638e698abfa5ae276cb85cd1"
 CROSS_RESTART_PIN_DIR = PIN_DIR.parents[1] / "011-cross-restart-cache/data"
 CROSS_RESTART_SOURCES_SHA256 = "c25a882ed12c6515bfaf7ee54dd57114767df5f4d971ce6af04ca2739e55c549"
+REPLICATION_PIN_DIR = PIN_DIR.parents[1] / "012-core-evaluation-cache/data"
+REPLICATION_SOURCES_SHA256 = "7e1ee607196c4e6c4d2d4cd26ed51f07a1f69e7ac88a3fd7ab568398b0f2f117"
 CATALOGUE_SHA256 = "bd0afb95942f9339d20b9603f7fb3e3520710ae6890ffc6b602f54f15baf5092"
 DATASETS = ("har", "students")
 DISTINCT_DATASETS = ("vertebral", "waveform")
@@ -109,6 +111,7 @@ CROSS_RESTART_POLICY = {
                  "order": "alternate rust and cached by dataset",
                  "confirmation_order": "alternate rust and cached by dataset"},
 }
+REPLICATION_POLICY = {**CROSS_RESTART_POLICY, "source_manifest_sha256": REPLICATION_SOURCES_SHA256}
 PERMANENT_SEAL_MODES = (BLOCKED_PROMOTIONS_MODE, CROSS_RESTART_MODE)
 
 
@@ -146,7 +149,7 @@ def load_pins(directory=PIN_DIR):
     contents = (directory / "sources.json").read_bytes()
     source_sha = sha(contents)
     indexed = (DIVERSITY_SOURCES_SHA256, QUALITY_GATE_SOURCES_SHA256, BLOCKED_PROMOTIONS_SOURCES_SHA256,
-               CROSS_RESTART_SOURCES_SHA256)
+               CROSS_RESTART_SOURCES_SHA256, REPLICATION_SOURCES_SHA256)
     if source_sha not in (SOURCES_SHA256, DISTINCT_SOURCES_SHA256, TIMED_SOURCES_SHA256,
                           FINALIST_SOURCES_SHA256, *indexed):
         raise ValueError("CV source pins changed")
@@ -189,7 +192,9 @@ def read_policy(suite):
     elif mode == BLOCKED_PROMOTIONS_MODE:
         expected = {**BLOCKED_PROMOTIONS_POLICY, "harness_sha256": finalist_harness_sha256()}
     elif mode == CROSS_RESTART_MODE:
-        expected = {**CROSS_RESTART_POLICY, "harness_sha256": finalist_harness_sha256()}
+        pinned = (REPLICATION_POLICY if policy.get("source_manifest_sha256") == REPLICATION_SOURCES_SHA256
+                  else CROSS_RESTART_POLICY)
+        expected = {**pinned, "harness_sha256": finalist_harness_sha256()}
     if not isinstance(binary, str) or not re.fullmatch(r"[a-f0-9]{64}", binary) or policy != {
         **expected, "rust_binary_sha256": binary,
     }:
@@ -225,12 +230,17 @@ def cv_folds(frozen, path, pins_dir=None):
         expected_dir, settings = TIMED_PIN_DIR, TIMED_SETTINGS
     else:
         expected_dir, settings = (DISTINCT_PIN_DIR if distinct else PIN_DIR), {}
-    pin = load_pins(expected_dir if pins_dir is None else pins_dir)[dataset]
     policy_digest = None
     if timed or distinct or mode:
         policy, policy_digest = read_policy(frozen.path.resolve().parents[2])
+        if mode == CROSS_RESTART_MODE:
+            if policy["source_manifest_sha256"] == REPLICATION_SOURCES_SHA256:
+                expected_dir = REPLICATION_PIN_DIR
+            if pins_dir is not None and digest(Path(pins_dir) / "sources.json") != policy["source_manifest_sha256"]:
+                raise ValueError("Cache assignment differs from the active policy")
         if dataset not in policy["datasets"] or any(manifest.get(key) != value for key, value in settings.items()):
             raise ValueError("CV policy does not match the development dataset")
+    pin = load_pins(expected_dir if pins_dir is None else pins_dir)[dataset]
     if policy_digest != manifest.get("policy_sha256"):
         raise ValueError("CV policy fingerprint differs from the development manifest")
     contents = Path(path).read_bytes()
