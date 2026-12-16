@@ -148,6 +148,22 @@ class ReplayTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             finalist_window("uci-cmc", "shared", 10, 5)
 
+    def test_quality_gate_allows_exactly_the_shared_rust_schedule(self):
+        from cv_data import QUALITY_GATE_DATASETS
+
+        for dataset in QUALITY_GATE_DATASETS:
+            for trial in range(1, 11):
+                for restart in range(1, 6):
+                    window = finalist_window(dataset, "shared", trial, restart)
+                    self.assertEqual((window["driver"], window["seed"], window["time_budget_ns"]),
+                                     ("rust", 5 * (trial - 1) + restart, 60_000_000_000))
+            for arm in ("rust", "golem", "confirmation", "gated", "reserve-only"):
+                with self.assertRaises(ValueError):
+                    finalist_window(dataset, arm, 10, 5)
+            for trial, restart in ((0, 1), (11, 1), (1, 0), (1, 6), (True, 1), (1, 1.0)):
+                with self.assertRaises(ValueError):
+                    finalist_window(dataset, "shared", trial, restart)
+
 
 class JournalTests(unittest.TestCase):
     def test_driver_rejects_changed_finalist_identity_before_evaluation(self):
@@ -211,6 +227,66 @@ class JournalTests(unittest.TestCase):
             (path / "uci-mice-protein-expression-source.json").write_text("{}")
             with self.assertRaisesRegex(ValueError, "CV source pin changed for uci-mice-protein-expression"):
                 load_pins(path)
+
+    def test_quality_gate_driver_checks_identity_and_grant_before_evaluation(self):
+        from cv_data import QUALITY_GATE_DATASETS, QUALITY_GATE_MODE
+
+        dataset, other_dataset = QUALITY_GATE_DATASETS
+        window = finalist_window(dataset, "shared", 10, 5)
+        manifest = {"mode": "fixed_time", "suite_profile": QUALITY_GATE_MODE,
+                    "dataset_id": dataset, "policy_sha256": "pinned"}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            journal = SimpleNamespace(path=path / "driver.jsonl", origin_ns=ORIGIN,
+                                      deadline_ns=ORIGIN + 60_000_000_000)
+            inputs = {"implementation": "rust", "window": window, "manifest": manifest}
+            inputs_path = path / "run-inputs.json"
+            for changed in (dict(window, driver="golem"), dict(window, seed=49),
+                            dict(window, time_budget_ns=90_000_000_000),
+                            finalist_window(other_dataset, "shared", 10, 5)):
+                inputs_path.write_text(json.dumps(dict(inputs, window=changed)))
+                with self.assertRaises(ValueError):
+                    finalist_driver_window(journal, manifest, "rust", seed=50)
+            inputs_path.write_text(json.dumps(inputs))
+            self.assertEqual(finalist_driver_window(journal, manifest, "rust", seed=50), window)
+            with self.assertRaises(ValueError):
+                finalist_driver_window(journal, dict(manifest, suite_profile="diversity_shortlisting"), "rust")
+            with self.assertRaises(ValueError):
+                finalist_driver_window(journal, manifest, "golem")
+            journal.deadline_ns += 1
+            with self.assertRaises(ValueError):
+                finalist_driver_window(journal, manifest, "rust")
+
+    def test_quality_gate_pins_exact_source_and_margin(self):
+        from cv_data import (QUALITY_GATE_DATASETS, QUALITY_GATE_PIN_DIR, QUALITY_GATE_POLICY,
+                             finalist_harness_sha256, load_pins, read_policy)
+
+        pinned = load_pins(QUALITY_GATE_PIN_DIR)
+        self.assertEqual(tuple(pinned), QUALITY_GATE_DATASETS)
+        for dataset, pin in pinned.items():
+            self.assertEqual(pin["download_filename"], f"{dataset}.zip")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            index = (QUALITY_GATE_PIN_DIR / "sources.json").read_bytes()
+            (path / "sources.json").write_bytes(index)
+            for entry in json.loads(index).values():
+                pin = entry["manifest"]
+                (path / pin).write_bytes((QUALITY_GATE_PIN_DIR / pin).read_bytes())
+            (path / "uci-wisdm-watch-source.json").write_text("{}")
+            with self.assertRaisesRegex(ValueError, "CV source pin changed for uci-wisdm-watch"):
+                load_pins(path)
+            (path / "sources.json").write_bytes(index + b"\n")
+            with self.assertRaisesRegex(ValueError, "CV source pins changed"):
+                load_pins(path)
+            policy_path = path / "policy.json"
+            policy = {**QUALITY_GATE_POLICY, "harness_sha256": finalist_harness_sha256(),
+                      "rust_binary_sha256": "a" * 64}
+            policy_path.write_text(json.dumps(policy))
+            self.assertEqual(read_policy(path)[0]["cv_margin"], "0.010")
+            for margin in ("0.01", "0.011", 0.010):
+                policy_path.write_text(json.dumps(dict(policy, cv_margin=margin)))
+                with self.assertRaisesRegex(ValueError, "benchmark policy differs"):
+                    read_policy(path)
 
     def test_transient_darwin_permission_error_does_not_confirm_cleanup(self):
         with patch("os.killpg", side_effect=[PermissionError(), ProcessLookupError()]):

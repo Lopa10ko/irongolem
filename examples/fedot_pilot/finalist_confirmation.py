@@ -3,13 +3,16 @@ import json
 import os
 import sys
 import time
+from decimal import Decimal
 from itertools import combinations
 from pathlib import Path
 
+from cv_data import QUALITY_GATE_POLICY
 from timed import Journal, read_events, read_json, require, sha, supervise, write_json
 
 ALLOWANCE_NS = 30_000_000_000
 TOLERANCE_NS = 2_000_000_000
+CV_MARGIN = QUALITY_GATE_POLICY["cv_margin"]
 WORKER = Path(__file__).resolve()
 
 
@@ -83,6 +86,58 @@ def confirmation_metrics(short, outcome, cv_rows):
             "distinct_predictions": len(set(successful))}
 
 
+def quality_gate_decisions(short, outcome, margin=CV_MARGIN):
+    from cv_benchmark import known_fitness
+
+    require(margin == CV_MARGIN, "The CV quality gate requires the pinned 0.010 margin")
+    candidates = short["candidates"]
+    require(all(known_fitness(row.get("fitness")) for row in candidates),
+            "Missing or invalid finalist CV score provenance")
+    reserve = {}
+    for row in outcome["outcomes"]:
+        index = row["id"]
+        require(type(index) is int and 0 <= index < len(candidates)
+                and row["graph_id"] == candidates[index]["graph_id"] and index not in reserve,
+                "Confirmation result does not match the shared finalist order")
+        require("fitness" not in row or known_fitness(row["fitness"]), "Invalid finalist reserve score")
+        reserve[index] = row
+
+    fallback = outcome["counts"]["fallback"]
+    starter = reserve.get(0, {})
+    require(fallback or (outcome["valid_timing"] and "fitness" in starter),
+            "Confirmation replay requires a valid starter reserve score")
+    reserve_winner = outcome["winner"]
+    gate_winner = reserve_winner if fallback else {key: starter[key] for key in ("id", "graph_id", "fitness")}
+    evidence = []
+    if candidates:
+        starter_cv = -Decimal(str(candidates[0]["fitness"]))
+        starter_reserve = -Decimal(str(starter["fitness"])) if "fitness" in starter else None
+        threshold = starter_cv - Decimal(margin)
+        for index, row in enumerate(candidates[1:], 1):
+            challenger_cv = -Decimal(str(row["fitness"]))
+            result = reserve.get(index, {})
+            challenger_reserve = -Decimal(str(result["fitness"])) if "fitness" in result else None
+            reserve_delta = (challenger_reserve - starter_reserve
+                             if challenger_reserve is not None and starter_reserve is not None else None)
+            passes_cv = challenger_cv >= threshold
+            improves_reserve = reserve_delta is not None and reserve_delta > 0
+            eligible = not fallback and passes_cv and improves_reserve
+            evidence.append({"id": index, "graph_id": row["graph_id"],
+                             "cv_f1_delta": float(challenger_cv - starter_cv),
+                             "reserve_f1_delta": float(reserve_delta) if reserve_delta is not None else None,
+                             "passes_cv_margin": passes_cv, "has_reserve_improvement": improves_reserve,
+                             "eligible": eligible})
+            if eligible and result["fitness"] < gate_winner["fitness"]:
+                gate_winner = {key: result[key] for key in ("id", "graph_id", "fitness")}
+
+    changed = gate_winner != reserve_winner
+    fallback_reason = "shared_cv_fallback" if reserve_winner is not None else "shared_unavailable"
+    return {"reserve-only": {"winner": reserve_winner, "reason": fallback_reason if fallback else "best_reserve"},
+            "cv-gated": {"winner": gate_winner,
+                         "reason": fallback_reason if fallback else "eligible_challenger" if gate_winner["id"] else "starter"},
+            "candidates": evidence, "fallback": fallback, "blocked": changed, "changed": changed}
+
+
 def checked_json(path, expected):
     payload = Path(path).read_bytes()
     require(sha(payload) == expected, f"Changed benchmark record {path}")
@@ -96,6 +151,34 @@ def shortlist_worker(inputs, journal):
     journal.emit("shortlist", candidates=rows)
 
 
+def verify_confirmation_shortlist(inputs, phase, manifest):
+    from cv_data import DIVERSITY_MODE, QUALITY_GATE_MODE
+
+    mode, identity = manifest.get("suite_profile"), inputs.get("identity")
+    if mode not in (DIVERSITY_MODE, QUALITY_GATE_MODE):
+        require(identity is None, "Confirmation identity requires a shared shortlist profile")
+        return
+    require(isinstance(identity, dict) and {"dataset", "trial", "arm"} <= identity.keys() and phase is not None,
+            "Confirmation requires a frozen shortlist")
+    dataset, trial, arm = (identity[key] for key in ("dataset", "trial", "arm"))
+    key = f"{dataset}/{trial}/{arm}"
+    if mode == QUALITY_GATE_MODE:
+        require(set(identity) == {"dataset", "trial", "arm", "shared_sha256"}
+                and type(trial) is int and 1 <= trial <= 10 and arm == "shared"
+                and isinstance(identity["shared_sha256"], str) and len(identity["shared_sha256"]) == 64
+                and all(char in "0123456789abcdef" for char in identity["shared_sha256"]),
+                "Invalid shared confirmation identity")
+        key = f"{dataset}/{trial}"
+    else:
+        require(arm in ("existing", "diversity"), "Invalid diversity confirmation identity")
+    bound = inputs["shortlist"]
+    require(dataset == manifest["dataset_id"] and phase["shortlists"].get(key) == bound["sha256"],
+            "Confirmation identity differs from frozen shortlist")
+    short = checked_json(bound["path"], bound["sha256"])
+    require(short["identity"] == identity and short["candidates"] == inputs["candidates"],
+            "Confirmation input differs from frozen shortlist")
+
+
 def confirmation_worker(inputs, journal):
     from evaluator import DeadlineReached, Evaluator
     from finalist_data import open_confirmation
@@ -107,7 +190,6 @@ def confirmation_worker(inputs, journal):
     evaluator = Evaluator(inputs["fedot_root"], inputs["golem_root"],
                           os.environ["IRONGOLEM_TIMED_CACHE"], inputs["split"], branching=True)
     from cv_benchmark import timed_environment
-    from cv_data import DIVERSITY_MODE
     from dag_evaluator import DagExecution
     from threadpoolctl import threadpool_info
 
@@ -117,19 +199,7 @@ def confirmation_worker(inputs, journal):
     manifest = evaluator.frozen.manifest
     require(manifest["frozen_split_sha256"] == inputs["split_sha256"],
             "Confirmation split changed before reserve access")
-    identity = inputs.get("identity")
-    if manifest.get("suite_profile") == DIVERSITY_MODE:
-        require(identity is not None and phase is not None, "Diversity confirmation requires a frozen shortlist")
-        dataset, trial, arm = (identity[key] for key in ("dataset", "trial", "arm"))
-        key = f"{dataset}/{trial}/{arm}"
-        bound = inputs["shortlist"]
-        require(dataset == manifest["dataset_id"] and arm in ("existing", "diversity")
-                and phase["shortlists"].get(key) == bound["sha256"], "Confirmation identity differs from frozen shortlist")
-        short = checked_json(bound["path"], bound["sha256"])
-        require(short["identity"] == identity and short["candidates"] == inputs["candidates"],
-                "Confirmation input differs from frozen shortlist")
-    else:
-        require(identity is None, "Confirmation identity requires the diversity profile")
+    verify_confirmation_shortlist(inputs, phase, manifest)
     if inputs.get("runtime") is not None:
         require(timed_environment(evaluator.manifest, "finalist confirmation") == inputs["runtime"],
                 "Confirmation runtime differs from live parity")

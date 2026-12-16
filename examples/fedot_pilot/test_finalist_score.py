@@ -13,7 +13,7 @@ import numpy as np
 import cv_benchmark as cv
 import finalist_score as finalist
 from branching_benchmark import fmt
-from cv_data import FINALIST_DATASETS
+from cv_data import FINALIST_DATASETS, QUALITY_GATE_DATASETS, QUALITY_GATE_MODE
 
 
 class ScoringTest(unittest.TestCase):
@@ -169,6 +169,71 @@ class ScoringTest(unittest.TestCase):
 
 
 class ReportingTest(unittest.TestCase):
+    def test_quality_gate_reports_paired_effects_and_counts_shared_work_once(self):
+        labels = {"start": [0, 0, 0, 0], "good": [0, 1, 0, 1], "same": [0, 1, 0, 1],
+                  "mixed": [0, 1, 1, 1], "bad": [1, 0, 1, 0]}
+        targets = labels["good"]
+        f1 = {gid: cv.f1_for(targets, predicted, 2) for gid, predicted in labels.items()}
+        split = SimpleNamespace(manifest={"dataset": "Grouped fixtures", "splits": {
+            "development": [0, 1, 2, 3], "confirmation": [4, 5], "test": [6, 7, 8, 9],
+        }})
+        counts = dict.fromkeys((*finalist.COVERAGE, *finalist.WORK), 4)
+        confirmation = counts | {"shortlisted": 4, "distinct_predictions": 3, "fallback": False,
+                                 "reason": "driver_exit", "shortlist_ns": 1_000_000_000,
+                                 "elapsed_ns": 10_000_000_000, "allocated_ns": 29_000_000_000}
+        split_scores = {"targets": targets, "groups": [0, 0, 1, 1], "graphs": {
+            gid: {"independent_test_f1": value} for gid, value in f1.items()
+        }}
+        split_predictions = {"graphs": {gid: {"labels": value} for gid, value in labels.items()}}
+        runs = {}
+        variant = ["bad", "mixed", "good"]*3 + ["same"]
+        control = ["good", "bad", "mixed"]*3 + ["good"]
+        paired = [f1[left] - f1[right] for left, right in zip(variant, control, strict=True)]
+        self.assertNotEqual(median(paired), median([f1[gid] for gid in variant]) - median([f1[gid] for gid in control]))
+        for trial, (old, new) in enumerate(zip(control, variant, strict=True), 1):
+            decision = {"reserve-only": {"winner": {"graph_id": old}, "reason": "best_reserve"},
+                        "cv-gated": {"winner": {"graph_id": new}, "reason": "eligible_challenger"},
+                        "blocked": True, "fallback": False, "candidates": [{
+                            "graph_id": old, "cv_f1_delta": -.02, "reserve_f1_delta": .1,
+                            "passes_cv_margin": False, "eligible": False,
+                        }]}
+            restarts = [dict(restart=index, seed=5*(trial-1)+index, counts=counts, allocated_ns=60_000_000_000,
+                             elapsed_ns=50_000_000_000, cleanup_ns=0) for index in range(1, 6)]
+            for arm in finalist.GATE_POLICIES:
+                run = dict(valid_timing=True, counts=counts, restarts=restarts, confirmation=confirmation,
+                           confirmation_sha256=str(trial), winner=decision[arm]["winner"])
+                if arm == "cv-gated":
+                    run["gate"] = decision
+                runs[f"{arm}-{trial}.json"] = run
+        splits = dict.fromkeys(QUALITY_GATE_DATASETS, split)
+        selection = {"suite_profile": QUALITY_GATE_MODE, "cv_margin": "0.010", "datasets": {
+            dataset: {"starter": {"graph_id": "start"}, "runs": runs} for dataset in splits
+        }}
+        scores, predictions = dict.fromkeys(splits, split_scores), dict.fromkeys(splits, split_predictions)
+        with patch.object(np, "quantile", wraps=np.quantile) as quantile:
+            report = finalist.report(selection, "a"*64, splits, scores, predictions)
+        self.assertEqual(report.count("| CV-gated vs reserve-only | 6 / 1 / 3 / 0 | "
+                                      f"+0.000000 / {fmt(median(paired), delta=True)}"), 2)
+        self.assertIn("| Physical | 6000.000000 | 600.000000 | 5000.000000 | 220.000000 | 80 | 80 | 80 | 80 |", report)
+        self.assertIn("| Policy totals | 12000.000000 | 1200.000000 | 10000.000000 | 440.000000 | 160 | 160 | 160 | 160 |", report)
+        self.assertIn("| 10 | `good` | `same` | yes | no | no | yes |", report)
+        self.assertIn("The gate blocked 10 reserve winners, returning the starter in 0 trials", report)
+        self.assertEqual(quantile.call_count, 2)
+        for query in quantile.call_args_list:
+            self.assertEqual(len(query.args[0]), 10000)
+            self.assertEqual(query.args[1], (.05/4, 1-.05/4))
+
+        missing = dict(split_scores["graphs"], same={"error": {"stage": "refit", "message": "fixture"}})
+        scores[QUALITY_GATE_DATASETS[0]] = split_scores | {"graphs": missing}
+        predictions[QUALITY_GATE_DATASETS[0]] = {"graphs": {gid: row for gid, row in split_predictions["graphs"].items()
+                                                            if gid != "same"}}
+        with patch.object(np, "quantile", wraps=np.quantile) as quantile:
+            report = finalist.report(selection, "a"*64, splits, scores, predictions)
+        self.assertEqual(quantile.call_count, 1)
+        self.assertIn("| CV-gated vs reserve-only | 6 / 0 / 3 / 1 |", report)
+        self.assertIn("| 10 | `good` | `same` | yes | no | no | unavailable |", report)
+        self.assertIn("- Held-out graph `same` failed during refit (fixture).", report)
+
     def test_diversity_reports_whole_group_contrasts_and_keeps_failed_slots_visible(self):
         split = SimpleNamespace(manifest={"dataset": "Grouped fixtures", "splits": {
             "development": [0, 1, 2, 3], "confirmation": [4, 5], "test": [6, 7, 8, 9],

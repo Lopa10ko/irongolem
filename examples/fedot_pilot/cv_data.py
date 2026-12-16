@@ -19,12 +19,15 @@ FINALIST_PIN_DIR = PIN_DIR.parents[1] / "007-finalist-confirmation/data"
 FINALIST_SOURCES_SHA256 = "a660f3947cf07e137b205d78432f33ac03d36378dc157b42c06f88740da78694"
 DIVERSITY_PIN_DIR = PIN_DIR.parents[1] / "008-diversity-aware-shortlisting/data"
 DIVERSITY_SOURCES_SHA256 = "5103e75ae7e3efe380f4f901f76cf657445b8d485e7ea160f332fd8d4e4ae8d0"
+QUALITY_GATE_PIN_DIR = PIN_DIR.parents[1] / "009-cv-quality-gate/data"
+QUALITY_GATE_SOURCES_SHA256 = "b8e77864e0f69a3f9bec0c7d35d8740ea8cb78790421549f92408ecb7c7d0b17"
 CATALOGUE_SHA256 = "bd0afb95942f9339d20b9603f7fb3e3520710ae6890ffc6b602f54f15baf5092"
 DATASETS = ("har", "students")
 DISTINCT_DATASETS = ("vertebral", "waveform")
 TIMED_DATASETS = ("ann-thyroid", "wine-quality-white")
 FINALIST_DATASETS = ("uci-cmc", "uci-deterding-vowel")
 DIVERSITY_DATASETS = ("uci-emg-gestures", "uci-mice-protein-expression")
+QUALITY_GATE_DATASETS = ("uci-parkinsons-telemonitoring", "uci-wisdm-watch")
 DISTINCT_POLICY = "distinct-v1"
 GOLEM_POLICY = "native-golem-0.5.0"
 CV_PROFILE = "branching_cv"
@@ -69,9 +72,23 @@ DIVERSITY_POLICY = {
                  "confirmation_order": "alternate existing, diversity by trial and dataset",
                  "candidate_pool": 10},
 }
+QUALITY_GATE_MODE = "cv_quality_gate"
+QUALITY_GATE_SETTINGS = {**TIMED_SETTINGS, "suite_profile": QUALITY_GATE_MODE}
+QUALITY_GATE_POLICY = {
+    **TIMED_POLICY, "mode": QUALITY_GATE_MODE, "datasets": list(QUALITY_GATE_DATASETS),
+    "source_manifest_sha256": QUALITY_GATE_SOURCES_SHA256,
+    "seeds": FINALIST_POLICY["seeds"], "confirmation_budget_ns": FINALIST_POLICY["confirmation_budget_ns"],
+    "cv_margin": "0.010",
+    "settings": {**TIMED_POLICY["settings"], "trials": 10, "restarts": 5,
+                 "order": "shared searches in pinned dataset order per trial",
+                 "confirmation_order": "shared confirmation in pinned dataset order per trial",
+                 "candidate_pool": DIVERSITY_POLICY["settings"]["candidate_pool"]},
+}
 
 
 def finalist_mode(dataset):
+    if dataset in QUALITY_GATE_DATASETS:
+        return QUALITY_GATE_MODE
     if dataset in DIVERSITY_DATASETS:
         return DIVERSITY_MODE
     if dataset in FINALIST_DATASETS:
@@ -99,10 +116,10 @@ def load_pins(directory=PIN_DIR):
     contents = (directory / "sources.json").read_bytes()
     source_sha = sha(contents)
     if source_sha not in (SOURCES_SHA256, DISTINCT_SOURCES_SHA256, TIMED_SOURCES_SHA256,
-                          FINALIST_SOURCES_SHA256, DIVERSITY_SOURCES_SHA256):
+                          FINALIST_SOURCES_SHA256, DIVERSITY_SOURCES_SHA256, QUALITY_GATE_SOURCES_SHA256):
         raise ValueError("CV source pins changed")
     index = json.loads(contents)
-    if source_sha != DIVERSITY_SOURCES_SHA256:
+    if source_sha not in (DIVERSITY_SOURCES_SHA256, QUALITY_GATE_SOURCES_SHA256):
         return index
     pins = {}
     for dataset, entry in index.items():
@@ -135,6 +152,8 @@ def read_policy(suite):
         expected = {**FINALIST_POLICY, "harness_sha256": finalist_harness_sha256()}
     elif mode == DIVERSITY_MODE:
         expected = {**DIVERSITY_POLICY, "harness_sha256": finalist_harness_sha256()}
+    elif mode == QUALITY_GATE_MODE:
+        expected = {**QUALITY_GATE_POLICY, "harness_sha256": finalist_harness_sha256()}
     if not isinstance(binary, str) or not re.fullmatch(r"[a-f0-9]{64}", binary) or policy != {
         **expected, "rust_binary_sha256": binary,
     }:
@@ -156,7 +175,9 @@ def cv_folds(frozen, path, pins_dir=None):
     timed = dataset in TIMED_DATASETS
     distinct = dataset in DISTINCT_DATASETS
     mode = finalist_mode(dataset)
-    if mode == DIVERSITY_MODE:
+    if mode == QUALITY_GATE_MODE:
+        expected_dir, settings = QUALITY_GATE_PIN_DIR, QUALITY_GATE_SETTINGS
+    elif mode == DIVERSITY_MODE:
         expected_dir, settings = DIVERSITY_PIN_DIR, DIVERSITY_SETTINGS
     elif mode == FINALIST_MODE:
         expected_dir, settings = FINALIST_PIN_DIR, FINALIST_SETTINGS
@@ -174,7 +195,7 @@ def cv_folds(frozen, path, pins_dir=None):
         raise ValueError("CV policy fingerprint differs from the development manifest")
     contents = Path(path).read_bytes()
     expected_hash = pin["splits_sha256" if mode else "folds_sha256"]
-    expected_source = pin["source_sha256" if mode == DIVERSITY_MODE else "archive_sha256"]
+    expected_source = pin["source_sha256" if mode in (DIVERSITY_MODE, QUALITY_GATE_MODE) else "archive_sha256"]
     if (sha(contents) != expected_hash or manifest["folds_sha256"] != expected_hash
             or manifest["dataset_sha256"] != expected_source or manifest["profile"] != CV_PROFILE):
         raise ValueError("CV source or fold fingerprints differ from the pins")
@@ -337,7 +358,7 @@ def prepare_suite(source_dir, pins, suite, rust_binary=None):
         raise ValueError("CV assignments require scikit-learn 1.6.1")
     source_dir, pins, suite = Path(source_dir), Path(pins), Path(suite)
     pinned = load_pins(pins)
-    if tuple(pinned) in (FINALIST_DATASETS, DIVERSITY_DATASETS):
+    if tuple(pinned) in (FINALIST_DATASETS, DIVERSITY_DATASETS, QUALITY_GATE_DATASETS):
         raise ValueError("Finalist confirmation preparation requires separate reserved and holdout roots")
     distinct = tuple(pinned) == DISTINCT_DATASETS
     timed = tuple(pinned) == TIMED_DATASETS

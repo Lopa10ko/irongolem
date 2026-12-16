@@ -3,7 +3,9 @@ from statistics import mean, median
 
 from branching_benchmark import fmt, gain_kind
 from cv_benchmark import interval_direction, paired_bounds, score_frozen, verified_scores
-from cv_data import DIVERSITY_MODE
+from cv_data import DIVERSITY_MODE, QUALITY_GATE_MODE
+from finalist_confirmation import ALLOWANCE_NS, CV_MARGIN
+from timed import require
 
 POLICIES = {"confirmation": "Rust with confirmation", "rust": "Current Rust", "golem": "Native GOLEM"}
 TRIALS = range(1, 11)
@@ -18,6 +20,9 @@ DIVERSITY_PRIMARY = {"Diversity vs existing shortlist": ("diversity", "existing"
                      "Diversity vs GOLEM": ("diversity", "golem"),
                      "Diversity vs best starter": ("diversity", "starter")}
 DIVERSITY_CONTRASTS = DIVERSITY_PRIMARY | {"Diversity vs provisional CV": ("diversity", "provisional")}
+GATE_POLICIES = {"reserve-only": "Reserve-only", "cv-gated": "CV-gated"}
+GATE_CONTRAST = "CV-gated vs reserve-only"
+GATE_CONTRASTS = {GATE_CONTRAST: ("cv-gated", "reserve-only")}
 COVERAGE = ("attempted", "successful", "distinct_graphs", "distinct_predictions")
 WORK = ("reused", "failed", "incomplete", "late", "root_fit_invocations", "unknown_root_fits", "node_fits")
 
@@ -103,8 +108,13 @@ def write_trial_work(lines, trial_runs, scores, test_groups, *, policies=POLICIE
             lines.append(f"| {trial} | {title} | {counts_text(counts, COVERAGE)} | {counts_text(counts, WORK)} | "
                          f"{counts_confirmation} | {status} | {fmt(values[arm])} | {timing} |")
 
-    shared = "existing" in policies
-    physical_policies = {"existing": "Shared Rust", "rust": policies["rust"], "golem": policies["golem"]} if shared else policies
+    shared = "existing" in policies or "reserve-only" in policies
+    if "reserve-only" in policies:
+        physical_policies = {"reserve-only": "Shared Rust"}
+    elif shared:
+        physical_policies = {"existing": "Shared Rust", "rust": policies["rust"], "golem": policies["golem"]}
+    else:
+        physical_policies = policies
     lines.extend(["", "<details>", "<summary>Search restart counts</summary>", "",
                   "| Trial | Policy | Restart | Seed | Admitted / completed / distinct graphs / distinct CV vectors | "
                   "Reused / failed / incomplete / late / confirmed / unknown root fits / node fits |"
@@ -227,7 +237,121 @@ def write_work_totals(lines, trial_runs):
                      f"{completed} | {confirmed} |")
 
 
+def write_gate_decisions(lines, trial_runs, pairs, predictions, starter):
+    gate_runs = [runs["cv-gated"] for runs in trial_runs]
+    gates = [run["gate"] for run in gate_runs]
+    blocked = [gate for gate in gates if gate["blocked"]]
+    to_starter = sum(gate["cv-gated"]["winner"]["graph_id"] == starter for gate in blocked)
+    lines.extend(["", "### Gate decisions", "",
+                  f"The gate blocked {len(blocked)} reserve winners, returning the starter in {to_starter} trials and "
+                  f"an eligible alternative in {len(blocked)-to_starter}. "
+                  f"There were {sum(gate['fallback'] for gate in gates)} shared fallbacks.",
+                  "", "| Trial | Reserve-only graph | CV-gated graph | Blocked reserve winner | Starter selected | "
+                  "Shared fallback | Same holdout predictions | Shortlist / confirmation elapsed / confirmation allowance (s) |",
+                  "| ---: | --- | --- | --- | --- | --- | --- | ---: |"])
+    vectors = {gid: row["labels"] for gid, row in predictions["graphs"].items() if "labels" in row}
+    for trial, (run, gate, pair) in enumerate(zip(gate_runs, gates, pairs, strict=True), 1):
+        chosen = [gate[arm]["winner"]["graph_id"] if gate[arm]["winner"] is not None else None for arm in GATE_POLICIES]
+        old, new = chosen
+        flags = ["yes" if flag else "no" for flag in (gate["blocked"], new == starter, gate["fallback"])]
+        if all(gid in vectors for gid in pair.values()):
+            same = "yes" if vectors[pair["reserve-only"]] == vectors[pair["cv-gated"]] else "no"
+        else:
+            same = "unavailable"
+        elapsed = " / ".join(seconds(run["confirmation"][key]) for key in ("shortlist_ns", "elapsed_ns", "allocated_ns"))
+        graphs = [f"`{gid}`" if gid is not None else "unavailable" for gid in (old, new)]
+        lines.append(f"| {trial} | {' | '.join(graphs + flags)} | {same} | {elapsed} |")
+
+    lines.extend(["", "<details>", "<summary>Challenger score differences from the starter</summary>", "",
+                  "| Trial | Graph | CV F1 difference | Reserve F1 difference | Passes CV margin | Eligible |",
+                  "| ---: | --- | ---: | ---: | --- | --- |"])
+    for trial, gate in enumerate(gates, 1):
+        for row in gate["candidates"]:
+            cv, reserve = (fmt(row[key], delta=True) for key in ("cv_f1_delta", "reserve_f1_delta"))
+            flags = ["yes" if row[key] else "no" for key in ("passes_cv_margin", "eligible")]
+            lines.append(f"| {trial} | `{row['graph_id']}` | {cv} | {reserve} | {' | '.join(flags)} |")
+    lines.extend(["", "</details>"])
+
+
+def write_gate_work(lines, trial_runs):
+    lines.extend(["", "## Timed work accounting", "",
+                  "One physical search and confirmation served both rules in each paired trial. Policy attribution "
+                  "charges the shared work to both rules. Elapsed time excludes scheduling and process cleanup.", "",
+                  "| Scope | Search allowance (s) | Confirmation allowance (s) | Search elapsed (s) | "
+                  "Shortlist and confirmation elapsed (s) | Admitted search evaluations | Completed search evaluations | "
+                  "Confirmation admissions | Completed confirmations |",
+                  "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"])
+    for scope, arms in (("Physical", ("reserve-only",)), ("Policy totals", GATE_POLICIES)):
+        selected = [runs[arm] for runs in trial_runs for arm in arms]
+        stages = [run["confirmation"] for run in selected]
+        restarts = [restart for run in selected for restart in run["restarts"]]
+        times = (sum(row["allocated_ns"] for row in restarts), len(stages)*ALLOWANCE_NS,
+                 sum(row["elapsed_ns"] for row in restarts),
+                 sum(row["shortlist_ns"] + row["elapsed_ns"] for row in stages))
+        counts = [sum(row[key] for row in records) for records in ([run["counts"] for run in selected], stages)
+                  for key in ("attempted", "successful")]
+        lines.append(f"| {scope} | {' | '.join(map(seconds, times))} | {' | '.join(map(str, counts))} |")
+
+
+def report_gate(selection, receipt, splits, scores, predictions):
+    require(selection.get("cv_margin") == CV_MARGIN, "Frozen CV quality gate margin changed")
+    lines = ["# FEDOT CV quality gate benchmark", "", f"Selection SHA-256 `{receipt}`.", "",
+             f"Both policies used the same five 60-second searches and one 30-second confirmation. The CV margin was "
+             f"{CV_MARGIN} weighted F1. Cells with two statistics show mean / median over valid trials. Paired "
+             "effects use trials with both F1 scores available."]
+    intervals, all_trials = {}, []
+    for dataset, split in splits.items():
+        frozen, heldout = selection["datasets"][dataset], scores[dataset]
+        parts = split.manifest["splits"]
+        lines.extend(["", f"## {split.manifest['dataset']}", "", f"{len(parts['development'])} search rows, "
+                      f"{len(parts['confirmation'])} confirmation rows, and {len(parts['test'])} holdout rows."])
+        starter = frozen["starter"]["graph_id"]
+        trial_runs, pairs, trial_f1 = [], [], []
+        graph_f1 = {gid: row.get("independent_test_f1") for gid, row in heldout["graphs"].items()}
+        for trial in TRIALS:
+            runs = {arm: frozen["runs"][f"{arm}-{trial}.json"] for arm in GATE_POLICIES}
+            pair = {arm: run["winner"]["graph_id"] if run["valid_timing"] and run["winner"] is not None else None
+                    for arm, run in runs.items()}
+            trial_runs.append(runs)
+            pairs.append(pair)
+            trial_f1.append({arm: graph_f1.get(gid) for arm, gid in pair.items()})
+
+        lines.extend(["", "### Mean and median per trial", "",
+                      "| Policy | Valid trials | F1 available | Holdout F1 | Search admitted | Search completed | "
+                      "Distinct search graphs | Distinct CV vectors | Finalist fits | Finalist scores | Distinct reserve vectors |",
+                      "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"])
+        for arm, title in GATE_POLICIES.items():
+            eligible = [runs[arm] for runs in trial_runs if runs[arm]["valid_timing"]]
+            f1 = [row[arm] for row in trial_f1 if row[arm] is not None]
+            stats = [mean_median([run["counts"][key] for run in eligible]) for key in COVERAGE]
+            stats.extend(mean_median([run["confirmation"][key] for run in eligible])
+                         for key in ("root_fit_invocations", "successful", "distinct_predictions"))
+            lines.append(f"| {title} | {len(eligible)} | {len(f1)} | {mean_median(f1)} | {' | '.join(stats)} |")
+        lines.extend(["", f"Best starter holdout F1 is {fmt(graph_f1[starter])}."])
+        write_trial_work(lines, trial_runs, trial_f1, heldout["groups"], policies=GATE_POLICIES)
+        write_gate_decisions(lines, trial_runs, pairs, predictions[dataset], starter)
+        intervals[dataset] = write_contrasts(lines, trial_f1, pairs, heldout, predictions[dataset], starter,
+                                             primary=GATE_CONTRASTS, contrasts=GATE_CONTRASTS, family_size=2)
+        for gid, row in heldout["graphs"].items():
+            if error := row.get("error"):
+                message = error["message"].replace("\n", " ")
+                lines.append(f"- Held-out graph `{gid}` failed during {error['stage']} ({message}).")
+        all_trials.extend(trial_runs)
+
+    write_gate_work(lines, all_trials)
+    gain = all(bounds.get(GATE_CONTRAST, (0, 0))[0] > 0 for bounds in intervals.values())
+    decrease = all(bounds.get(GATE_CONTRAST, (0, 0))[1] < 0 for bounds in intervals.values())
+    direction = "reliable gain" if gain else "reliable decrease" if decrease else "direction unestablished"
+    lines.extend(["", "## Reliability decision", "",
+                  "Bootstrap intervals use 10,000 shared paired-trial and whole-group draws with seed 104729. "
+                  "Two-sided intervals use linear percentiles at 0.05 / (2 × 2) and its complement.", "",
+                  f"- {GATE_CONTRAST} **{direction}** across both datasets."])
+    return "\n".join(lines) + "\n"
+
+
 def report(selection, receipt, splits, scores, predictions):
+    if selection.get("suite_profile") == QUALITY_GATE_MODE:
+        return report_gate(selection, receipt, splits, scores, predictions)
     diverse = selection.get("suite_profile") == DIVERSITY_MODE
     policies = DIVERSITY_POLICIES if diverse else POLICIES
     primary = DIVERSITY_PRIMARY if diverse else PRIMARY
