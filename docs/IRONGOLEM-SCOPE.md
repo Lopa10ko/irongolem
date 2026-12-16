@@ -69,13 +69,15 @@ capability also needs a Rust caller and focused tests.
 | [013 · Native evolution](../specs/013-native-evolution/spec.md) | Generation accounting, reproducible population ordering, inheritance and elitism. |
 | [014 · Multi-objective search](../specs/014-native-multi-objective/spec.md) | Scored Pareto archives, SPEA2 survivor selection and a live GOLEM 0.5.0 reference generation. |
 | [015 · Batched multi-objective evaluation](../specs/015-batched-multi-objective/spec.md) | CPU batches, reusable score vectors across restarts, numeric graph buffers and a device callback checked against 014. |
+| [016 · Metal evaluation](../specs/016-metal-evaluation/spec.md) | Explicit device selection, capped buffers and measured arithmetic DAG evaluation against two CPU pools. |
 
-The [batch interface](../specs/015-batched-multi-objective/quickstart.md)
-has a host-side replay. The next GPU step needs a real device and a
-workload large enough to measure the cost of packing, transfer and
-evaluation separately. Verify scores, survivors and the archive against
-the CPU run before reporting throughput. The remaining graph operators,
-tuning and Fedot.Industrial integration also need their own evidence.
+The [first Metal run](../specs/016-metal-evaluation/progress.md) preserved
+the CPU search decisions. Eight CPU workers were faster on this arithmetic
+workload even when comparing their full time to the GPU command alone.
+Keep CPU evaluation as the default. A follow-up can test how much time
+the kernel spends interpreting graph operations and reducing errors.
+The remaining graph operators, tuning and Fedot.Industrial integration
+also need their own evidence.
 
 ## Performance and search quality
 

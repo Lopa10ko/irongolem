@@ -1,0 +1,109 @@
+{
+  "at_exact_limit": {
+    "device": {
+      "max_buffer_bytes": 10726686720,
+      "name": "Apple M3 Pro",
+      "registry_id": 4294968474,
+      "unified_memory": true
+    },
+    "full_batch_check": {
+      "allocated_bytes": 147456,
+      "checked": 256,
+      "max_abs_loss_error": 3.0517578125e-05,
+      "max_tolerance_fraction": 0.010880630345381672,
+      "one_byte_short_rejection": "Metal memory limit of 131072 bytes exceeded by batch (140812 bytes before alignment)"
+    },
+    "memory_limit": 147456,
+    "verification": {
+      "branch_dispatch": {
+        "allocated_bytes": 132,
+        "allocation_ns": 7709,
+        "gpu_ns": 15542,
+        "input_bytes": 108,
+        "output_bytes": 24,
+        "pack_ns": 2875,
+        "readback_ns": 4834,
+        "submit_wait_ns": 2324083,
+        "upload_ns": 83
+      },
+      "device_rejected": true,
+      "history_snapshots_checked_per_run": 8,
+      "isolated_overflow": true,
+      "max_branch_loss_error": 0.0,
+      "memory_rejection": "Metal memory limit of 0 bytes exceeded by batch (132 bytes before alignment)",
+      "restarts": [
+        {
+          "dispatches": 14,
+          "hits": 0,
+          "submitted": 42
+        },
+        {
+          "dispatches": 0,
+          "hits": 42,
+          "submitted": 0
+        }
+      ]
+    }
+  },
+  "command": "target/release/examples/metal_eval --verify --device 4294968474 --memory-bytes 1048576",
+  "device": {
+    "max_buffer_bytes": 10726686720,
+    "name": "Apple M3 Pro",
+    "registry_id": 4294968474,
+    "unified_memory": true
+  },
+  "full_batch_check": {
+    "allocated_bytes": 147456,
+    "checked": 256,
+    "max_abs_loss_error": 3.0517578125e-05,
+    "max_tolerance_fraction": 0.010880630345381672,
+    "one_byte_short_rejection": "Metal memory limit of 131072 bytes exceeded by batch (140812 bytes before alignment)"
+  },
+  "memory_limit": 1048576,
+  "page_bytes": 16384,
+  "release_binary_sha256": "89758fdc28722d3b76a51839881cd18e0415fe22859c33961029e3c32cf1477b",
+  "requested_limit_in_rejection_case": 147455,
+  "source_sha256": {
+    "Cargo.lock": "06f6fa6f80579e3b584343fd4b10fcda2dc628a503f607670d42627d43d1469a",
+    "crates/irongolem/Cargo.toml": "7164a69678bbf019666df2a27c9523cda9c526022a636f72d53ddb0120a38f7a",
+    "crates/irongolem/examples/common/arithmetic.rs": "b2f4634b2f445a9ba8da9ce686b7c68e90227a43f45c162eb5171bbd3ef239b6",
+    "crates/irongolem/examples/metal_eval/apple.rs": "e62a6144394c45fbd06a474224808826f79d0434a469f11e0a228be12253d692",
+    "crates/irongolem/examples/metal_eval/apple/benchmark.rs": "c3e6a996e9c8a5874954e83bf4ad788d73f35f9209ae072056912e2a920a846f",
+    "crates/irongolem/examples/metal_eval/main.rs": "62e882dca401bbb5b5135e28981e4e582de2062d825b7139ba85ad146623086c",
+    "crates/irongolem/src/golem/optimisers/evaluation/device.rs": "df979cf5946dd451932b7ae0d4ed8598894ff45ecae743399db69af42b71b632",
+    "crates/irongolem/src/golem/optimisers/evaluation/metal/mod.rs": "9a18cf6dae135e715eaad27b4048e3e7414bf12cb647e671177979dfd5ed44c2",
+    "crates/irongolem/src/golem/optimisers/evaluation/metal/regression.metal": "7c99c5e12d9c1feba3675595f40b8686e7cd03f6838d773897af4193c41b994a",
+    "crates/irongolem/src/golem/optimisers/evaluation/metal/runtime.rs": "97098df9207c3ecda3c379a088d1d74427d5c338793f80022e087fe40768e443",
+    "crates/irongolem/src/golem/optimisers/evaluation/metal/tests.rs": "6dae4b1a5c79f8a82b64de77b3676a4f8db5ef4f92e6e99dbe1277713a5e5cd8"
+  },
+  "verification": {
+    "branch_dispatch": {
+      "allocated_bytes": 132,
+      "allocation_ns": 13542,
+      "gpu_ns": 15375,
+      "input_bytes": 108,
+      "output_bytes": 24,
+      "pack_ns": 7416,
+      "readback_ns": 7958,
+      "submit_wait_ns": 3161750,
+      "upload_ns": 125
+    },
+    "device_rejected": true,
+    "history_snapshots_checked_per_run": 8,
+    "isolated_overflow": true,
+    "max_branch_loss_error": 0.0,
+    "memory_rejection": "Metal memory limit of 0 bytes exceeded by batch (132 bytes before alignment)",
+    "restarts": [
+      {
+        "dispatches": 14,
+        "hits": 0,
+        "submitted": 42
+      },
+      {
+        "dispatches": 0,
+        "hits": 42,
+        "submitted": 0
+      }
+    ]
+  }
+}

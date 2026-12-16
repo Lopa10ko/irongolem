@@ -54,6 +54,29 @@ For independent restarts with a deterministic objective, see the
 [batch cache example](crates/irongolem/src/golem/optimisers/genetic/cache.rs)
 and [verification steps](specs/012-core-evaluation-cache/quickstart.md).
 
+## Evaluate arithmetic graphs on Metal
+
+On macOS, build the optional GPU backend and list visible devices.
+
+```sh
+cargo build --locked --release -p irongolem --features metal --example metal_eval
+target/release/examples/metal_eval --list
+```
+
+Set `DEVICE` to a listed registry ID. The following check caps explicit
+GPU buffers at 1 MiB and compares scores and evolutionary decisions with
+Rust CPU evaluation.
+
+```sh
+target/release/examples/metal_eval --verify --device "$DEVICE" --memory-bytes 1048576
+```
+
+The kernel evaluates arithmetic DAGs on input and target pairs. The
+[device guide](specs/016-metal-evaluation/quickstart.md) covers supported
+operations, memory accounting and the benchmark. In the
+[M3 Pro measurement](specs/016-metal-evaluation/progress.md) eight CPU
+workers gave the highest throughput. CPU evaluation remains the default.
+
 ## Layout
 
 ```
