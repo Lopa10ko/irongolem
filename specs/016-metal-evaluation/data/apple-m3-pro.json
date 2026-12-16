@@ -1,0 +1,586 @@
+{
+  "benchmark": {
+    "cache": false,
+    "graphs": 256,
+    "measured_rounds": 10,
+    "observations": [
+      {
+        "backend": "cpu_2",
+        "elapsed_ns": 1912625,
+        "graphs_per_second": 133847.46095026468,
+        "max_abs_loss_error": 0.0,
+        "order": 0,
+        "round": 0,
+        "successful": 256,
+        "warmup": true
+      },
+      {
+        "backend": "cpu_8",
+        "elapsed_ns": 804500,
+        "graphs_per_second": 318210.0683654444,
+        "max_abs_loss_error": 0.0,
+        "order": 1,
+        "round": 0,
+        "successful": 256,
+        "warmup": true
+      },
+      {
+        "backend": "metal",
+        "elapsed_ns": 2206167,
+        "graphs_per_second": 116038.35974339205,
+        "max_abs_loss_error": 3.0517578125e-05,
+        "metal": {
+          "allocated_bytes": 147456,
+          "allocation_ns": 12875,
+          "gpu_ns": 1483751,
+          "input_bytes": 138764,
+          "output_bytes": 2048,
+          "pack_ns": 232167,
+          "readback_ns": 10917,
+          "submit_wait_ns": 1930208,
+          "upload_ns": 14792
+        },
+        "order": 2,
+        "round": 0,
+        "successful": 256,
+        "warmup": true
+      },
+      {
+        "backend": "cpu_8",
+        "elapsed_ns": 835833,
+        "graphs_per_second": 306281.27867648203,
+        "max_abs_loss_error": 0.0,
+        "order": 0,
+        "round": 1,
+        "successful": 256,
+        "warmup": true
+      },
+      {
+        "backend": "metal",
+        "elapsed_ns": 2434917,
+        "graphs_per_second": 105137.05395296842,
+        "max_abs_loss_error": 3.0517578125e-05,
+        "metal": {
+          "allocated_bytes": 147456,
+          "allocation_ns": 18000,
+          "gpu_ns": 1498250,
+          "input_bytes": 138764,
+          "output_bytes": 2048,
+          "pack_ns": 234166,
+          "readback_ns": 26875,
+          "submit_wait_ns": 2136667,
+          "upload_ns": 12292
+        },
+        "order": 1,
+        "round": 1,
+        "successful": 256,
+        "warmup": true
+      },
+      {
+        "backend": "cpu_2",
+        "elapsed_ns": 1937750,
+        "graphs_per_second": 132111.9855502516,
+        "max_abs_loss_error": 0.0,
+        "order": 2,
+        "round": 1,
+        "successful": 256,
+        "warmup": true
+      },
+      {
+        "backend": "metal",
+        "elapsed_ns": 2623750,
+        "graphs_per_second": 97570.27155788471,
+        "max_abs_loss_error": 3.0517578125e-05,
+        "metal": {
+          "allocated_bytes": 147456,
+          "allocation_ns": 11584,
+          "gpu_ns": 1867167,
+          "input_bytes": 138764,
+          "output_bytes": 2048,
+          "pack_ns": 225083,
+          "readback_ns": 8958,
+          "submit_wait_ns": 2358500,
+          "upload_ns": 12583
+        },
+        "order": 0,
+        "round": 2,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "cpu_2",
+        "elapsed_ns": 1993958,
+        "graphs_per_second": 128387.85972422689,
+        "max_abs_loss_error": 0.0,
+        "order": 1,
+        "round": 2,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "cpu_8",
+        "elapsed_ns": 750791,
+        "graphs_per_second": 340973.71971693856,
+        "max_abs_loss_error": 0.0,
+        "order": 2,
+        "round": 2,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "cpu_2",
+        "elapsed_ns": 1831083,
+        "graphs_per_second": 139807.97156655378,
+        "max_abs_loss_error": 0.0,
+        "order": 0,
+        "round": 3,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "cpu_8",
+        "elapsed_ns": 718625,
+        "graphs_per_second": 356235.867107323,
+        "max_abs_loss_error": 0.0,
+        "order": 1,
+        "round": 3,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "metal",
+        "elapsed_ns": 2462750,
+        "graphs_per_second": 103948.83768145366,
+        "max_abs_loss_error": 3.0517578125e-05,
+        "metal": {
+          "allocated_bytes": 147456,
+          "allocation_ns": 41125,
+          "gpu_ns": 1494166,
+          "input_bytes": 138764,
+          "output_bytes": 2048,
+          "pack_ns": 215583,
+          "readback_ns": 8959,
+          "submit_wait_ns": 2178208,
+          "upload_ns": 13125
+        },
+        "order": 2,
+        "round": 3,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "cpu_8",
+        "elapsed_ns": 727334,
+        "graphs_per_second": 351970.34649830754,
+        "max_abs_loss_error": 0.0,
+        "order": 0,
+        "round": 4,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "metal",
+        "elapsed_ns": 1944250,
+        "graphs_per_second": 131670.30988813168,
+        "max_abs_loss_error": 3.0517578125e-05,
+        "metal": {
+          "allocated_bytes": 147456,
+          "allocation_ns": 14209,
+          "gpu_ns": 1511500,
+          "input_bytes": 138764,
+          "output_bytes": 2048,
+          "pack_ns": 213875,
+          "readback_ns": 8625,
+          "submit_wait_ns": 1686541,
+          "upload_ns": 13125
+        },
+        "order": 1,
+        "round": 4,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "cpu_2",
+        "elapsed_ns": 1820875,
+        "graphs_per_second": 140591.748472575,
+        "max_abs_loss_error": 0.0,
+        "order": 2,
+        "round": 4,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "metal",
+        "elapsed_ns": 2881500,
+        "graphs_per_second": 88842.61669269478,
+        "max_abs_loss_error": 3.0517578125e-05,
+        "metal": {
+          "allocated_bytes": 147456,
+          "allocation_ns": 11917,
+          "gpu_ns": 1866042,
+          "input_bytes": 138764,
+          "output_bytes": 2048,
+          "pack_ns": 209083,
+          "readback_ns": 10708,
+          "submit_wait_ns": 2634333,
+          "upload_ns": 11292
+        },
+        "order": 0,
+        "round": 5,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "cpu_2",
+        "elapsed_ns": 1835500,
+        "graphs_per_second": 139471.5336420594,
+        "max_abs_loss_error": 0.0,
+        "order": 1,
+        "round": 5,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "cpu_8",
+        "elapsed_ns": 716625,
+        "graphs_per_second": 357230.0715157858,
+        "max_abs_loss_error": 0.0,
+        "order": 2,
+        "round": 5,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "cpu_2",
+        "elapsed_ns": 1823333,
+        "graphs_per_second": 140402.21945195968,
+        "max_abs_loss_error": 0.0,
+        "order": 0,
+        "round": 6,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "cpu_8",
+        "elapsed_ns": 762292,
+        "graphs_per_second": 335829.3147507779,
+        "max_abs_loss_error": 0.0,
+        "order": 1,
+        "round": 6,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "metal",
+        "elapsed_ns": 2438000,
+        "graphs_per_second": 105004.10172272354,
+        "max_abs_loss_error": 3.0517578125e-05,
+        "metal": {
+          "allocated_bytes": 147456,
+          "allocation_ns": 17916,
+          "gpu_ns": 1491084,
+          "input_bytes": 138764,
+          "output_bytes": 2048,
+          "pack_ns": 223500,
+          "readback_ns": 29750,
+          "submit_wait_ns": 2140459,
+          "upload_ns": 12625
+        },
+        "order": 2,
+        "round": 6,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "cpu_8",
+        "elapsed_ns": 710333,
+        "graphs_per_second": 360394.3502554436,
+        "max_abs_loss_error": 0.0,
+        "order": 0,
+        "round": 7,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "metal",
+        "elapsed_ns": 2702541,
+        "graphs_per_second": 94725.66743668274,
+        "max_abs_loss_error": 3.0517578125e-05,
+        "metal": {
+          "allocated_bytes": 147456,
+          "allocation_ns": 50208,
+          "gpu_ns": 1861000,
+          "input_bytes": 138764,
+          "output_bytes": 2048,
+          "pack_ns": 215833,
+          "readback_ns": 12958,
+          "submit_wait_ns": 2390667,
+          "upload_ns": 25625
+        },
+        "order": 1,
+        "round": 7,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "cpu_2",
+        "elapsed_ns": 1828333,
+        "graphs_per_second": 140018.2570680505,
+        "max_abs_loss_error": 0.0,
+        "order": 2,
+        "round": 7,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "metal",
+        "elapsed_ns": 2307459,
+        "graphs_per_second": 110944.54982732088,
+        "max_abs_loss_error": 3.0517578125e-05,
+        "metal": {
+          "allocated_bytes": 147456,
+          "allocation_ns": 14000,
+          "gpu_ns": 1497875,
+          "input_bytes": 138764,
+          "output_bytes": 2048,
+          "pack_ns": 213125,
+          "readback_ns": 22875,
+          "submit_wait_ns": 2042125,
+          "upload_ns": 11625
+        },
+        "order": 0,
+        "round": 8,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "cpu_2",
+        "elapsed_ns": 1822000,
+        "graphs_per_second": 140504.93962678374,
+        "max_abs_loss_error": 0.0,
+        "order": 1,
+        "round": 8,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "cpu_8",
+        "elapsed_ns": 728834,
+        "graphs_per_second": 351245.96272951044,
+        "max_abs_loss_error": 0.0,
+        "order": 2,
+        "round": 8,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "cpu_2",
+        "elapsed_ns": 1828583,
+        "graphs_per_second": 139999.11406810628,
+        "max_abs_loss_error": 0.0,
+        "order": 0,
+        "round": 9,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "cpu_8",
+        "elapsed_ns": 726166,
+        "graphs_per_second": 352536.47237683943,
+        "max_abs_loss_error": 0.0,
+        "order": 1,
+        "round": 9,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "metal",
+        "elapsed_ns": 2313083,
+        "graphs_per_second": 110674.80068808599,
+        "max_abs_loss_error": 3.0517578125e-05,
+        "metal": {
+          "allocated_bytes": 147456,
+          "allocation_ns": 14625,
+          "gpu_ns": 1496000,
+          "input_bytes": 138764,
+          "output_bytes": 2048,
+          "pack_ns": 210667,
+          "readback_ns": 25333,
+          "submit_wait_ns": 2045167,
+          "upload_ns": 12500
+        },
+        "order": 2,
+        "round": 9,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "cpu_8",
+        "elapsed_ns": 729708,
+        "graphs_per_second": 350825.2616114939,
+        "max_abs_loss_error": 0.0,
+        "order": 0,
+        "round": 10,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "metal",
+        "elapsed_ns": 2117000,
+        "graphs_per_second": 120925.83845063769,
+        "max_abs_loss_error": 3.0517578125e-05,
+        "metal": {
+          "allocated_bytes": 147456,
+          "allocation_ns": 19625,
+          "gpu_ns": 1606500,
+          "input_bytes": 138764,
+          "output_bytes": 2048,
+          "pack_ns": 218750,
+          "readback_ns": 27833,
+          "submit_wait_ns": 1830750,
+          "upload_ns": 12709
+        },
+        "order": 1,
+        "round": 10,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "cpu_2",
+        "elapsed_ns": 1862833,
+        "graphs_per_second": 137425.09392951487,
+        "max_abs_loss_error": 0.0,
+        "order": 2,
+        "round": 10,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "metal",
+        "elapsed_ns": 2390208,
+        "graphs_per_second": 107103.64955685865,
+        "max_abs_loss_error": 3.0517578125e-05,
+        "metal": {
+          "allocated_bytes": 147456,
+          "allocation_ns": 18167,
+          "gpu_ns": 1501125,
+          "input_bytes": 138764,
+          "output_bytes": 2048,
+          "pack_ns": 213041,
+          "readback_ns": 26792,
+          "submit_wait_ns": 2114333,
+          "upload_ns": 13042
+        },
+        "order": 0,
+        "round": 11,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "cpu_2",
+        "elapsed_ns": 1817375,
+        "graphs_per_second": 140862.50773780866,
+        "max_abs_loss_error": 0.0,
+        "order": 1,
+        "round": 11,
+        "successful": 256,
+        "warmup": false
+      },
+      {
+        "backend": "cpu_8",
+        "elapsed_ns": 717083,
+        "graphs_per_second": 357001.90912349056,
+        "max_abs_loss_error": 0.0,
+        "order": 2,
+        "round": 11,
+        "successful": 256,
+        "warmup": false
+      }
+    ],
+    "precision": "f32",
+    "release": true,
+    "samples": 16384,
+    "summary": {
+      "cpu_2": {
+        "mean_graphs_s": 138747.1245287639,
+        "median_graphs_s": 140008.6855680784
+      },
+      "cpu_8": {
+        "mean_graphs_s": 351424.3275685911,
+        "median_graphs_s": 352253.4094375735
+      },
+      "metal": {
+        "mean_graphs_s": 107141.06435024743,
+        "median_graphs_s": 106053.8756397911
+      }
+    },
+    "warmups": 2,
+    "workload": "arithmetic-dag-v1"
+  },
+  "device": {
+    "max_buffer_bytes": 10726686720,
+    "name": "Apple M3 Pro",
+    "registry_id": 4294968474,
+    "unified_memory": true
+  },
+  "environment": {
+    "base_commit": "48c83b4ade198c498d2218bf01638c68d3a7de06",
+    "command": "target/release/examples/metal_eval --benchmark --device 4294968474 --memory-bytes 1048576",
+    "cpu": "Apple M3 Pro",
+    "date": "2026-12-15",
+    "executable_sha256": "b93d6357d8e4bd094ebceae48b751dbccb59448719b9f96aca9b19ba75619ccd",
+    "gpu_cores": 18,
+    "local_changes": true,
+    "machine": "arm64",
+    "metal_rs": "0.31.0",
+    "os": "macOS 26.6.2 (25G83)",
+    "physical_cores": 12,
+    "rustc": "1.85.0",
+    "sdk": "MacOSX15.4",
+    "source_sha256": {
+      "Cargo.lock": "06f6fa6f80579e3b584343fd4b10fcda2dc628a503f607670d42627d43d1469a",
+      "crates/irongolem/Cargo.toml": "7164a69678bbf019666df2a27c9523cda9c526022a636f72d53ddb0120a38f7a",
+      "crates/irongolem/examples/common/arithmetic.rs": "b2f4634b2f445a9ba8da9ce686b7c68e90227a43f45c162eb5171bbd3ef239b6",
+      "crates/irongolem/examples/metal_eval/apple.rs": "e2ba8c18817a082c59fa9f2b049b89150db2f4944704a7f541b2bd04c20e9892",
+      "crates/irongolem/examples/metal_eval/apple/benchmark.rs": "ea4835242ae7435871ff75988186d24687e1da962b0a6652596443f8f6989daa",
+      "crates/irongolem/examples/metal_eval/main.rs": "62e882dca401bbb5b5135e28981e4e582de2062d825b7139ba85ad146623086c",
+      "crates/irongolem/src/golem/optimisers/evaluation/device.rs": "df979cf5946dd451932b7ae0d4ed8598894ff45ecae743399db69af42b71b632",
+      "crates/irongolem/src/golem/optimisers/evaluation/metal/mod.rs": "9a18cf6dae135e715eaad27b4048e3e7414bf12cb647e671177979dfd5ed44c2",
+      "crates/irongolem/src/golem/optimisers/evaluation/metal/regression.metal": "7c99c5e12d9c1feba3675595f40b8686e7cd03f6838d773897af4193c41b994a",
+      "crates/irongolem/src/golem/optimisers/evaluation/metal/runtime.rs": "cc2f02008e724b286edcf7108209e76c4c41739f7a7fb2a4e28e2d0691e0f068",
+      "crates/irongolem/src/golem/optimisers/evaluation/metal/tests.rs": "28e986f8b1e98f3ea231ff8c003d047ea5ba83e8d1f0f54cda63952ac47d35c9"
+    },
+    "system_memory_bytes": 19327352832
+  },
+  "memory_limit": 1048576,
+  "verification": {
+    "branch_dispatch": {
+      "allocated_bytes": 132,
+      "allocation_ns": 12000,
+      "gpu_ns": 18375,
+      "input_bytes": 108,
+      "output_bytes": 24,
+      "pack_ns": 8916,
+      "readback_ns": 2333,
+      "submit_wait_ns": 3154084,
+      "upload_ns": 250
+    },
+    "device_rejected": true,
+    "history_snapshots_checked_per_run": 8,
+    "isolated_overflow": true,
+    "max_branch_loss_error": 0.0,
+    "memory_rejection": "Metal memory limit of 1 bytes exceeded by batch (132 bytes before alignment)",
+    "restarts": [
+      {
+        "dispatches": 14,
+        "hits": 0,
+        "submitted": 42
+      },
+      {
+        "dispatches": 0,
+        "hits": 42,
+        "submitted": 0
+      }
+    ]
+  }
+}
