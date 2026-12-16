@@ -157,6 +157,16 @@ short-graph searches used a median 48 KiB more peak memory.
 Explore [timings and allocation lifetimes](specs/022-allocation-reuse/profile.html)
 or [reproduce the comparison](specs/022-allocation-reuse/quickstart.md).
 
+### Structural mutation and crossover
+
+[Spec 023](specs/023-structural-variation/progress.md) reuses private
+copies for insertion and subtree exchange. Small edits keep the packed
+child list. Across 360 measured pairs against
+022, median paired time fell **23.94% for mutation, 15.70% for subtree
+crossover and 22.56% for both**. All 120 pairs at population 512 used
+less peak memory. [Explore the 72 settings](specs/023-structural-variation/profile.html)
+or [reproduce the comparison](specs/023-structural-variation/quickstart.md).
+
 ## Layout
 
 ```

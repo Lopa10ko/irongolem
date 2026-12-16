@@ -147,16 +147,15 @@ pub fn single_edge_mutation(
         source_node: &Arc<RwLock<LinkedGraphNode>>,
         target_node: &Arc<RwLock<LinkedGraphNode>>,
     ) -> bool {
-        let mut parents = source_node.read().unwrap().nodes_from.clone();
-        while !parents.is_empty() {
-            if parents.iter().any(|p| Arc::ptr_eq(p, target_node)) {
+        let mut pending = source_node.read().unwrap().nodes_from.clone();
+        let mut seen = HashSet::new();
+        while let Some(parent) = pending.pop() {
+            if Arc::ptr_eq(&parent, target_node) {
                 return false;
             }
-            let mut grandparents = Vec::new();
-            for parent in parents {
-                grandparents.extend(parent.read().unwrap().nodes_from.clone());
+            if seen.insert(Arc::as_ptr(&parent)) {
+                pending.extend(parent.read().unwrap().nodes_from.iter().cloned());
             }
-            parents = grandparents;
         }
         true
     }
@@ -165,8 +164,9 @@ pub fn single_edge_mutation(
         return graph;
     }
 
+    let nodes = graph.nodes();
+    let mut cyclic = None;
     for _ in 0..parameters.max_num_of_operator_attempts {
-        let nodes = graph.nodes();
         let sampled = rng.sample(&nodes, 2);
         if sampled.len() < 2 {
             return graph;
@@ -180,7 +180,8 @@ pub fn single_edge_mutation(
             .iter()
             .any(|p| Arc::ptr_eq(p, source_node));
         if !already_connected
-            && (graph_has_cycle(&graph) || nodes_not_cycling(source_node, target_node))
+            && (*cyclic.get_or_insert_with(|| graph_has_cycle(&graph))
+                || nodes_not_cycling(source_node, target_node))
         {
             graph.connect_nodes(source_node, target_node);
             break;
@@ -271,6 +272,39 @@ pub fn add_as_child(
     graph
 }
 
+type Insertion = fn(GraphDelegate, &OptNodeFactory, &GeneticRng) -> GraphDelegate;
+
+fn insertion_order(rng: &GeneticRng) -> [Insertion; 3] {
+    let mut strategies: [Insertion; 3] = [
+        add_as_child,
+        add_separate_parent_node,
+        add_intermediate_node,
+    ];
+    rng.shuffle(&mut strategies);
+    strategies
+}
+
+// Only for a private, single-root DAG with named nodes. Each strategy
+// either leaves it untouched or inserts a fresh reachable node. Insertion
+// strictly lengthens the root description, even with repeated labels.
+pub(super) fn insert_into_dag(
+    mut graph: GraphDelegate,
+    requirements: &GraphRequirements,
+    factory: &OptNodeFactory,
+    rng: &GeneticRng,
+) -> GraphDelegate {
+    if graph.depth() < requirements.max_depth {
+        let size = graph.length();
+        for insert in insertion_order(rng) {
+            graph = insert(graph, factory, rng);
+            if graph.length() != size {
+                break;
+            }
+        }
+    }
+    graph
+}
+
 pub fn single_add_mutation(
     graph: GraphDelegate,
     requirements: &GraphRequirements,
@@ -284,14 +318,7 @@ pub fn single_add_mutation(
 
     let original = graph.deep_clone();
     let factory = &graph_gen_params.node_factory;
-    let mut strategies: Vec<fn(GraphDelegate, &OptNodeFactory, &GeneticRng) -> GraphDelegate> = vec![
-        add_as_child,
-        add_separate_parent_node,
-        add_intermediate_node,
-    ];
-    rng.shuffle(&mut strategies);
-
-    for strategy in strategies {
+    for strategy in insertion_order(rng) {
         let new_graph = strategy(graph.deep_clone(), factory, rng);
         if new_graph != original {
             return new_graph;

@@ -7,3 +7,4 @@ pub mod operators_reproducibility;
 pub mod population_size;
 pub mod reproduction_controller;
 pub mod selection;
+pub mod structural_variation;

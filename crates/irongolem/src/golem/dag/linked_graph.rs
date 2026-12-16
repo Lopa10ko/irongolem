@@ -83,7 +83,11 @@ impl LinkedGraph {
         Self::with_roots(vec![root])
     }
 
-    pub fn with_roots(mut roots: Vec<Arc<RwLock<LinkedGraphNode>>>) -> Self {
+    pub fn with_roots(roots: Vec<Arc<RwLock<LinkedGraphNode>>>) -> Self {
+        Self::from_linked_nodes(Self::preorder(roots))
+    }
+
+    fn preorder(mut roots: Vec<Arc<RwLock<LinkedGraphNode>>>) -> Vec<Arc<RwLock<LinkedGraphNode>>> {
         // Match add_node's preorder and build the reverse index just once.
         let mut seen = HashSet::new();
         let mut nodes = Vec::new();
@@ -94,7 +98,7 @@ impl LinkedGraph {
                 nodes.push(node);
             }
         }
-        Self::from_linked_nodes(nodes)
+        nodes
     }
 
     pub(super) fn from_linked_nodes(nodes: Vec<Arc<RwLock<LinkedGraphNode>>>) -> Self {
@@ -121,14 +125,7 @@ impl LinkedGraph {
         parent: &Arc<RwLock<LinkedGraphNode>>,
         child: &Arc<RwLock<LinkedGraphNode>>,
     ) {
-        let children = self
-            .children_index
-            .edit()
-            .entry(node_ptr(parent))
-            .or_default();
-        if !children.iter().any(|c| Arc::ptr_eq(c, child)) {
-            children.push(child.clone());
-        }
+        self.children_index.register(node_ptr(parent), child);
     }
 
     fn unregister_child(
@@ -136,19 +133,16 @@ impl LinkedGraph {
         parent: &Arc<RwLock<LinkedGraphNode>>,
         child: &Arc<RwLock<LinkedGraphNode>>,
     ) {
-        if let Some(children) = self.children_index.edit().get_mut(&node_ptr(parent)) {
-            children.retain(|c| !Arc::ptr_eq(c, child));
-        }
+        self.children_index.remove(node_ptr(parent), Some(child));
     }
 
     fn remove_from_children_index(&mut self, node: &Arc<RwLock<LinkedGraphNode>>) {
-        self.children_index.edit().remove(&node_ptr(node));
+        self.children_index.remove(node_ptr(node), None);
     }
 
     fn sync_children_of(&mut self, parent: &Arc<RwLock<LinkedGraphNode>>) {
-        self.children_index.edit().remove(&node_ptr(parent));
-        let nodes = self.nodes.clone();
-        for node in &nodes {
+        self.remove_from_children_index(parent);
+        for node in &self.nodes {
             if node
                 .read()
                 .unwrap()
@@ -156,7 +150,7 @@ impl LinkedGraph {
                 .iter()
                 .any(|p| Arc::ptr_eq(p, parent))
             {
-                self.register_child(parent, node);
+                self.children_index.register(node_ptr(parent), node);
             }
         }
     }
@@ -181,13 +175,34 @@ impl LinkedGraph {
     }
 
     pub fn sort_nodes(&mut self) {
-        if self.root_nodes().len() == 1 && !graph_has_cycle(self) {
-            if let Some(root) = self.root_node() {
-                if let Ok(sorted) = ordered_subnodes_hierarchy(&root) {
+        if let [root] = self.root_nodes().as_slice() {
+            if !graph_has_cycle(self) {
+                if let Ok(sorted) = ordered_subnodes_hierarchy(root) {
                     self.nodes = sorted;
                 }
             }
         }
+    }
+
+    // Only accept a private copy. The public Graph method always isolates
+    // its donor, while crossover already saved one before editing either side.
+    pub(crate) fn replace_with_copy(
+        &mut self,
+        old: &Arc<RwLock<LinkedGraphNode>>,
+        new_subtree: Arc<RwLock<LinkedGraphNode>>,
+    ) {
+        self.actualise_old_node_children(old, &new_subtree);
+        self.delete_subtree(old);
+        // The entire donor is fresh. Only its root can already have
+        // children in the recipient. Register internal edges in preorder.
+        self.sync_children_of(&new_subtree);
+        for child in Self::preorder(vec![new_subtree]) {
+            for parent in &child.read().unwrap().nodes_from {
+                self.register_child(parent, &child);
+            }
+            self.nodes.push(child);
+        }
+        self.sort_nodes();
     }
 
     fn clean_up_leftovers(&mut self, node: &Arc<RwLock<LinkedGraphNode>>) {
@@ -232,14 +247,11 @@ pub fn clone_subtree(node: &Arc<RwLock<LinkedGraphNode>>) -> Arc<RwLock<LinkedGr
 
 impl LinkedGraph {
     pub fn deep_clone(&self) -> Self {
-        let mut cache: HashMap<usize, Arc<RwLock<LinkedGraphNode>>> = HashMap::new();
-        for node in &self.nodes {
-            Self::clone_node_recursive(node, &mut cache);
-        }
+        let mut cache = HashMap::with_capacity(self.nodes.len());
         let nodes = self
             .nodes
             .iter()
-            .map(|n| cache.get(&node_ptr(n)).unwrap().clone())
+            .map(|n| Self::clone_node_recursive(n, &mut cache))
             .collect();
         Self::from_linked_nodes(nodes)
     }
@@ -326,22 +338,9 @@ impl Graph for LinkedGraph {
         let subtree_nodes = ordered_subnodes_hierarchy(node).unwrap_or_else(|_| vec![node.clone()]);
         let subtree_ptrs: HashSet<usize> = subtree_nodes.iter().map(node_ptr).collect();
 
-        for n in &subtree_nodes {
-            self.remove_from_children_index(n);
-        }
-        for children in self.children_index.edit().values_mut() {
-            children.retain(|c| !subtree_ptrs.contains(&node_ptr(c)));
-        }
-
+        self.children_index.remove_subtree(&subtree_ptrs);
         self.nodes.retain(|n| !subtree_ptrs.contains(&node_ptr(n)));
-        let remaining = self.nodes.clone();
-        for n in &remaining {
-            let parents = n.read().unwrap().nodes_from.clone();
-            for parent in parents {
-                if subtree_ptrs.contains(&node_ptr(&parent)) {
-                    self.unregister_child(&parent, n);
-                }
-            }
+        for n in &self.nodes {
             n.write()
                 .unwrap()
                 .nodes_from
@@ -370,11 +369,7 @@ impl Graph for LinkedGraph {
         old: &Arc<RwLock<LinkedGraphNode>>,
         new: &Arc<RwLock<LinkedGraphNode>>,
     ) {
-        let new_subtree = clone_subtree(new);
-        self.actualise_old_node_children(old, &new_subtree);
-        self.delete_subtree(old);
-        self.add_node(new_subtree);
-        self.sort_nodes();
+        self.replace_with_copy(old, clone_subtree(new));
     }
 
     fn connect_nodes(

@@ -108,7 +108,9 @@ pub fn replace_subtrees(
 
     let summary_depth = layer_in_second + distance_to_primary_level(node_from_first) as usize + 1;
     if summary_depth <= max_depth && summary_depth != 0 {
-        graph_second.update_subtree(node_from_second, &node_from_graph_first_copy);
+        graph_second
+            .operator_mut()
+            .replace_with_copy(node_from_second, node_from_graph_first_copy);
     }
 }
 

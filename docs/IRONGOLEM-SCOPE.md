@@ -76,6 +76,7 @@ capability also needs a Rust caller and focused tests.
 | [020 · Native graph equality](../specs/020-graph-equality/spec.md) | Exact structural comparison, live root lookup and separate measurements of the mutation and crossover changes. |
 | [021 · Indexed mutation](../specs/021-indexed-mutation/spec.md) | Private indexed topology for a single operation exchange, isolated candidates, custom verifier parity and paired time and memory measurements. |
 | [022 · Allocation reuse](../specs/022-allocation-reuse/spec.md) | Allocation lifetimes, reusable mutation buffers, compact reverse edges and paired peak RSS checks for large searches. |
+| [023 · Structural variation](../specs/023-structural-variation/spec.md) | Private DAG edits, packed child lookup and subtree exchange with seeded mutation, crossover and mixed search checks. |
 
 The [seven-way comparison](../specs/017-metal-kernel-optimization/progress.md)
 preserved CPU search decisions. On the M3 Pro the fastest GPU variant
@@ -101,8 +102,11 @@ RSS increased on deeper graphs.
 
 [Buffer reuse and compact child lookup](../specs/022-allocation-reuse/progress.md)
 reduced peak RSS by a median 4.16 MiB against 021 for populations of 512
-with 16–18 nodes. All 60 paired histories matched. The next comparison
-should measure the first structural edit and active crossover.
+with 16–18 nodes. All 60 paired histories matched. [Spec 023](../specs/023-structural-variation/progress.md)
+preserved all structural search traces against 022 and reduced time in
+359 of 360 measured pairs. Peak RSS fell in 318 pairs, including all 120
+at population 512. The 32-node arithmetic limit leaves the performance
+of edits above 64 links open.
 The remaining graph operators, tuning and Fedot.Industrial integration
 also need their own evidence.
 
