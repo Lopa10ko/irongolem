@@ -230,6 +230,7 @@ pub struct GPAlgorithmParameters {
     pub required_valid_ratio: f64,
     pub offspring_rate: f64,
     pub max_pop_size: Option<usize>,
+    /// An empty list selects the default for the objective at construction.
     pub selection_types: Vec<SelectionType>,
     pub crossover_types: Vec<CrossoverTypesEnum>,
     pub mutation_types: Vec<MutationTypesEnum>,
@@ -267,7 +268,7 @@ impl Default for GPAlgorithmParameters {
             required_valid_ratio: 0.9,
             offspring_rate: 0.2,
             max_pop_size: Some(100),
-            selection_types: vec![SelectionType::Tournament],
+            selection_types: Vec::new(),
             crossover_types: vec![CrossoverTypesEnum::OnePoint],
             mutation_types: MutationTypesEnum::simple_mutation_set(),
             elitism_type: ElitismTypesEnum::KeepNBest,
@@ -313,8 +314,17 @@ impl GPAlgorithmParameters {
 
     pub fn with_multi_objective(mut self, multi_objective: bool) -> Self {
         self.multi_objective = multi_objective;
-        if multi_objective {
-            self.selection_types = vec![SelectionType::Spea2];
+        self
+    }
+
+    pub(crate) fn for_objective(mut self, multi_objective: bool) -> Self {
+        self.multi_objective = multi_objective;
+        if self.selection_types.is_empty() {
+            self.selection_types.push(if multi_objective {
+                SelectionType::Spea2
+            } else {
+                SelectionType::Tournament
+            });
         }
         self
     }

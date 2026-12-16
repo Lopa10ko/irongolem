@@ -31,6 +31,8 @@ impl EvoGraphOptimizer {
         graph_generation_params: GraphGenerationParams,
         graph_optimizer_params: GPAlgorithmParameters,
     ) -> Self {
+        let graph_optimizer_params =
+            graph_optimizer_params.for_objective(objective.is_multi_objective());
         let mut requirements = requirements;
         if requirements.start_depth > 0 {
             requirements.max_depth = requirements.start_depth;
@@ -105,6 +107,35 @@ impl EvoGraphOptimizer {
         &mut self,
         objective_eval: &ObjectiveEvaluate,
     ) -> Result<Vec<Arc<GraphDelegate>>, EvaluationAttemptsError> {
+        Ok(self
+            .optimise_individuals(objective_eval)?
+            .into_iter()
+            .map(|ind| ind.graph)
+            .collect())
+    }
+
+    /// Run once and return the evaluated archive, including scores and lineage.
+    /// After either entry point, use `populational.best_individuals()` to
+    /// inspect the archive again without evaluating any graphs.
+    pub fn optimise_individuals(
+        &mut self,
+        objective_eval: &ObjectiveEvaluate,
+    ) -> Result<PopulationT, EvaluationAttemptsError> {
+        if self.populational.population.is_some() {
+            return Err(EvaluationAttemptsError::new(
+                "This optimizer has already run",
+            ));
+        }
+        if !self
+            .populational
+            .base
+            .objective
+            .same_metrics(&objective_eval.objective)
+        {
+            return Err(EvaluationAttemptsError::new(
+                "Evaluation metrics differ from the search objective",
+            ));
+        }
         let objective_fn: ObjectiveFn = Arc::new({
             let objective = objective_eval.objective.clone();
             move |graph| objective.evaluate(graph)
@@ -114,44 +145,54 @@ impl EvoGraphOptimizer {
             .populational
             .eval_dispatcher()
             .dispatch(objective_fn, Some(self.populational.timer.clone()));
-        self.initial_population(&evaluator)?;
-
+        let mut generation = self.initial_population(&evaluator)?;
         while !self.populational.should_stop() {
-            match self.evolve_population(&evaluator) {
-                Ok(new_population) => {
-                    self.populational
-                        .update_population(new_population, None, None);
-                }
-                Err(ex) => {
-                    let _ = ex;
-                    break;
-                }
+            let Ok(mut next) = self.evolve_population(&evaluator) else {
+                break;
+            };
+            for individual in &mut next {
+                individual.set_native_generation(generation);
             }
+            self.populational.update_population(next, None, None);
+            generation += 1;
         }
 
         let best = self.populational.best_individuals();
         self.populational
             .update_population(best.clone(), Some("final_choices"), None);
 
-        Ok(best.into_iter().map(|ind| ind.graph).collect())
+        Ok(best)
     }
 
+    // The history index includes extension. The generation budget does not.
     fn initial_population(
         &mut self,
         evaluator: &EvaluationOperator,
-    ) -> Result<(), EvaluationAttemptsError> {
-        let evaluated = evaluator(self.initial_individuals.clone());
+    ) -> Result<usize, EvaluationAttemptsError> {
+        let mut evaluated = evaluator(self.initial_individuals.clone());
+        if evaluated.is_empty() && self.populational.base.objective.is_multi_objective() {
+            return Err(EvaluationAttemptsError::new(
+                "No valid multi-objective initial evaluations",
+            ));
+        }
+        for individual in &mut evaluated {
+            individual.set_native_generation(0);
+        }
         self.populational
             .update_population(evaluated, Some("initial_assumptions"), None);
 
         let pop_size = self.populational.base.graph_optimizer_params.pop_size;
         if self.initial_individuals.len() < pop_size {
             if let Some(pop) = &self.populational.population {
-                let extended = self.extend_population(pop, pop_size);
-                self.populational.record_extension(evaluator(extended));
+                let mut extended = evaluator(self.extend_population(pop, pop_size));
+                for individual in &mut extended {
+                    individual.set_native_generation(1);
+                }
+                self.populational.record_extension(extended);
+                return Ok(2);
             }
         }
-        Ok(())
+        Ok(1)
     }
 
     fn extend_population(&self, pop: &PopulationT, target: usize) -> PopulationT {
@@ -193,6 +234,9 @@ impl EvoGraphOptimizer {
             params.pop_size,
             &self.reproducer.selection,
         );
+        if params.multi_objective {
+            return Ok(new_population);
+        }
         let best = self.populational.best_individuals();
         Ok(self.elitism.call(best, new_population))
     }

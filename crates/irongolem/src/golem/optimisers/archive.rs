@@ -78,9 +78,12 @@ impl HallOfFame {
     }
 }
 
+/// Nondominated individuals, ordered by weighted metric values (lowest first).
+/// A capacity of zero keeps the entire front.
 pub struct ParetoFront {
     pub maxsize: usize,
     pub items: Vec<Individual>,
+    dimensions: Option<usize>,
     similar: fn(&Individual, &Individual) -> bool,
 }
 
@@ -89,39 +92,43 @@ impl ParetoFront {
         Self {
             maxsize,
             items: Vec::new(),
+            dimensions: None,
+            similar: Individual::eq,
+        }
+    }
+
+    pub(crate) fn for_objective(maxsize: usize, dimensions: usize) -> Self {
+        Self {
+            dimensions: Some(dimensions),
             similar: individuals_same,
+            ..Self::new(maxsize)
         }
     }
 
     pub fn update(&mut self, population: &PopulationT) {
         for ind in population {
-            let mut is_dominated = false;
-            let mut dominates_one = false;
-            let mut has_twin = false;
-            let mut to_remove = Vec::new();
-
-            for (i, hof_member) in self.items.iter().enumerate() {
-                if !dominates_one && hof_member.fitness.dominates(&ind.fitness) {
-                    is_dominated = true;
-                    break;
-                } else if ind.fitness.dominates(&hof_member.fitness) {
-                    dominates_one = true;
-                    to_remove.push(i);
-                } else if ind.fitness == hof_member.fitness && (self.similar)(ind, hof_member) {
-                    has_twin = true;
-                    break;
-                }
+            let Some(values) = ind.fitness.multi_values() else {
+                continue;
+            };
+            if *self.dimensions.get_or_insert(values.len()) != values.len() {
+                continue;
             }
-
-            for i in to_remove.into_iter().rev() {
-                self.items.remove(i);
+            if self.items.iter().any(|other| {
+                other.fitness.dominates(&ind.fitness)
+                    || (!ind.fitness.dominates(&other.fitness) && (self.similar)(ind, other))
+            }) {
+                continue;
             }
-
-            if !is_dominated && !has_twin {
-                if self.maxsize > 0 && self.items.len() >= self.maxsize {
-                    self.items.pop();
-                }
-                self.items.push(ind.clone());
+            self.items
+                .retain(|other| !ind.fitness.dominates(&other.fitness));
+            let pos = self
+                .items
+                .partition_point(|other| other.fitness > ind.fitness);
+            if self.maxsize == 0 || pos < self.maxsize {
+                self.items.insert(pos, ind.clone());
+            }
+            if self.maxsize != 0 {
+                self.items.truncate(self.maxsize);
             }
         }
     }

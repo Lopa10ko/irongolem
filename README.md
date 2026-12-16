@@ -26,6 +26,19 @@ generations with two CPU workers. Each node named anything other than
 steady-state inheritance. The default replaces the previous population
 with offspring before applying elitism.
 
+To trade prediction error against graph size, run the
+[multi-objective example](crates/irongolem/examples/multi_objective.rs).
+
+```sh
+cargo run --locked --release -p irongolem --example multi_objective
+```
+
+The search evolves chains of arithmetic operations for `2x² + 1`.
+`optimise_individuals` returns the Pareto front with both scores and
+lineage. The example prints each distinct chain once. See
+[Spec 014](specs/014-native-multi-objective/quickstart.md) for the
+selection rules and the GOLEM 0.5.0 replay.
+
 For independent restarts with a deterministic objective, see the
 [batch cache example](crates/irongolem/src/golem/optimisers/genetic/cache.rs)
 and [verification steps](specs/012-core-evaluation-cache/quickstart.md).

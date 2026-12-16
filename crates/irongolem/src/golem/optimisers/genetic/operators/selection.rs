@@ -4,7 +4,6 @@ use super::operator::{OperatorBase, PopulationByUid, PopulationT};
 use crate::golem::optimisers::genetic::params::{GPAlgorithmParameters, SelectionType};
 use crate::golem::optimisers::genetic::rng::GeneticRng;
 use crate::golem::optimisers::genetic::GraphRequirements;
-use crate::golem::optimisers::history::Individual;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SelectionTypesEnum {
@@ -19,8 +18,9 @@ pub struct Selection {
 
 impl Selection {
     pub fn new(parameters: GPAlgorithmParameters, requirements: GraphRequirements) -> Self {
+        let multi = parameters.multi_objective;
         Self {
-            base: OperatorBase::new(parameters, requirements),
+            base: OperatorBase::new(parameters.for_objective(multi), requirements),
         }
     }
 
@@ -101,199 +101,135 @@ pub fn random_selection(population: PopulationT, pop_size: usize, rng: &GeneticR
     rng.sample(&population, pop_size)
 }
 
-pub fn spea2_selection(individuals: PopulationT, pop_size: usize, rng: &GeneticRng) -> PopulationT {
-    let individuals = dedupe_by_uid(individuals);
+/// Select evaluated individuals by strength, then by objective-space density.
+/// Exact ties use the stable population order. The RNG argument is retained
+/// for compatibility with the other selection operators.
+pub fn spea2_selection(
+    individuals: PopulationT,
+    pop_size: usize,
+    _rng: &GeneticRng,
+) -> PopulationT {
+    if pop_size == 0 {
+        return Vec::new();
+    }
+    let mut individuals = dedupe_by_uid(individuals);
+    // A caller can explicitly request SPEA2 for prioritized scalar fitness.
+    // In that case dominance defines a total order, so density cannot change rank.
+    let scalar = !individuals
+        .iter()
+        .any(|i| i.fitness.multi_values().is_some());
+    let mut dimensions = None;
+    individuals.retain(|ind| {
+        if scalar {
+            return ind.fitness.is_valid() && ind.fitness.values().iter().all(|x| x.is_finite());
+        }
+        ind.fitness
+            .multi_values()
+            .is_some_and(|values| *dimensions.get_or_insert(values.len()) == values.len())
+    });
     if individuals.len() == 1 {
-        return std::iter::repeat(individuals[0].clone())
-            .take(pop_size)
-            .collect();
+        individuals.resize(pop_size, individuals[0].clone());
     }
     if individuals.len() <= pop_size {
         return individuals;
     }
 
-    let inds_len = individuals.len();
-    let fitness_len = individuals[0].fitness.values().len().max(1);
-    let inds_len_sqrt = (inds_len as f64).sqrt();
-    let mut strength_fits = vec![0usize; inds_len];
-    let mut fits = vec![0.0f64; inds_len];
-    let mut dominating_inds: Vec<Vec<usize>> = vec![Vec::new(); inds_len];
-
-    for i in 0..inds_len {
-        for j in (i + 1)..inds_len {
-            if individuals[i].fitness.dominates(&individuals[j].fitness) {
-                strength_fits[i] += 1;
-                dominating_inds[j].push(i);
-            } else if individuals[j].fitness.dominates(&individuals[i].fitness) {
-                strength_fits[j] += 1;
-                dominating_inds[i].push(j);
-            }
-        }
+    if scalar {
+        individuals.sort_by(|a, b| b.fitness.partial_cmp(&a.fitness).unwrap_or(Ordering::Equal));
+        individuals.truncate(pop_size);
+        return individuals;
     }
 
-    for i in 0..inds_len {
-        for &j in &dominating_inds[i] {
-            fits[i] += strength_fits[j] as f64;
-        }
-    }
-
-    let mut chosen_indices: Vec<usize> = (0..inds_len).filter(|&i| fits[i] < 1.0).collect();
-
-    match chosen_indices.len().cmp(&pop_size) {
+    let scores: Vec<_> = individuals
+        .iter()
+        .map(|ind| ind.fitness.multi_values().expect("validated scores"))
+        .collect();
+    let raw = strength_ranks(&scores);
+    let mut chosen: Vec<_> = (0..scores.len()).filter(|&i| raw[i] == 0).collect();
+    match chosen.len().cmp(&pop_size) {
         Ordering::Less => {
-            for i in 0..inds_len {
-                let mut distances = vec![0.0f64; inds_len];
-                for j in (i + 1)..inds_len {
-                    let mut dist = 0.0;
-                    let vi = individuals[i].fitness.values();
-                    let vj = individuals[j].fitness.values();
-                    for idx in 0..fitness_len {
-                        let a = vi.get(idx).copied().unwrap_or(0.0);
-                        let b = vj.get(idx).copied().unwrap_or(0.0);
-                        let val = a - b;
-                        dist += val * val;
-                    }
-                    distances[j] = dist;
-                }
-                let kth =
-                    randomized_select(rng, &mut distances.clone(), 0, inds_len - 1, inds_len_sqrt);
-                let density = 1.0 / (kth + 2.0);
-                fits[i] += density;
+            // Density is below one and decreases as distance increases, so
+            // integer rank and descending distance give the same order.
+            let k = scores.len().isqrt();
+            let mut distances = Vec::with_capacity(scores.len() - 1);
+            let mut remaining = Vec::new();
+            for (i, &rank) in raw.iter().enumerate().filter(|(_, rank)| **rank != 0) {
+                distances.clear();
+                distances.extend(
+                    (0..scores.len())
+                        .filter(|&j| j != i)
+                        .map(|j| distance(scores[i], scores[j])),
+                );
+                let (_, kth, _) = distances.select_nth_unstable_by(k - 1, f64::total_cmp);
+                remaining.push((rank, *kth, i));
             }
-            let mut next_indices: Vec<(f64, usize)> = (0..inds_len)
-                .filter(|i| !chosen_indices.contains(i))
-                .map(|i| (fits[i], i))
-                .collect();
-            next_indices.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(Ordering::Equal));
-            let need = pop_size - chosen_indices.len();
-            chosen_indices.extend(next_indices.into_iter().take(need).map(|(_, i)| i));
+            remaining.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.total_cmp(&a.1)));
+            chosen.extend(
+                remaining
+                    .into_iter()
+                    .take(pop_size - chosen.len())
+                    .map(|(_, _, i)| i),
+            );
         }
-        Ordering::Greater => {
-            trim_spea2_archive(&individuals, &mut chosen_indices, pop_size, fitness_len);
-        }
+        Ordering::Greater => trim_front(&scores, &mut chosen, pop_size),
         Ordering::Equal => {}
     }
+    chosen.into_iter().map(|i| individuals[i].clone()).collect()
+}
 
-    chosen_indices
-        .into_iter()
-        .map(|i| individuals[i].clone())
+fn strength_ranks(scores: &[&[f64]]) -> Vec<usize> {
+    use crate::golem::optimisers::fitness::dominates;
+
+    let mut strength = vec![0; scores.len()];
+    let mut dominators = vec![Vec::new(); scores.len()];
+    for (i, &left) in scores.iter().enumerate() {
+        for (j, &right) in scores.iter().enumerate().skip(i + 1) {
+            if dominates(left, right) {
+                strength[i] += 1;
+                dominators[j].push(i);
+            } else if dominates(right, left) {
+                strength[j] += 1;
+                dominators[i].push(j);
+            }
+        }
+    }
+    dominators
+        .iter()
+        .map(|row| row.iter().map(|&i| strength[i]).sum())
         .collect()
 }
 
-fn trim_spea2_archive(
-    individuals: &[Individual],
-    chosen_indices: &mut Vec<usize>,
-    pop_size: usize,
-    fitness_len: usize,
-) {
-    let inds_len = chosen_indices.len();
-    let mut distances = vec![vec![0.0f64; inds_len]; inds_len];
-    let mut sorted_indices = vec![vec![0usize; inds_len]; inds_len];
-
-    for i in 0..inds_len {
-        for j in (i + 1)..inds_len {
-            let mut dist = 0.0;
-            let vi = individuals[chosen_indices[i]].fitness.values();
-            let vj = individuals[chosen_indices[j]].fitness.values();
-            for idx in 0..fitness_len {
-                let val = vi.get(idx).copied().unwrap_or(0.0) - vj.get(idx).copied().unwrap_or(0.0);
-                dist += val * val;
-            }
-            distances[i][j] = dist;
-            distances[j][i] = dist;
-        }
-        distances[i][i] = -1.0;
-    }
-
-    for i in 0..inds_len {
-        for j in 1..inds_len {
-            let mut idx = j;
-            while idx > 0 && distances[i][j] < distances[i][sorted_indices[i][idx - 1]] {
-                sorted_indices[i][idx] = sorted_indices[i][idx - 1];
-                idx -= 1;
-            }
-            sorted_indices[i][idx] = j;
-        }
-    }
-
-    let mut size = inds_len;
-    let mut to_remove = Vec::new();
-    while size > pop_size {
-        let mut min_pos = 0;
-        for i in 1..inds_len {
-            for j in 1..size {
-                let dist_i = distances[i][sorted_indices[i][j]];
-                let dist_min = distances[min_pos][sorted_indices[min_pos][j]];
-                if dist_i < dist_min {
-                    min_pos = i;
-                    break;
-                } else if dist_i > dist_min {
-                    break;
-                }
-            }
-        }
-
-        for i in 0..inds_len {
-            distances[i][min_pos] = f64::INFINITY;
-            distances[min_pos][i] = f64::INFINITY;
-            for j in 1..size - 1 {
-                if sorted_indices[i][j] == min_pos {
-                    sorted_indices[i][j] = sorted_indices[i][j + 1];
-                    sorted_indices[i][j + 1] = min_pos;
-                }
-            }
-        }
-
-        to_remove.push(min_pos);
-        size -= 1;
-    }
-
-    to_remove.sort_unstable();
-    for &index in to_remove.iter().rev() {
-        chosen_indices.remove(index);
-    }
+fn distance(left: &[f64], right: &[f64]) -> f64 {
+    left.iter().zip(right).map(|(a, b)| (a - b).powi(2)).sum()
 }
 
-fn randomized_select(rng: &GeneticRng, array: &mut [f64], begin: usize, end: usize, i: f64) -> f64 {
-    if begin == end {
-        return array[begin];
-    }
-    let q = randomized_partition(rng, array, begin, end);
-    let k = q - begin + 1;
-    if i < k as f64 {
-        randomized_select(rng, array, begin, q, i)
-    } else {
-        randomized_select(rng, array, q + 1, end, i - k as f64)
-    }
-}
-
-fn randomized_partition(rng: &GeneticRng, array: &mut [f64], begin: usize, end: usize) -> usize {
-    let i = rng.gen_range(begin..=end);
-    array.swap(begin, i);
-    partition(array, begin, end)
-}
-
-fn partition(array: &mut [f64], begin: usize, end: usize) -> usize {
-    let x = array[begin];
-    let mut i = begin as isize - 1;
-    let mut j = end as isize + 1;
-    loop {
-        loop {
-            j -= 1;
-            if array[j as usize] <= x {
-                break;
-            }
+fn trim_front(scores: &[&[f64]], front: &mut Vec<usize>, target: usize) {
+    let mut neighbors = vec![Vec::new(); scores.len()];
+    for (pos, &i) in front.iter().enumerate() {
+        for &j in &front[pos + 1..] {
+            let d = distance(scores[i], scores[j]);
+            neighbors[i].push((j, d));
+            neighbors[j].push((i, d));
         }
-        loop {
-            i += 1;
-            if array[i as usize] >= x {
-                break;
-            }
-        }
-        if i < j {
-            array.swap(i as usize, j as usize);
-        } else {
-            return j as usize;
+        neighbors[i].sort_unstable_by(|a, b| a.1.total_cmp(&b.1));
+    }
+
+    while front.len() > target {
+        let (position, _) = front
+            .iter()
+            .enumerate()
+            .min_by(|(_, &a), (_, &b)| {
+                neighbors[a]
+                    .iter()
+                    .zip(&neighbors[b])
+                    .map(|(x, y)| x.1.total_cmp(&y.1))
+                    .find(|&order| order != Ordering::Equal)
+                    .unwrap_or(Ordering::Equal)
+            })
+            .expect("nonempty front");
+        let removed = front.remove(position);
+        for &i in front.iter() {
+            neighbors[i].retain(|&(j, _)| j != removed);
         }
     }
 }
