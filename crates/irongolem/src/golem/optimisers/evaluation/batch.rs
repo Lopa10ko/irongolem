@@ -180,7 +180,10 @@ impl<'a> MultiObjectiveEvaluator<'a> {
         adapter: &dyn OptimizationAdapter,
         timer: &mut OptimisationTimer,
     ) -> Result<PopulationT, String> {
-        let result = self.evaluate_population(population, adapter, timer);
+        let result = profile_step!(
+            evaluation_ns,
+            self.evaluate_population(population, adapter, timer)
+        );
         if result.is_err() {
             if let Backend::Async(queue) = &mut self.backend {
                 // Preserve the original error while releasing later submissions.
@@ -256,31 +259,34 @@ impl<'a> MultiObjectiveEvaluator<'a> {
                 metric_names,
                 quality_count,
             };
-            let replies = match &mut self.backend {
-                Backend::Cpu(workers) => {
-                    let objective = self.objective;
-                    workers.0.install(|| {
-                        fresh.par_iter_mut().for_each(|ind| {
-                            ind.set_fitness(objective.evaluate(ind.graph.clone()));
+            let replies = profile_step!(
+                backend_ns,
+                match &mut self.backend {
+                    Backend::Cpu(workers) => {
+                        let objective = self.objective;
+                        workers.0.install(|| {
+                            fresh.par_iter_mut().for_each(|ind| {
+                                ind.set_fitness(objective.evaluate(ind.graph.clone()));
+                            });
                         });
-                    });
-                    None
-                }
-                Backend::External(dispatch) => Some(dispatch(batch)?),
-                Backend::Async(queue) => {
-                    if !fresh.is_empty() {
-                        queue.submit(batch)?;
+                        None
                     }
-                    // Collect the previous batch while the new one runs. An empty
-                    // input at the end brings back the last outstanding batch.
-                    std::mem::swap(&mut prior, &mut fresh);
-                    std::mem::swap(&mut prior_requests, &mut requests);
-                    if fresh.is_empty() {
-                        continue;
+                    Backend::External(dispatch) => Some(dispatch(batch)?),
+                    Backend::Async(queue) => {
+                        if !fresh.is_empty() {
+                            queue.submit(batch)?;
+                        }
+                        // Collect the previous batch while the new one runs. An empty
+                        // input at the end brings back the last outstanding batch.
+                        std::mem::swap(&mut prior, &mut fresh);
+                        std::mem::swap(&mut prior_requests, &mut requests);
+                        if fresh.is_empty() {
+                            continue;
+                        }
+                        Some(queue.collect()?)
                     }
-                    Some(queue.collect()?)
                 }
-            };
+            );
             if let Some(replies) = replies {
                 let replies = align_results(&requests, replies, |row| row.id)?;
                 for (ind, reply) in fresh.iter_mut().zip(replies) {
@@ -308,6 +314,8 @@ impl<'a> MultiObjectiveEvaluator<'a> {
                 entries.insert(graph, *restart, id, pending[id - base].fitness.clone());
             }
         }
+        #[cfg(feature = "search-profile")]
+        super::super::profile::scores(&pending);
         let count = pending.len();
         pending.retain(|i| i.fitness.is_valid());
         self.counts.failed += count - pending.len();

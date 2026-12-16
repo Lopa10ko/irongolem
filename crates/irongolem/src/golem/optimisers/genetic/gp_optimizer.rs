@@ -250,11 +250,14 @@ impl EvoGraphOptimizer {
             return Ok(None);
         };
         let params = &self.reproducer.parameters;
-        let new_population = params.inheritance.select(
-            parents,
-            offspring,
-            params.pop_size,
-            &self.reproducer.selection,
+        let new_population = profile_step!(
+            survival_ns,
+            params.inheritance.select(
+                parents,
+                offspring,
+                params.pop_size,
+                &self.reproducer.selection,
+            )
         );
         if params.multi_objective {
             return Ok(Some(new_population));

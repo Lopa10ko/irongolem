@@ -16,8 +16,10 @@ path = "src/lib.rs"
 
 [features]
 metal = ["dep:metal-rs"]
+search-profile = ["metal", "dep:libc"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
+libc = { version = "0.2", optional = true }
 metal-rs = { package = "metal", version = "0.31", optional = true }
 
 [dependencies]
@@ -31,3 +33,8 @@ rayon.workspace = true
 name = "metal_eval"
 path = "examples/metal_eval/main.rs"
 required-features = ["metal"]
+
+[[example]]
+name = "search_profile"
+path = "examples/search_profile/main.rs"
+required-features = ["search-profile"]

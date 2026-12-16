@@ -226,6 +226,7 @@ dependencies = [
 name = "irongolem"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "metal",
  "rand",
  "rayon",

@@ -144,8 +144,11 @@ impl PopulationalOptimizer {
         label: Option<&str>,
         metadata: Option<std::collections::HashMap<String, serde_json::Value>>,
     ) {
-        self.generations.append(&next_population);
-        self.record_population(next_population, label, metadata);
+        profile_step!(archive_ns, self.generations.append(&next_population));
+        profile_step!(
+            history_ns,
+            self.record_population(next_population, label, metadata)
+        );
     }
 
     pub(crate) fn record_extension(&mut self, extended: PopulationT) {

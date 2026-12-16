@@ -66,23 +66,29 @@ impl Mutation {
         let mut result = parent.clone();
 
         for _ in 0..self.base.parameters.max_num_of_operator_attempts {
-            let new_graph = result.graph.deep_clone();
+            let new_graph = profile_step!(clone_ns, result.graph.deep_clone());
             let mutation_func = mutation_fn(mutation_type);
-            let new_graph = mutation_func(
-                new_graph,
-                &self.base.requirements,
-                &self.graph_generation_params,
-                &self.base.parameters,
-                rng,
+            let new_graph = profile_step!(
+                change_ns,
+                mutation_func(
+                    new_graph,
+                    &self.base.requirements,
+                    &self.graph_generation_params,
+                    &self.base.parameters,
+                    rng,
+                )
             );
 
-            if (self.graph_generation_params.verifier)(&new_graph) {
+            if profile_step!(
+                verify_ns,
+                (self.graph_generation_params.verifier)(&new_graph)
+            ) {
                 result = Individual::new(Arc::new(new_graph));
                 break;
             }
         }
 
-        if *result.graph == *init_graph {
+        if profile_step!(equality_ns, *result.graph == *init_graph) {
             None
         } else {
             let op = crate::golem::optimisers::history::ParentOperator::new(
