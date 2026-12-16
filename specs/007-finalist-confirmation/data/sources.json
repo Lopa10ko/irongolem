@@ -1,0 +1,329 @@
+{
+  "uci-cmc": {
+    "archive_sha256": "ca2e59780133ce0040cbe3939243ee71419fd2d1c72ae1edb5c90c0977d55785",
+    "archive_url": "https://archive.ics.uci.edu/static/public/30/contraceptive%2Bmethod%2Bchoice.zip",
+    "class_column": 9,
+    "class_counts": {
+      "confirmation": {
+        "0": 101,
+        "1": 52,
+        "2": 81
+      },
+      "fold_0": {
+        "0": 81,
+        "1": 47,
+        "2": 64
+      },
+      "fold_1": {
+        "0": 80,
+        "1": 41,
+        "2": 65
+      },
+      "fold_2": {
+        "0": 79,
+        "1": 40,
+        "2": 63
+      },
+      "fold_3": {
+        "0": 74,
+        "1": 38,
+        "2": 74
+      },
+      "fold_4": {
+        "0": 87,
+        "1": 51,
+        "2": 64
+      },
+      "search": {
+        "0": 401,
+        "1": 217,
+        "2": 330
+      },
+      "test": {
+        "0": 127,
+        "1": 64,
+        "2": 100
+      }
+    },
+    "class_map": {
+      "1": 0,
+      "2": 1,
+      "3": 2
+    },
+    "duplicate_groups_with_conflicting_labels": 62,
+    "duplicate_predictor_groups": 96,
+    "encoded_predictors": 12,
+    "encoding": {
+      "copy_columns_in_order": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        7,
+        8
+      ],
+      "one_hot": {
+        "categories": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "column": 6,
+        "insert_after_column": 5
+      }
+    },
+    "group_counts": {
+      "confirmation": 220,
+      "search": 865,
+      "test": 273,
+      "validation_folds": [
+        179,
+        168,
+        171,
+        171,
+        176
+      ]
+    },
+    "group_definition": "first source row ID for each exact nine-predictor vector",
+    "license": "CC BY 4.0",
+    "members_sha256": {
+      "cmc.data": "ad2a49da55df24b061a994ecc4d90c856aba35acd05138851aa251c4f06303c9",
+      "cmc.names": "fcff6acde3c2f142a6ff1b703cf24c9f0dabee62ac41b46cf88045715b416d30"
+    },
+    "partition_sizes": {
+      "confirmation": 234,
+      "search": 948,
+      "test": 291,
+      "validation_folds": [
+        192,
+        186,
+        182,
+        186,
+        202
+      ]
+    },
+    "record_member": "cmc.data",
+    "reference": "https://doi.org/10.24432/C59W2D",
+    "source_row_count": 1473,
+    "split_rule": {
+      "algorithm": "StratifiedGroupKFold",
+      "confirmation_fold": 0,
+      "confirmation_seed": 2302,
+      "holdout_fold": 0,
+      "holdout_seed": 2301,
+      "n_splits": 5,
+      "search_folds_seed": 2303,
+      "shuffle": true
+    },
+    "splits_file": "uci-cmc-splits.json",
+    "splits_sha256": "ab6c9adc086855e1c3d82ca924bbf8c2c149395d3d03ad53ec6fa91549981f8d",
+    "title": "UCI Contraceptive Method Choice"
+  },
+  "uci-deterding-vowel": {
+    "archive_sha256": "65af0381f52f1805cd0e0c18e84652a95da6bd6e0288337e6642e4b6d5f51018",
+    "archive_url": "https://archive.ics.uci.edu/static/public/152/connectionist%2Bbench%2Bvowel%2Brecognition%2Bdeterding%2Bdata.zip",
+    "class_column": 13,
+    "class_counts": {
+      "confirmation": {
+        "0": 12,
+        "1": 12,
+        "10": 12,
+        "2": 12,
+        "3": 12,
+        "4": 12,
+        "5": 12,
+        "6": 12,
+        "7": 12,
+        "8": 12,
+        "9": 12
+      },
+      "fold_0": {
+        "0": 12,
+        "1": 12,
+        "10": 12,
+        "2": 12,
+        "3": 12,
+        "4": 12,
+        "5": 12,
+        "6": 12,
+        "7": 12,
+        "8": 12,
+        "9": 12
+      },
+      "fold_1": {
+        "0": 6,
+        "1": 6,
+        "10": 6,
+        "2": 6,
+        "3": 6,
+        "4": 6,
+        "5": 6,
+        "6": 6,
+        "7": 6,
+        "8": 6,
+        "9": 6
+      },
+      "fold_2": {
+        "0": 6,
+        "1": 6,
+        "10": 6,
+        "2": 6,
+        "3": 6,
+        "4": 6,
+        "5": 6,
+        "6": 6,
+        "7": 6,
+        "8": 6,
+        "9": 6
+      },
+      "fold_3": {
+        "0": 6,
+        "1": 6,
+        "10": 6,
+        "2": 6,
+        "3": 6,
+        "4": 6,
+        "5": 6,
+        "6": 6,
+        "7": 6,
+        "8": 6,
+        "9": 6
+      },
+      "fold_4": {
+        "0": 6,
+        "1": 6,
+        "10": 6,
+        "2": 6,
+        "3": 6,
+        "4": 6,
+        "5": 6,
+        "6": 6,
+        "7": 6,
+        "8": 6,
+        "9": 6
+      },
+      "search": {
+        "0": 36,
+        "1": 36,
+        "10": 36,
+        "2": 36,
+        "3": 36,
+        "4": 36,
+        "5": 36,
+        "6": 36,
+        "7": 36,
+        "8": 36,
+        "9": 36
+      },
+      "test": {
+        "0": 42,
+        "1": 42,
+        "10": 42,
+        "2": 42,
+        "3": 42,
+        "4": 42,
+        "5": 42,
+        "6": 42,
+        "7": 42,
+        "8": 42,
+        "9": 42
+      }
+    },
+    "class_map": {
+      "0": 0,
+      "1": 1,
+      "10": 10,
+      "2": 2,
+      "3": 3,
+      "4": 4,
+      "5": 5,
+      "6": 6,
+      "7": 7,
+      "8": 8,
+      "9": 9
+    },
+    "duplicate_groups_with_conflicting_labels": 0,
+    "duplicate_predictor_groups": 0,
+    "encoded_predictors": 10,
+    "encoding": {
+      "copy_columns_in_order": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ]
+    },
+    "group_counts": {
+      "confirmation": 2,
+      "search": 6,
+      "test": 7,
+      "validation_folds": [
+        2,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    "group_definition": "publisher speaker ID, zero-based source column 1",
+    "license": "CC BY 4.0",
+    "members_sha256": {
+      "vowel-context.data": "1e5c40bdd0b6705c75586eb23f5d9c3078e9588f48bc5c2c98da219fe83fff29",
+      "vowel-context.names": "f2ce9c17c72fc7bd8792a45cc942f2fc2e29e98b185aaa72989304768a79e683"
+    },
+    "partition_sizes": {
+      "confirmation": 132,
+      "search": 396,
+      "test": 462,
+      "validation_folds": [
+        132,
+        66,
+        66,
+        66,
+        66
+      ]
+    },
+    "record_member": "vowel-context.data",
+    "reference": "https://doi.org/10.24432/C58P4S",
+    "source_row_count": 990,
+    "split_rule": {
+      "confirmation_speakers": [
+        0,
+        4
+      ],
+      "official_role_column": 0,
+      "official_test_code": 1,
+      "search_validation_speakers": [
+        [
+          1,
+          5
+        ],
+        [
+          2
+        ],
+        [
+          3
+        ],
+        [
+          6
+        ],
+        [
+          7
+        ]
+      ],
+      "speaker_column": 1
+    },
+    "splits_file": "uci-deterding-vowel-splits.json",
+    "splits_sha256": "870c6cc61694d6e45cea09615d1139dd6b2a1d2afc124f4fb1852faab14c027d",
+    "title": "UCI Deterding Vowel Recognition"
+  }
+}

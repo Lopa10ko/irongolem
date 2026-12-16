@@ -15,10 +15,13 @@ DISTINCT_PIN_DIR = PIN_DIR.parents[1] / "005-rust-search-policy/data"
 DISTINCT_SOURCES_SHA256 = "aa6628d68bb274f34d01e17b2d3a9c17896ae36019cd7944ba4e4f567c3e6867"
 TIMED_PIN_DIR = PIN_DIR.parents[1] / "006-fixed-time-benchmark/data"
 TIMED_SOURCES_SHA256 = "0aea81bb3f7f2815f4d20fcc10e5a54fcb5a3146a818107ed3e162a0565ca05b"
+FINALIST_PIN_DIR = PIN_DIR.parents[1] / "007-finalist-confirmation/data"
+FINALIST_SOURCES_SHA256 = "a660f3947cf07e137b205d78432f33ac03d36378dc157b42c06f88740da78694"
 CATALOGUE_SHA256 = "bd0afb95942f9339d20b9603f7fb3e3520710ae6890ffc6b602f54f15baf5092"
 DATASETS = ("har", "students")
 DISTINCT_DATASETS = ("vertebral", "waveform")
 TIMED_DATASETS = ("ann-thyroid", "wine-quality-white")
+FINALIST_DATASETS = ("uci-cmc", "uci-deterding-vowel")
 DISTINCT_POLICY = "distinct-v1"
 GOLEM_POLICY = "native-golem-0.5.0"
 CV_PROFILE = "branching_cv"
@@ -44,6 +47,16 @@ TIMED_POLICY = {
     "datasets": list(TIMED_DATASETS),
     "settings": {key: value for key, value in POLICY["settings"].items() if key not in ("fit_budget", "max_steps")},
 }
+FINALIST_MODE = "finalist_confirmation"
+FINALIST_SETTINGS = {**TIMED_SETTINGS, "suite_profile": FINALIST_MODE}
+FINALIST_POLICY = {
+    **TIMED_POLICY, "mode": FINALIST_MODE,
+    "source_manifest_sha256": FINALIST_SOURCES_SHA256,
+    "datasets": list(FINALIST_DATASETS), "seeds": list(range(1, 51)),
+    "control_time_budget_ns": 90_000_000_000, "confirmation_budget_ns": 30_000_000_000,
+    "settings": {**TIMED_POLICY["settings"], "trials": 10, "restarts": 5,
+                 "order": "rotate confirmation, rust, golem by trial and dataset"},
+}
 
 
 def sha(payload):
@@ -63,7 +76,8 @@ def checked_member(archive, name, expected):
 
 def load_pins(directory=PIN_DIR):
     contents = (Path(directory) / "sources.json").read_bytes()
-    if sha(contents) not in (SOURCES_SHA256, DISTINCT_SOURCES_SHA256, TIMED_SOURCES_SHA256):
+    if sha(contents) not in (SOURCES_SHA256, DISTINCT_SOURCES_SHA256, TIMED_SOURCES_SHA256,
+                            FINALIST_SOURCES_SHA256):
         raise ValueError("CV source pins changed")
     return json.loads(contents)
 
@@ -81,7 +95,10 @@ def read_policy(suite):
     payload = (Path(suite) / "policy.json").read_bytes()
     policy = json.loads(payload)
     binary = policy.get("rust_binary_sha256")
-    expected = TIMED_POLICY if policy.get("mode") == "fixed_time" else POLICY
+    mode = policy.get("mode")
+    expected = TIMED_POLICY if mode == "fixed_time" else POLICY
+    if mode == FINALIST_MODE:
+        expected = {**FINALIST_POLICY, "harness_sha256": finalist_harness_sha256()}
     if not isinstance(binary, str) or not re.fullmatch(r"[a-f0-9]{64}", binary) or policy != {
         **expected, "rust_binary_sha256": binary,
     }:
@@ -89,33 +106,50 @@ def read_policy(suite):
     return policy, sha(payload)
 
 
+def finalist_harness_sha256():
+    directory = Path(__file__).resolve().parent
+    files = sorted(path for path in directory.iterdir()
+                   if path.suffix in (".py", ".rs") and not path.name.startswith("test_"))
+    return sha(json_bytes({path.name: digest(path) for path in files} |
+                          {"Cargo.lock": digest(directory.parents[1] / "Cargo.lock")}))
+
+
 def cv_folds(frozen, path, pins_dir=None):
     manifest = frozen.manifest
     dataset = manifest["dataset_id"]
     timed = dataset in TIMED_DATASETS
     distinct = dataset in DISTINCT_DATASETS
-    expected_dir = TIMED_PIN_DIR if timed else DISTINCT_PIN_DIR if distinct else PIN_DIR
+    finalist = dataset in FINALIST_DATASETS
+    expected_dir = (FINALIST_PIN_DIR if finalist else TIMED_PIN_DIR if timed
+                    else DISTINCT_PIN_DIR if distinct else PIN_DIR)
     pin = load_pins(expected_dir if pins_dir is None else pins_dir)[dataset]
     policy_digest = None
-    if timed or distinct:
+    if timed or distinct or finalist:
         policy, policy_digest = read_policy(frozen.path.resolve().parents[2])
-        if dataset not in policy["datasets"] or (timed and any(
-                manifest.get(key) != value for key, value in TIMED_SETTINGS.items())):
+        settings = FINALIST_SETTINGS if finalist else TIMED_SETTINGS if timed else {}
+        if dataset not in policy["datasets"] or any(manifest.get(key) != value for key, value in settings.items()):
             raise ValueError("CV policy does not match the development dataset")
     if policy_digest != manifest.get("policy_sha256"):
         raise ValueError("CV policy fingerprint differs from the development manifest")
     contents = Path(path).read_bytes()
-    if (sha(contents) != pin["folds_sha256"] or manifest["folds_sha256"] != pin["folds_sha256"]
+    expected_hash = pin["splits_sha256" if finalist else "folds_sha256"]
+    if (sha(contents) != expected_hash or manifest["folds_sha256"] != expected_hash
             or manifest["dataset_sha256"] != pin["archive_sha256"] or manifest["profile"] != CV_PROFILE):
         raise ValueError("CV source or fold fingerprints differ from the pins")
     assignment = json.loads(contents)
     splits = manifest["splits"]
+    outside_search = splits["test"]
+    if finalist:
+        if (assignment["search"] != splits["development"]
+                or assignment["confirmation"] != splits["confirmation"]):
+            raise ValueError("CV split does not match the pinned rows")
+        outside_search = splits["confirmation"] + outside_search
     if (assignment["dataset"] != dataset or assignment["test"] != splits["test"]
-            or sorted(splits["development"] + splits["test"]) != list(range(manifest["n_rows"]))):
+            or sorted(splits["development"] + outside_search) != list(range(manifest["n_rows"]))):
         raise ValueError("CV split does not match the pinned rows")
     if timed and assignment["source_rows"] != manifest.get("source_row_ids"):
         raise ValueError("CV split does not match the retained source row IDs")
-    return validate_membership(assignment["validation_folds"], splits["development"], splits["test"])
+    return validate_membership(assignment["validation_folds"], splits["development"], outside_search)
 
 
 def har_data(path, pin):
@@ -261,6 +295,8 @@ def prepare_suite(source_dir, pins, suite, rust_binary=None):
         raise ValueError("CV assignments require scikit-learn 1.6.1")
     source_dir, pins, suite = Path(source_dir), Path(pins), Path(suite)
     pinned = load_pins(pins)
+    if tuple(pinned) == FINALIST_DATASETS:
+        raise ValueError("Finalist confirmation preparation requires separate reserved and holdout roots")
     distinct = tuple(pinned) == DISTINCT_DATASETS
     timed = tuple(pinned) == TIMED_DATASETS
     if (distinct or timed) != (rust_binary is not None):

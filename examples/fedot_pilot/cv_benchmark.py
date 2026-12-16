@@ -15,7 +15,8 @@ from branching_benchmark import (
 )
 from cv_data import (
     CATALOGUE_SHA256, CV_PROFILE, DATASETS, DISTINCT_DATASETS, DISTINCT_POLICY, FIT_BUDGET,
-    FOLD_COUNT, GOLEM_POLICY, PIN_DIR, TIMED_DATASETS, cv_folds, load_pins, prepare_suite, read_policy, row_hash, sha,
+    FINALIST_DATASETS, FOLD_COUNT, GOLEM_POLICY, PIN_DIR, TIMED_DATASETS, cv_folds, load_pins, prepare_suite, read_policy,
+    row_hash, sha,
 )
 from evaluator import Evaluator, FEDOT_REVISION, FIT_SEED, GOLEM_REVISION, THREAD_VARS
 from frozen_data import FrozenSplit, digest
@@ -335,12 +336,14 @@ def verify_parity(args):
 
     split = FrozenSplit(args.development / "split.json")
     manifest = split.manifest
-    if manifest["dataset_id"] not in TIMED_DATASETS:
+    dataset = manifest["dataset_id"]
+    if dataset not in (*TIMED_DATASETS, *FINALIST_DATASETS):
         verify_live(args)
         return
+    datasets = FINALIST_DATASETS if dataset in FINALIST_DATASETS else TIMED_DATASETS
     work = args.development.resolve().parent
     suite = work.parent
-    require(all(not (suite / dataset / "sealed").exists() for dataset in TIMED_DATASETS),
+    require(all(not (suite / key / "sealed").exists() for key in datasets),
             "Move both sealed holdouts outside the suite before timed parity")
     require(not (work / STARTER).exists(), "A timed starter receipt already exists")
     report, native = verify_live(args)
@@ -567,7 +570,7 @@ def open_labels(directory, dataset, manifest):
     require(sha(payload) == manifest["partition_sha256"]["test_labels"], f"{dataset} holdout label fingerprint changed")
     with np.load(io.BytesIO(payload), allow_pickle=False) as arrays:
         require(np.array_equal(arrays["rows"], manifest["splits"]["test"]), f"{dataset} holdout label rows changed")
-        return arrays["targets"], arrays["groups"] if dataset == "har" else None
+        return arrays["targets"], arrays["groups"] if dataset in ("har", *FINALIST_DATASETS) else None
 
 
 def validate_targets(targets, groups, dataset, manifest):
@@ -575,16 +578,32 @@ def validate_targets(targets, groups, dataset, manifest):
     classes = manifest["n_classes"]
     require(labels_valid(targets, row_count, classes) and set(targets) == set(range(classes)),
             f"Invalid {dataset} test targets")
-    require((isinstance(groups, list) and len(groups) == row_count
-             and all(type(group) is int and group > 0 for group in groups)) if dataset == "har" else groups is None,
-            f"Invalid {dataset} test groups")
+    if dataset in ("har", *FINALIST_DATASETS):
+        minimum = 1 if dataset == "har" else 0
+        valid_groups = isinstance(groups, list) and len(groups) == row_count and all(
+            type(group) is int and group >= minimum for group in groups
+        )
+    else:
+        valid_groups = groups is None
+    require(valid_groups, f"Invalid {dataset} test groups")
+
+
+def refit_rows(manifest):
+    splits = manifest["splits"]
+    if manifest["dataset_id"] in FINALIST_DATASETS:
+        return sorted(splits["development"] + splits["confirmation"])
+    return splits["development"]
 
 
 def score(args):
+    selection, receipt, splits, catalogue, _ = verified_suite(args.suite, args.pins)
+    score_frozen(args, selection, receipt, splits, catalogue, args.seal_root)
+
+
+def score_frozen(args, selection, receipt, splits, catalogue, holdout_root, *, read_confirmation=None):
     from threadpoolctl import threadpool_info, threadpool_limits
 
     suite = args.suite
-    selection, receipt, splits, catalogue, _ = verified_suite(suite, args.pins)
     require(not any((suite / name).exists() for name in (REFITS, PREDICTIONS, SCORES)),
             "Final refits, predictions or scores already exist")
     events = {"frozen_at_unix_ns": selection["frozen_at_unix_ns"], "refit_started_unix_ns": time.time_ns()}
@@ -597,13 +616,18 @@ def score(args):
             evaluator = evaluators[dataset] = Evaluator(args.fedot_root, args.golem_root, cache, split.path,
                                                         branching=True)
             require(evaluator.frozen.manifest == split.manifest, f"{dataset} split changed during scorer startup")
-            if dataset in TIMED_DATASETS:
+            if dataset in (*TIMED_DATASETS, *FINALIST_DATASETS):
                 require(timed_environment(evaluator.manifest, f"{dataset} scorer") == selection["datasets"][dataset]["runtime"],
                         f"{dataset} scorer differs from the pinned runtime")
+            if dataset in FINALIST_DATASETS:
+                require(read_confirmation is not None, "Finalist refits require the reserved development input")
+                reserved = split.manifest["splits"]["confirmation"]
+                features, targets = read_confirmation(split.manifest)
+                evaluator.features[reserved], evaluator.targets[reserved] = features, targets
             from dag_evaluator import DagExecution
             pools = [{"api": pool["internal_api"], "threads": pool["num_threads"]} for pool in threadpool_info()]
             require(all(pool["threads"] == 1 for pool in pools), "A model library is using more than one thread")
-            fit_rows = split.manifest["splits"]["development"]
+            fit_rows = refit_rows(split.manifest)
             executions = models[dataset] = {}
             graphs = {}
             refits[dataset] = {"fit_rows": fit_rows, "graphs": graphs, "thread_pools": pools}
@@ -633,7 +657,7 @@ def score(args):
             rows = manifest["splits"]["test"]
             graphs = {}
             predicted[dataset] = {"row_ids": rows, "graphs": graphs, "features_opened_unix_ns": time.time_ns()}
-            features = open_holdout(args.seal_root / dataset, "test-features", "features", manifest)
+            features = open_holdout(holdout_root / dataset, "test-features", "features", manifest)
             require(features.shape == (len(rows), manifest["n_features"]) and np.isfinite(features).all(),
                     f"Unexpected {dataset} holdout feature array")
             data = test_data[dataset] = evaluator.input_data(rows, features.astype(evaluator.features.dtype, copy=False),
@@ -662,7 +686,7 @@ def score(args):
             evaluator = evaluators[dataset]
             manifest = split.manifest
             opened = time.time_ns()
-            targets, groups = open_labels(args.seal_root / dataset, dataset, manifest)
+            targets, groups = open_labels(holdout_root / dataset, dataset, manifest)
             labels, units = targets.tolist(), groups.tolist() if groups is not None else None
             validate_targets(labels, units, dataset, manifest)
             graphs = {}
@@ -712,7 +736,7 @@ def verified_scores(suite, selection, receipt, splits):
         rows, classes = manifest["splits"]["test"], manifest["n_classes"]
         graph_ids = set(chosen_graphs(selection["datasets"][dataset]))
         feature_open = predicted["features_opened_unix_ns"]
-        require(fit["fit_rows"] == manifest["splits"]["development"] and predicted["row_ids"] == scored["row_ids"] == rows
+        require(fit["fit_rows"] == refit_rows(manifest) and predicted["row_ids"] == scored["row_ids"] == rows
                 and all(record["graphs"].keys() == graph_ids for record in (fit, predicted, scored))
                 and refit_end <= feature_open <= prediction_end <= scored["labels_opened_unix_ns"] <= scoring_end,
                 f"{dataset} has inconsistent holdout rows, graphs or phase order")
@@ -750,7 +774,11 @@ def paired_bounds(targets, predictions, starter, paired, *, groups=None, replica
 
     labels = np.asarray(targets)
     classes = int(labels.max()) + 1
-    graph_ids = sorted({graph_id for pair in paired for graph_id in pair.values()} | {starter})
+    arms = {arm for endpoints in contrasts.values() for arm in endpoints}
+    graph_ids = {pair[arm] for pair in paired for arm in arms - {"starter"}}
+    if "starter" in arms:
+        graph_ids.add(starter)
+    graph_ids = sorted(graph_ids)
     axes = {graph_id: index for index, graph_id in enumerate(graph_ids)}
     if groups is None:
         unit_ids = np.arange(len(labels))
@@ -774,8 +802,8 @@ def paired_bounds(targets, predictions, starter, paired, *, groups=None, replica
 
     confusion = (weights @ counts.reshape(unit_count, -1)).reshape(replicates, len(graph_ids), classes, classes)
     scores = weighted_f1(confusion)
-    sampled = {"starter": scores[:, axes[starter], None]}
-    for driver in DRIVERS:
+    sampled = {"starter": scores[:, axes[starter], None]} if "starter" in arms else {}
+    for driver in arms - {"starter"}:
         sampled_graphs = np.asarray([axes[pair[driver]] for pair in paired])[seed_indices]
         sampled[driver] = np.take_along_axis(scores, sampled_graphs, axis=1)
     effects = {name: (sampled[left] - sampled[right]).mean(axis=1) for name, (left, right) in contrasts.items()}

@@ -39,6 +39,20 @@ def development_rows(splits):
     return sorted(splits["train"] + splits["validation"])
 
 
+def read_partition(path, name, expected_hash, rows, feature_count):
+    import numpy as np
+
+    payload = path.read_bytes()
+    if hashlib.sha256(payload).hexdigest() != expected_hash:
+        raise ValueError(f"{name} partition does not match the frozen split")
+    with np.load(io.BytesIO(payload), allow_pickle=False) as arrays:
+        features, targets = arrays["features"], arrays["targets"]
+        if (not np.array_equal(arrays["rows"], rows) or features.shape != (len(rows), feature_count)
+                or targets.shape != (len(rows),)):
+            raise ValueError(f"Unexpected {name} row IDs or array shapes")
+        return features, targets
+
+
 def retained_source_rows(features, source_labels, boundary=None):
     import numpy as np
 
@@ -63,21 +77,14 @@ class FrozenSplit:
         self.manifest["frozen_split_sha256"] = hashlib.sha256(payload).hexdigest()
 
     def partition(self, name):
-        import numpy as np
-
+        # The finalist evaluator can only use the measured search file.
+        if name not in ("development", "test") or (
+                name == "test" and "confirmation" in self.manifest["splits"]):
+            raise ValueError(f"Unknown local partition {name}")
         splits = self.manifest["splits"]
         rows = development_rows(splits) if name == "development" else splits["test"]
-        digest = self.manifest["partition_sha256"][name]
-        payload = self.path.with_name(f"{name}.npz").read_bytes()
-        if hashlib.sha256(payload).hexdigest() != digest:
-            raise ValueError(f"{name} partition does not match the frozen split")
-        with np.load(io.BytesIO(payload), allow_pickle=False) as arrays:
-            features, targets = arrays["features"], arrays["targets"]
-            if (not np.array_equal(arrays["rows"], rows)
-                    or features.shape != (len(rows), self.manifest["n_features"])
-                    or targets.shape != (len(rows),)):
-                raise ValueError(f"Unexpected {name} row IDs or array shapes")
-            return features, targets
+        return read_partition(self.path.with_name(f"{name}.npz"), name,
+                              self.manifest["partition_sha256"][name], rows, self.manifest["n_features"])
 
     def development(self):
         import numpy as np
@@ -231,7 +238,8 @@ def freeze_optdigits(archive_path, destination):
     })
 
 
-def write_sealed_split(destination, features, labels, splits, metadata, *, groups=None):
+def write_sealed_split(destination, features, labels, splits, metadata, *, groups=None,
+                       reserve=None, holdout=None):
     import numpy as np
 
     n_classes = metadata["n_classes"]
@@ -239,11 +247,15 @@ def write_sealed_split(destination, features, labels, splits, metadata, *, group
         if set(labels[rows]) != set(range(n_classes)):
             raise ValueError("A frozen partition has missing classes")
 
-    development, sealed = destination / "development", destination / "sealed"
-    if development.exists() or sealed.exists():
+    development = destination / "development"
+    sealed = holdout if holdout is not None else destination / "sealed"
+    if (reserve is not None) != ("confirmation" in splits):
+        raise ValueError("An external reserve path must accompany the confirmation rows")
+    output_paths = [development, sealed] + ([reserve] if reserve is not None else [])
+    if any(path.exists() for path in output_paths):
         raise ValueError("Choose a fresh output directory for the frozen split")
-    development.mkdir(parents=True)
-    sealed.mkdir()
+    for path in output_paths:
+        path.mkdir(parents=True)
     dev_ids = development_rows(splits)
     test_ids = splits["test"]
     dev_path = development / "development.npz"
@@ -252,11 +264,18 @@ def write_sealed_split(destination, features, labels, splits, metadata, *, group
     np.savez_compressed(feature_path, rows=np.asarray(test_ids), features=features[test_ids])
     groups_field = {} if groups is None else {"groups": groups[test_ids]}
     np.savez_compressed(label_path, rows=np.asarray(test_ids), targets=labels[test_ids], **groups_field)
+    partition_hashes = {"development": digest(dev_path), "test_features": digest(feature_path),
+                        "test_labels": digest(label_path)}
+    if reserve is not None:
+        reserve_path = reserve / "confirmation.npz"
+        reserve_ids = splits["confirmation"]
+        np.savez_compressed(reserve_path, rows=np.asarray(reserve_ids), features=features[reserve_ids],
+                            targets=labels[reserve_ids])
+        partition_hashes["confirmation"] = digest(reserve_path)
     manifest_path = development / "split.json"
     manifest_path.write_bytes(json_bytes({
         **metadata,
-        "partition_sha256": {"development": digest(dev_path), "test_features": digest(feature_path),
-                             "test_labels": digest(label_path)},
+        "partition_sha256": partition_hashes,
         "splits": splits,
         "class_counts": {key: np.bincount(labels[rows], minlength=n_classes).tolist() for key, rows in splits.items()},
         "frozen_at_unix_ns": time.time_ns(),

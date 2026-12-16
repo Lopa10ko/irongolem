@@ -231,7 +231,17 @@ impl Args {
                 "The branching catalogue requires a development split and a search seed".into(),
             );
         }
-        let max_seed = if branching_catalogue.is_some() { 10 } else { 3 };
+        let finalist = cv_folds.is_some()
+            && split_manifest.as_deref().is_some_and(|path| {
+                read_split_manifest(path).is_some_and(|manifest| timed::finalist_profile(&manifest))
+            });
+        let max_seed = if finalist {
+            50
+        } else if branching_catalogue.is_some() {
+            10
+        } else {
+            3
+        };
         let seed = match (
             verify_batch || dag_parity || cv_parity,
             flags.remove(&OsString::from("--seed")),
@@ -873,12 +883,20 @@ fn source_manifest(project: &Path) -> Result<Value, String> {
     }))
 }
 
+fn read_split_manifest(path: &Path) -> Option<Value> {
+    fs::read(path)
+        .ok()
+        .and_then(|data| serde_json::from_slice(&data).ok())
+}
+
 fn check_manifest(manifest: &Value, branching: bool, cv: bool) -> Result<(), String> {
     let splits = &manifest["splits"];
     let n_rows = manifest["n_rows"]
         .as_u64()
         .ok_or("Missing dataset row count")?;
-    let names: &[&str] = if cv {
+    let names: &[&str] = if cv && timed::finalist_profile(manifest) {
+        &["development", "confirmation", "test"]
+    } else if cv {
         &["development", "test"]
     } else {
         &["train", "validation", "test"]
@@ -935,6 +953,12 @@ fn execute(args: &Args, journal: Option<&timed::Journal>) -> Result<Value, Strin
         .expect("workspace root");
     let source = source_manifest(project)?;
     let started = Instant::now();
+    let split_manifest = args
+        .split_manifest
+        .as_deref()
+        .and_then(read_split_manifest)
+        .unwrap_or_default();
+    let window = timed::finalist_window(journal, &split_manifest, args.seed)?;
     let catalogue = args
         .branching_catalogue
         .as_deref()
@@ -973,14 +997,8 @@ fn execute(args: &Args, journal: Option<&timed::Journal>) -> Result<Value, Strin
     if let Some(path) = &args.cv_folds {
         command.arg("--cv-folds").arg(path);
     }
-    let timed_parity = args.seed.is_none()
-        && args.cv_folds.is_some()
-        && args
-            .split_manifest
-            .as_deref()
-            .and_then(|path| fs::read(path).ok())
-            .and_then(|data| serde_json::from_slice::<Value>(&data).ok())
-            .is_some_and(|manifest| timed::timed_profile(&manifest));
+    let timed_parity =
+        args.seed.is_none() && args.cv_folds.is_some() && timed::timed_profile(&split_manifest);
     if args.distinct || timed_parity {
         command
             .arg("--distinct-rust-binary")
@@ -1016,7 +1034,11 @@ fn execute(args: &Args, journal: Option<&timed::Journal>) -> Result<Value, Strin
             if !args.distinct || manifest["rust_binary_sha256"].as_str().is_none_or(|digest| digest.len() != 64) {
                 return Err("Timed search requires the pinned distinct-v1 binary".into());
             }
-            journal.event("ready", json!({"manifest": manifest}))?;
+            if let Some(window) = window {
+                manifest["time_budget_ns"] = window["time_budget_ns"].clone();
+                manifest["window"] = window;
+            }
+            journal.before_cutoff("ready", json!({"manifest": manifest}))?;
             timed::search(journal, &mut worker, &manifest, cv, catalogue, seed)?;
             return Ok(Value::Null);
         }

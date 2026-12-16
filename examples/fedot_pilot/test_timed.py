@@ -8,9 +8,11 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
-from timed import Journal, checkpoint, group_alive, read_events, replay as replay_journal, supervise
+from timed import (Journal, checkpoint, finalist_driver_window, finalist_window, group_alive, read_events,
+                   replay as replay_journal, supervise)
 
 ORIGIN = 100
 DEADLINE = 60_000_000_100
@@ -105,8 +107,55 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(output["counts"]["successful"], 67)
         self.assertEqual(output["winner"]["id"], 66)
 
+    def test_90_second_window_preserves_its_60_second_checkpoint(self):
+        final = ORIGIN + 90_000_000_000
+        rows = [event("ready", ORIGIN, manifest={}), admit(0, "a", ORIGIN + 1),
+                outcome(0, DEADLINE, 0.4), admit(1, "b", DEADLINE + 1),
+                outcome(1, final, 0.7), admit(2, "a", final, 1, 1)]
+        output = replay(rows, [], self.catalogue, "rust", ORIGIN, final)
+        self.assertEqual(checkpoint(output["evaluations"], DEADLINE)["best_f1"], 0.4)
+        self.assertEqual(checkpoint(output["evaluations"], final)["best_f1"], 0.7)
+        self.assertEqual(output["counts"]["attempted"], 2)
+        self.assertTrue(output["violations"])
+
+    def test_finalist_window_derives_seed_driver_and_budget(self):
+        for arm in ("rust", "golem", "confirmation"):
+            early = finalist_window("uci-cmc", arm, 10, 4)
+            fifth = finalist_window("uci-cmc", arm, 10, 5)
+            self.assertEqual((early["seed"], fifth["seed"]), (49, 50))
+            self.assertEqual(early["time_budget_ns"], 60_000_000_000)
+            self.assertEqual(fifth["time_budget_ns"], (60 if arm == "confirmation" else 90) * 10**9)
+            self.assertEqual(fifth["driver"], "golem" if arm == "golem" else "rust")
+        for invalid in (("unknown", "rust", 1, 1), ("uci-cmc", "unknown", 1, 1),
+                        ("uci-cmc", "rust", 11, 1), ("uci-cmc", "rust", 1, 6),
+                        ("uci-cmc", "rust", True, 1)):
+            with self.assertRaises(ValueError):
+                finalist_window(*invalid)
+
 
 class JournalTests(unittest.TestCase):
+    def test_driver_rejects_changed_finalist_identity_before_evaluation(self):
+        window = finalist_window("uci-cmc", "golem", 10, 5)
+        manifest = {"mode": "fixed_time", "suite_profile": "finalist_confirmation", "dataset_id": "uci-cmc",
+                    "policy_sha256": "pinned"}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            journal = SimpleNamespace(path=path / "driver.jsonl", origin_ns=ORIGIN,
+                                      deadline_ns=ORIGIN + window["time_budget_ns"])
+            inputs = {"implementation": "golem", "window": window, "manifest": {"policy_sha256": "pinned"}}
+            (path / "run-inputs.json").write_text(json.dumps(inputs))
+            self.assertEqual(finalist_driver_window(journal, manifest, "golem", seed=50), window)
+            for changed in (dict(manifest, dataset_id="uci-deterding-vowel"), dict(manifest, policy_sha256="changed"), {}):
+                with self.assertRaises(ValueError):
+                    finalist_driver_window(journal, changed, "golem", seed=50)
+            with self.assertRaises(ValueError):
+                finalist_driver_window(journal, manifest, "golem", seed=49)
+            with self.assertRaises(ValueError):
+                finalist_driver_window(journal, manifest, "rust", seed=50)
+            journal.deadline_ns -= 1
+            with self.assertRaises(ValueError):
+                finalist_driver_window(journal, manifest, "golem", seed=50)
+
     def test_transient_darwin_permission_error_does_not_confirm_cleanup(self):
         with patch("os.killpg", side_effect=[PermissionError(), ProcessLookupError()]):
             self.assertTrue(group_alive(1))
@@ -170,15 +219,18 @@ def fixture_child(mode):
     time.sleep(120)
 
 
-def process_fixtures(binary, output):
+def process_fixtures(binary, output, window_seconds):
     output.mkdir(parents=True, exist_ok=True)
     modes = [
         ("blocked-startup", [sys.executable, "-B", __file__, "--child", "startup"], 300_000_000),
         ("resistant-descendant", [sys.executable, "-B", __file__, "--child", "descendant"], 500_000_000),
-        ("rust-60s", [str(binary), "--timed-fixture"], 60_000_000_000),
-        ("golem-60s", [sys.executable, "-B", str(Path(__file__).with_name("baseline.py")),
-                       "--timed-fixture"], 60_000_000_000),
     ]
+    for seconds in window_seconds:
+        modes.extend([
+            (f"rust-{seconds}s", [str(binary), "--timed-fixture"], seconds * 10**9),
+            (f"golem-{seconds}s", [sys.executable, "-B", str(Path(__file__).with_name("baseline.py")),
+                                  "--timed-fixture"], seconds * 10**9),
+        ])
     for name, command, budget in modes:
         folder = output / name
         folder.mkdir()
@@ -202,14 +254,17 @@ if __name__ == "__main__":
     parser.add_argument("--process-fixtures", action="store_true")
     parser.add_argument("--rust-binary", type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--window-seconds", nargs="+", type=int, choices=(60, 90), default=[60])
     args, other = parser.parse_known_args()
     if args.child:
         fixture_child(args.child)
     elif args.process_fixtures:
+        if not args.rust_binary:
+            parser.error("--process-fixtures requires --rust-binary")
         if args.output:
-            process_fixtures(args.rust_binary, args.output)
+            process_fixtures(args.rust_binary, args.output, args.window_seconds)
         else:
             with tempfile.TemporaryDirectory() as folder:
-                process_fixtures(args.rust_binary, Path(folder))
+                process_fixtures(args.rust_binary, Path(folder), args.window_seconds)
     else:
         unittest.main(argv=[sys.argv[0], *other])

@@ -390,6 +390,7 @@ def terminal_record(journal_dir, pin, catalogue):
     stop = control["reason"]
     if stop == "driver_exit":
         stop = result["reported_stop"] or ("driver_failure" if control["returncode"] else "driver_exit")
+    checkpoints = (*CHECKPOINTS, 90) if pin["time_budget_ns"] == 90 * NANOSECOND else CHECKPOINTS
     return {
         "implementation": driver, "manifest": manifest, "evaluations": result["evaluations"],
         "counts": result["counts"], "winner": result["winner"] if not violations else None,
@@ -402,7 +403,7 @@ def terminal_record(journal_dir, pin, catalogue):
             "journals": {**digests, "supervisor": sha((journal_dir / "supervisor.json").read_bytes()),
                          "inputs": sha((journal_dir / "run-inputs.json").read_bytes())},
             "checkpoints": {str(seconds): checkpoint(result["evaluations"], origin + seconds * NANOSECOND)
-                            for seconds in CHECKPOINTS},
+                            for seconds in checkpoints},
             "host_sha256": fallback.get("host_sha256"),
         },
     }
@@ -434,6 +435,123 @@ def suite_inputs(suite, pins):
 
 def run_file(suite, dataset, driver, seed):
     return suite / dataset / "runs" / f"{driver}-{seed}.json"
+
+
+def finalist_window(dataset, arm, trial, restart):
+    from cv_data import FINALIST_DATASETS
+
+    require(dataset in FINALIST_DATASETS and arm in ("confirmation", "rust", "golem")
+            and type(trial) is int and 1 <= trial <= 10 and type(restart) is int and 1 <= restart <= 5,
+            "Invalid finalist window identity")
+    return {"dataset": dataset, "arm": arm, "trial": trial, "restart": restart,
+            "driver": "golem" if arm == "golem" else "rust", "seed": 5 * (trial - 1) + restart,
+            "time_budget_ns": (90 if arm != "confirmation" and restart == 5 else 60) * NANOSECOND}
+
+
+def validate_window(window):
+    require(isinstance(window, dict) and {"dataset", "arm", "trial", "restart"} <= window.keys(),
+            "Missing finalist window identity")
+    expected = finalist_window(window["dataset"], window["arm"], window["trial"], window["restart"])
+    require(window == expected and type(window["seed"]) is int and type(window["time_budget_ns"]) is int,
+            "Finalist window differs from the paired schedule")
+
+
+def finalist_driver_window(journal, manifest, driver, *, seed=None):
+    inputs_path = journal.path.with_name("run-inputs.json") if journal is not None else None
+    inputs = read_json(inputs_path) if inputs_path is not None and inputs_path.exists() else {}
+    window = inputs.get("window")
+    if manifest.get("suite_profile") != "finalist_confirmation":
+        require(window is None, "Finalist window requires the finalist profile")
+        return None
+    validate_window(window)
+    require(manifest.get("mode") == "fixed_time" and driver == inputs["implementation"] == window["driver"]
+            and window["dataset"] == manifest["dataset_id"]
+            and (seed is None or seed == window["seed"])
+            and window["time_budget_ns"] == journal.deadline_ns - journal.origin_ns
+            and inputs["manifest"]["policy_sha256"] == manifest["policy_sha256"],
+            "Finalist window differs from the driver or prepared split")
+    return window
+
+
+def _window_stem(window):
+    validate_window(window)
+    return f"{window['arm']}-{window['trial']:02d}-{window['restart']}"
+
+
+def window_file(suite, window):
+    stem = _window_stem(window)
+    return suite / window["dataset"] / "runs" / f"{stem}.json"
+
+
+def _window_inputs(suite, pin, window, host_sha):
+    from frozen_data import FrozenSplit
+
+    validate_window(window)
+    budget_field = "control_time_budget_ns" if window["time_budget_ns"] == 90 * NANOSECOND else "time_budget_ns"
+    require(pin["mode"] == "finalist_confirmation" and window["dataset"] in pin["datasets"]
+            and window["seed"] in pin["seeds"]
+            and window["time_budget_ns"] == pin[budget_field],
+            "Finalist window disagrees with the pinned suite policy")
+    split = FrozenSplit(suite / window["dataset"] / "development" / "split.json").manifest
+    require(split["dataset_id"] == window["dataset"] and split["suite_profile"] == "finalist_confirmation"
+            and split["policy_sha256"] == sha((suite / "policy.json").read_bytes()),
+            "Finalist split differs from the pinned window")
+    driver, seed = window["driver"], window["seed"]
+    manifest = _run_manifest(split, pin, driver, seed)
+    manifest.update(window=window, suite_profile=split["suite_profile"], time_budget_ns=window["time_budget_ns"])
+    return {"implementation": driver, "manifest": manifest, "host_sha256": host_sha, "window": window}
+
+
+def execute_window(args, pin, catalogue, window, host_sha):
+    suite = args.suite
+    stem = _window_stem(window)
+    inputs = _window_inputs(suite, pin, window, host_sha)
+    require(host_sha == sha((suite / "host.json").read_bytes()), "Timed host fingerprint changed")
+    budget = {**pin, "time_budget_ns": window["time_budget_ns"]}
+    return _launch_window(args, budget, catalogue, inputs, suite / window["dataset"] / "development",
+                          suite / window["dataset"] / "journals" / stem, window_file(suite, window))
+
+
+def replay_window(suite, pin, catalogue, window, run=None):
+    stem = _window_stem(window)
+    journal_dir = suite / window["dataset"] / "journals" / stem
+    inputs = _window_inputs(suite, pin, window, sha((suite / "host.json").read_bytes()))
+    require(read_json(journal_dir / "run-inputs.json") == inputs, "Finalist window inputs changed")
+    observed = terminal_record(journal_dir, {**pin, "time_budget_ns": window["time_budget_ns"]}, catalogue)
+    if run is None:
+        run = read_json(window_file(suite, window))
+    require(observed == run, f"{window['dataset']}/{stem} differs from its timed journal")
+    return observed
+
+
+def _run_manifest(split, pin, driver, seed):
+    manifest = {key: split[key] for key in ("dataset_id", "profile", "frozen_split_sha256", "folds_sha256",
+                                            "policy_sha256")}
+    manifest.update(search_seed=seed, search_policy=pin[f"{driver}_policy"], catalogue_sha256=pin["catalogue_sha256"])
+    if driver == "rust":
+        manifest["rust_binary_sha256"] = pin["rust_binary_sha256"]
+    return manifest
+
+
+def _launch_window(args, pin, catalogue, inputs, development, journal_dir, output):
+    driver, seed = inputs["implementation"], inputs["manifest"]["search_seed"]
+    require(not output.exists(), "The timed run already exists")
+    journal_dir.mkdir(parents=True)
+    output.parent.mkdir(exist_ok=True)
+    write_json(journal_dir / "run-inputs.json", inputs)
+    if driver == "rust":
+        cmd = [str(args.rust_binary.resolve()), "--python", sys.executable, "--search-policy", pin["rust_policy"]]
+    else:
+        cmd = [sys.executable, "-B", str(Path(__file__).with_name("baseline.py"))]
+    cmd.extend(["--fedot-root", str(args.fedot_root), "--golem-root", str(args.golem_root),
+                "--split-manifest", str(development / "split.json"), "--cv-folds", str(development / "folds.json"),
+                "--branching-catalogue", str(args.suite.resolve() / "graph-catalogue.json"), "--seed", str(seed),
+                "--output", str(journal_dir / "driver-report.json")])
+    control = supervise(cmd, journal_dir, pin["time_budget_ns"], pin["shutdown_tolerance_ns"])
+    terminal = terminal_record(journal_dir, pin, catalogue)
+    write_json(output, terminal)
+    require(control["group_gone"], "Process group still exists after timed search")
+    return terminal
 
 
 def audit(args):
@@ -508,33 +626,9 @@ def run(args):
         targets = np.full(split["n_rows"], -1)
         targets[split["splits"]["development"]] = frozen.partition("development")[1]
         validate_starter(suite, split, folds, catalogue, targets)
-        journal_dir = journal_path(suite, dataset, driver, seed)
-        journal_dir.mkdir(parents=True)
-        output = run_file(suite, dataset, driver, seed)
-        output.parent.mkdir(exist_ok=True)
-        require(not output.exists(), "The timed run already exists")
-        fallback = {key: split[key] for key in ("dataset_id", "profile", "frozen_split_sha256", "folds_sha256",
-                                                "policy_sha256")}
-        fallback.update(search_seed=seed, search_policy=pin[f"{driver}_policy"],
-                        catalogue_sha256=pin["catalogue_sha256"])
-        if driver == "rust":
-            fallback["rust_binary_sha256"] = pin["rust_binary_sha256"]
-        write_json(journal_dir / "run-inputs.json",
-                   {"implementation": driver, "manifest": fallback, "host_sha256": host_sha})
-        python = sys.executable
-        if driver == "rust":
-            cmd = [str(args.rust_binary.resolve()), "--python", python, "--search-policy", pin["rust_policy"]]
-        else:
-            cmd = [python, "-B", str(Path(__file__).with_name("baseline.py"))]
-        cmd.extend(["--fedot-root", str(args.fedot_root), "--golem-root", str(args.golem_root),
-                    "--split-manifest", str(development / "split.json"),
-                    "--cv-folds", str(development / "folds.json"),
-                    "--branching-catalogue", str(suite / "graph-catalogue.json"), "--seed", str(seed),
-                    "--output", str(journal_dir / "driver-report.json")])
-        supervisor = supervise(cmd, journal_dir, pin["time_budget_ns"], pin["shutdown_tolerance_ns"])
-        terminal = terminal_record(journal_dir, pin, catalogue)
-        write_json(output, terminal)
-        require(supervisor["group_gone"], "Process group still exists after timed search")
+        inputs = {"implementation": driver, "manifest": _run_manifest(split, pin, driver, seed), "host_sha256": host_sha}
+        terminal = _launch_window(args, pin, catalogue, inputs, development, journal_path(suite, dataset, driver, seed),
+                                  run_file(suite, dataset, driver, seed))
         print(f"{dataset} {driver} seed {seed} {terminal['stop_reason']} {terminal['counts']}", flush=True)
 
 
