@@ -94,8 +94,11 @@ impl ReproductionController {
     }
 
     fn offspring(&self, population: PopulationT, pop_size: Option<usize>) -> PopulationT {
-        let selected = self.selection.call(population, pop_size);
-        let crossed = self.crossover.call(selected);
+        let selected = profile_step!(
+            parent_selection_ns,
+            self.selection.call(population, pop_size)
+        );
+        let crossed = profile_step!(crossover_ns, self.crossover.call(selected));
         self.mutation.call_population(crossed)
     }
 
@@ -125,8 +128,10 @@ impl ReproductionController {
             batch_size = batch_size.max(MIN_POP_SIZE);
             batch_size = batch_size.min(population.len());
 
-            let partial_next_population =
-                evaluator(self.offspring(population.clone(), Some(batch_size)))?;
+            let partial_next_population = evaluator(profile_step!(
+                offspring_ns,
+                self.offspring(population.clone(), Some(batch_size))
+            ))?;
 
             if partial_next_population.len() >= MIN_POP_SIZE {
                 let valid_ratio = partial_next_population.len() as f64 / batch_size as f64;

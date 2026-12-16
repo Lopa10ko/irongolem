@@ -104,6 +104,25 @@ graphs/s, compared with 464,791 synchronously and 355,831 on eight CPU
 workers. See the [optimizer example](specs/018-async-evaluation/quickstart.md)
 for the opt-in API and its limits.
 
+### Profile complete evolutionary searches
+
+The [interactive profile](specs/019-search-profile/profile.html) compares
+search time, peak resident memory and cache hits across 18 settings.
+On the M3 Pro, asynchronous Metal helped relative to synchronous Metal
+at 512 individuals. Neither GPU mode consistently beat both CPU pools.
+Offspring generation took the largest share of the eight-worker CPU
+searches. See the [analysis](specs/019-search-profile/progress.md) and
+[reproduction guide](specs/019-search-profile/quickstart.md).
+
+The optional `search-profile` feature enables the timers. The saved
+measurements can be audited without Metal.
+
+```sh
+out=$(mktemp -d)
+python3 specs/019-search-profile/audit.py > "$out/summary.csv"
+cmp "$out/summary.csv" specs/019-search-profile/data/summary.csv
+```
+
 ## Layout
 
 ```

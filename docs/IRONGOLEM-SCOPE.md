@@ -72,6 +72,7 @@ capability also needs a Rust caller and focused tests.
 | [016 · Metal evaluation](../specs/016-metal-evaluation/spec.md) | Explicit device selection, capped buffers and measured arithmetic DAG evaluation against two CPU pools. |
 | [017 · GPU kernel optimization](../specs/017-metal-kernel-optimization/spec.md) | Vectorized arithmetic evaluation, multiple threadgroups per graph, streamed samples, bounded cache entries and smaller temporary graph buffers. |
 | [018 · Asynchronous evaluation](../specs/018-async-evaluation/spec.md) | Two in-flight batches per population, one aggregate Metal memory limit and a matched comparison with synchronous evaluation. |
+| [019 · Complete search profiles](../specs/019-search-profile/spec.md) | Complete search timing, memory, cache reuse, paired CPU and Metal controls, and a breakdown of offspring generation. |
 
 The [seven-way comparison](../specs/017-metal-kernel-optimization/progress.md)
 preserved CPU search decisions. On the M3 Pro the fastest GPU variant
@@ -81,9 +82,11 @@ were included for a single batch.
 
 For [eight consecutive batches](../specs/018-async-evaluation/progress.md),
 asynchronous Metal at 64 groups achieved 1.58× the synchronous median
-and 2.06× the eight-worker CPU median. CPU remains the default. The
-next question is how much of this gain survives during a complete
-evolutionary search with variable populations and cache hits.
+and 2.06× the eight-worker CPU median. In the
+[complete searches](../specs/019-search-profile/progress.md), neither
+Metal path consistently beat both CPU pools. CPU remains the default.
+The next candidate is the cost of graph equality during variation,
+including its use before checking whether crossover can run.
 The remaining graph operators, tuning and Fedot.Industrial integration
 also need their own evidence.
 

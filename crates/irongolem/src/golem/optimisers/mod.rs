@@ -1,3 +1,15 @@
+#[cfg(feature = "search-profile")]
+pub mod profile;
+
+// Keep clocks and bookkeeping out of ordinary builds.
+macro_rules! profile_step {
+    ($field:ident, $work:expr) => {{
+        #[cfg(feature = "search-profile")]
+        let _timer = crate::golem::optimisers::profile::Timer::start(|t| &mut t.$field);
+        $work
+    }};
+}
+
 pub mod advisor;
 pub mod archive;
 pub mod evaluation;
