@@ -1,0 +1,12 @@
+{
+  "uci-parkinsons-telemonitoring": {
+    "download_filename": "uci-parkinsons-telemonitoring.zip",
+    "manifest": "uci-parkinsons-telemonitoring-source.json",
+    "manifest_sha256": "c26786e55c776ab2879d26a69a717ab9dc8041903308a8fd02d0cfa04504130f"
+  },
+  "uci-wisdm-watch": {
+    "download_filename": "uci-wisdm-watch.zip",
+    "manifest": "uci-wisdm-watch-source.json",
+    "manifest_sha256": "aeed63db5daa1adda5d1b5b200baf00e5800b3635bba0bb7ba1e3f67131a3707"
+  }
+}

@@ -130,15 +130,20 @@ pub fn timed_profile(manifest: &Value) -> bool {
 pub fn finalist_profile(manifest: &Value) -> bool {
     matches!(
         manifest["suite_profile"].as_str(),
-        Some("finalist_confirmation" | "diversity_shortlisting")
+        Some("finalist_confirmation" | "diversity_shortlisting" | QUALITY_GATE_PROFILE)
     )
 }
+
+const QUALITY_GATE_PROFILE: &str = "cv_quality_gate";
 
 fn finalist_profile_for_dataset(dataset: &Value) -> Option<(&'static str, &'static str)> {
     match dataset.as_str()? {
         "uci-cmc" | "uci-deterding-vowel" => Some(("finalist_confirmation", "confirmation")),
         "uci-emg-gestures" | "uci-mice-protein-expression" => {
             Some(("diversity_shortlisting", "shared"))
+        }
+        "uci-parkinsons-telemonitoring" | "uci-wisdm-watch" => {
+            Some((QUALITY_GATE_PROFILE, "shared"))
         }
         _ => None,
     }
@@ -151,9 +156,10 @@ fn finalist_budget(window: &Value, dataset: &Value, seed: u64) -> Option<u64> {
     let restart = window["restart"]
         .as_u64()
         .filter(|restart| (1..=5).contains(restart))?;
-    let (_, shared) = finalist_profile_for_dataset(dataset)?;
+    let (profile, shared) = finalist_profile_for_dataset(dataset)?;
     let budget = match window["arm"].as_str()? {
         arm if arm == shared => TIME_BUDGET_NS,
+        _ if profile == QUALITY_GATE_PROFILE => return None,
         "rust" if restart == 5 => 90_000_000_000,
         "rust" => TIME_BUDGET_NS,
         _ => return None,
@@ -399,6 +405,39 @@ mod tests {
         assert!(finalist_window(None, &manifest, None).is_err());
         manifest["suite_profile"] = Value::Null;
         assert!(finalist_window(None, &manifest, None).is_err());
+    }
+
+    #[test]
+    fn quality_gate_allows_only_a_shared_rust_window_at_60_seconds() {
+        for dataset in [
+            json!("uci-parkinsons-telemonitoring"),
+            json!("uci-wisdm-watch"),
+        ] {
+            let mut manifest =
+                json!({"dataset_id": dataset, "suite_profile": QUALITY_GATE_PROFILE});
+            assert!(finalist_window(None, &manifest, None).unwrap().is_none());
+            assert!(finalist_window(None, &manifest, Some(50)).is_err());
+            manifest["suite_profile"] = json!("diversity_shortlisting");
+            assert!(finalist_window(None, &manifest, None).is_err());
+
+            let window = json!({"dataset": dataset, "arm": "shared", "trial": 10, "restart": 5,
+                                "driver": "rust", "seed": 50, "time_budget_ns": TIME_BUDGET_NS});
+            assert_eq!(finalist_budget(&window, &dataset, 50), Some(TIME_BUDGET_NS));
+            assert_eq!(finalist_budget(&window, &dataset, 49), None);
+            for (field, value) in [
+                ("arm", json!("rust")),
+                ("arm", json!("golem")),
+                ("arm", json!("confirmation")),
+                ("driver", json!("golem")),
+                ("trial", json!(1)),
+                ("restart", json!(4)),
+                ("time_budget_ns", json!(90_000_000_000_u64)),
+            ] {
+                let mut changed = window.clone();
+                changed[field] = value;
+                assert_eq!(finalist_budget(&changed, &dataset, 50), None);
+            }
+        }
     }
 
     #[test]

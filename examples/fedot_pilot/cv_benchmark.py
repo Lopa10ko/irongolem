@@ -15,7 +15,8 @@ from branching_benchmark import (
 )
 from cv_data import (
     CATALOGUE_SHA256, CV_PROFILE, DATASETS, DISTINCT_DATASETS, DISTINCT_POLICY, DIVERSITY_DATASETS,
-    FINALIST_DATASETS, FIT_BUDGET, FOLD_COUNT, GOLEM_POLICY, PIN_DIR, TIMED_DATASETS, cv_folds, load_pins, prepare_suite, read_policy,
+    FINALIST_DATASETS, FIT_BUDGET, FOLD_COUNT, GOLEM_POLICY, PIN_DIR, QUALITY_GATE_DATASETS, TIMED_DATASETS,
+    cv_folds, load_pins, prepare_suite, read_policy,
     row_hash, sha,
 )
 from evaluator import Evaluator, FEDOT_REVISION, FIT_SEED, GOLEM_REVISION, THREAD_VARS
@@ -25,7 +26,7 @@ from graph_catalogue import canonical_id, parse_catalogue
 SCHEDULE = {f"{driver}-{seed}.json": (driver, seed) for seed in SEEDS for driver in DRIVERS}
 ENVIRONMENT = ("host", "python", "python_executable", "dependencies", "fedot_source", "golem_source")
 LIMITS = ("evaluation_limit", "generation_limit")
-RESERVED_DATASETS = FINALIST_DATASETS + DIVERSITY_DATASETS
+RESERVED_DATASETS = FINALIST_DATASETS + DIVERSITY_DATASETS + QUALITY_GATE_DATASETS
 REFITS = "test-refits.json"
 PREDICTIONS = "test-predictions.json"
 SCORES = "test-results.json"
@@ -338,7 +339,8 @@ def verify_parity(args):
     split = FrozenSplit(args.development / "split.json")
     manifest = split.manifest
     dataset = manifest["dataset_id"]
-    datasets = next((cohort for cohort in (TIMED_DATASETS, FINALIST_DATASETS, DIVERSITY_DATASETS) if dataset in cohort), ())
+    datasets = next((cohort for cohort in (TIMED_DATASETS, FINALIST_DATASETS, DIVERSITY_DATASETS, QUALITY_GATE_DATASETS)
+                     if dataset in cohort), ())
     if not datasets:
         verify_live(args)
         return

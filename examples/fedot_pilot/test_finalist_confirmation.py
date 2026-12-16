@@ -1,9 +1,16 @@
 import argparse
 import sys
+import tempfile
 import unittest
+from copy import deepcopy
+from math import nextafter
 from pathlib import Path
 
-from finalist_confirmation import confirmation_metrics, confirmation_result, fold_order, shortlist
+from cv_data import QUALITY_GATE_MODE
+from finalist_confirmation import (
+    confirmation_metrics, confirmation_result, fold_order, quality_gate_decisions, shortlist, verify_confirmation_shortlist,
+)
+from timed import sha, write_json
 
 
 class ConfirmationTests(unittest.TestCase):
@@ -74,7 +81,7 @@ class ConfirmationTests(unittest.TestCase):
         self.assertEqual(result["counts"]["root_fit_invocations"], 2)
 
     def test_late_starter_uses_cv_fallback(self):
-        candidates = [{"graph_id": "starter"}]
+        candidates = [{"graph_id": "starter", "fitness": -.9}]
         events = [
             {"kind": "reserve", "at_ns": 3, "opened_unix_ns": 20, "targets": [0], "score_rows": [3]},
             {"kind": "admit", "at_ns": 9, "id": 0},
@@ -85,6 +92,10 @@ class ConfirmationTests(unittest.TestCase):
         self.assertEqual(result["winner"], {"graph_id": "previous"})
         self.assertEqual(result["counts"]["late"], 1)
         self.assertTrue(result["counts"]["fallback"])
+        gate = quality_gate_decisions({"candidates": candidates}, result | {"valid_timing": True})
+        self.assertEqual(gate["cv-gated"]["winner"], {"graph_id": "previous"})
+        self.assertEqual(gate["cv-gated"], gate["reserve-only"])
+        self.assertTrue(gate["fallback"])
 
     def test_confirmation_metrics_exclude_failed_and_count_identical_reserve_vectors_once(self):
         short = {"candidates": [{"graph_id": f"g{i}", "cv_disagreements": [i]*i} for i in range(4)]}
@@ -96,16 +107,100 @@ class ConfirmationTests(unittest.TestCase):
             "reserve_disagreements": [0., .5, .5], "distinct_predictions": 2,
         })
 
+    def gate_fixture(self, cv_scores, reserve_scores, *, provisional=None):
+        candidates = [{"graph_id": f"g{index}", "fitness": -cv} for index, cv in enumerate(cv_scores)]
+        events = [{"kind": "reserve", "at_ns": 1, "opened_unix_ns": 0, "targets": [0], "score_rows": [0]}]
+        for index, reserve in enumerate(reserve_scores):
+            events.append({"kind": "admit", "at_ns": 2 + 5*index, "id": index})
+            if reserve is None:
+                break
+            result = {"id": index, "fitness": -reserve} if reserve != "failed" else {
+                "id": index, "error": {"stage": "confirmation", "message": "fixture"}}
+            events.extend([
+                {"kind": "fit_end", "at_ns": 3 + 5*index, "id": index,
+                 "root_fit_invoked": True, "node_fits": 1},
+                {"kind": "payload", "at_ns": 4 + 5*index, "id": index, "result": result},
+                {"kind": "outcome", "at_ns": 5 + 5*index, "id": index, "payload_seq": len(events) + 1},
+            ])
+        outcome = confirmation_result(events, candidates, provisional, 0, 100, 100)
+        return {"candidates": candidates}, outcome | {"valid_timing": True}
+
+    def test_quality_gate_keeps_exact_decimal_boundary_and_next_eligible_in_cv_order(self):
+        short, outcome = self.gate_fixture([.8, .79, .79, nextafter(.79, 0.)], [.7, .8, .8, .9])
+        unchanged = deepcopy((short, outcome))
+        gate = quality_gate_decisions(short, outcome)
+        self.assertEqual((short, outcome), unchanged)
+        self.assertEqual(gate["reserve-only"]["winner"]["graph_id"], "g3")
+        self.assertEqual(gate["cv-gated"]["winner"]["graph_id"], "g1")
+        self.assertEqual([row["passes_cv_margin"] for row in gate["candidates"]], [True, True, False])
+        self.assertEqual(gate["candidates"][0]["cv_f1_delta"], -.010)
+        self.assertLess(gate["candidates"][2]["cv_f1_delta"], -.010)
+        self.assertTrue(gate["blocked"])
+
+    def test_quality_gate_requires_strict_reserve_improvement_and_ignores_failed_or_incomplete_scores(self):
+        short, outcome = self.gate_fixture([.8, .81, .81, .8], [.7, .7, "failed", None])
+        gate = quality_gate_decisions(short, outcome)
+        self.assertEqual(gate["cv-gated"]["winner"], gate["reserve-only"]["winner"])
+        self.assertEqual(gate["cv-gated"]["winner"]["graph_id"], "g0")
+        self.assertEqual([row["reserve_f1_delta"] for row in gate["candidates"]], [0., None, None])
+        self.assertFalse(any(row["eligible"] for row in gate["candidates"]))
+        self.assertEqual(outcome["counts"]["failed"], 1)
+        self.assertEqual(outcome["counts"]["incomplete"], 1)
+
+    def test_quality_gate_falls_back_identically_when_starter_fails_or_timing_is_invalid(self):
+        short, outcome = self.gate_fixture([.8, .81], ["failed", .9])
+        gate = quality_gate_decisions(short, outcome)
+        self.assertEqual(gate["cv-gated"], gate["reserve-only"])
+        self.assertIsNone(gate["cv-gated"]["winner"])
+        self.assertEqual(gate["cv-gated"]["reason"], "shared_unavailable")
+        self.assertFalse(gate["candidates"][0]["eligible"])
+        provisional = {"graph_id": "cv-winner"}
+        invalid = outcome | {"winner": provisional, "valid_timing": False}
+        gate = quality_gate_decisions(short, invalid)
+        self.assertEqual(gate["cv-gated"], gate["reserve-only"])
+        self.assertEqual(gate["cv-gated"]["winner"], provisional)
+        self.assertFalse(gate["changed"])
+
+    def test_quality_gate_rejects_changed_margin_or_missing_score_provenance(self):
+        short, outcome = self.gate_fixture([.8, .81], [.7, .9])
+        for altered in (.01, "0.01", "0.011"):
+            with self.subTest(altered=altered), self.assertRaisesRegex(ValueError, "pinned 0.010"):
+                quality_gate_decisions(short, outcome, margin=altered)
+        del short["candidates"][1]["fitness"]
+        with self.assertRaisesRegex(ValueError, "CV score provenance"):
+            quality_gate_decisions(short, outcome)
+
+    def test_shared_confirmation_checks_receipt_key_identity_and_candidates(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "shortlist.json"
+            candidates = [{"graph_id": "starter"}]
+            identity = {"dataset": "example", "trial": 1, "arm": "shared", "shared_sha256": "a"*64}
+            write_json(path, {"identity": identity, "candidates": candidates})
+            digest = sha(path.read_bytes())
+            bound = {"path": str(path), "sha256": digest}
+            inputs = {"identity": identity, "shortlist": bound, "candidates": candidates}
+            manifest = {"suite_profile": QUALITY_GATE_MODE, "dataset_id": "example"}
+            phase = {"shortlists": {"example/1": digest}}
+            verify_confirmation_shortlist(inputs, phase, manifest)
+            for other_phase in (None, {"shortlists": {"example/1/shared": digest}}):
+                with self.assertRaises(ValueError):
+                    verify_confirmation_shortlist(inputs, other_phase, manifest)
+            for change in ({"identity": identity | {"arm": "diversity"}}, {"candidates": []}):
+                with self.assertRaises(ValueError):
+                    verify_confirmation_shortlist(inputs | change, phase, manifest)
+            path.write_text("{}")
+            with self.assertRaisesRegex(ValueError, "Changed benchmark record"):
+                verify_confirmation_shortlist(inputs, phase, manifest)
+
 
 def rehearse(args):
     import numpy as np
     from sklearn import __version__
 
-    from cv_data import DIVERSITY_DATASETS, DIVERSITY_MODE, load_pins
+    from cv_data import DIVERSITY_MODE, finalist_mode, load_pins
     from finalist_confirmation import ALLOWANCE_NS, confirmation_record, run_stage, shortlist_record
     from frozen_data import FrozenSplit, digest, json_bytes, write_sealed_split
     from graph_catalogue import build_catalogue
-    from timed import write_json
 
     root = args.output
     catalogue = build_catalogue()
@@ -120,7 +215,8 @@ def rehearse(args):
     reserve = root / "rehearsal-reserve"
     for dataset, pin in load_pins(args.pins).items():
         folder = root / dataset
-        arm = "diversity" if dataset in DIVERSITY_DATASETS else None
+        mode = finalist_mode(dataset)
+        arm = "diversity" if mode in (DIVERSITY_MODE, QUALITY_GATE_MODE) else None
         train, reserved = (pin["partition_sizes"][key] for key in ("search", "confirmation"))
         width = (pin["encoding"] if arm else pin)["encoded_predictors"]
         classes = len(pin["class_map"])
@@ -132,7 +228,7 @@ def rehearse(args):
         metadata = {"dataset_id": dataset, "n_rows": n, "n_features": width, "n_classes": classes,
                     "scikit_learn": __version__}
         if arm:
-            metadata["suite_profile"] = DIVERSITY_MODE
+            metadata["suite_profile"] = mode
         split_path = write_sealed_split(folder, x, targets, {
             "development": fit, "confirmation": validation, "test": list(range(train+reserved, n)),
         }, metadata, reserve=reserve / dataset, holdout=root / "rehearsal-test" / dataset)
@@ -161,16 +257,21 @@ def rehearse(args):
                   "catalogue": str(catalogue_path), "catalogue_sha256": digest(catalogue_path),
                   "fedot_root": str(args.fedot_root), "golem_root": str(args.golem_root)}
         if arm:
-            identity = {"dataset": dataset, "trial": 1, "arm": arm, "shared_sha256": windows[0]["sha256"]}
+            identity = {"dataset": dataset, "trial": 1, "arm": "shared" if mode == QUALITY_GATE_MODE else arm,
+                        "shared_sha256": windows[0]["sha256"]}
+            key = f"{dataset}/1" if mode == QUALITY_GATE_MODE else f"{dataset}/1/{arm}"
             result_path, phase_path = folder / "shortlist.json", folder / "shortlists.json"
             write_json(result_path, short | {"identity": identity})
-            write_json(phase_path, {"shortlists": {f"{dataset}/1/{arm}": digest(result_path)}})
+            write_json(phase_path, {"shortlists": {key: digest(result_path)}})
             inputs.update(identity=identity, shortlist={"path": str(result_path), "sha256": digest(result_path)},
                           phase={"path": str(phase_path), "sha256": digest(phase_path)})
         run_stage(folder / "confirmation", "confirmation", inputs, short["remaining_ns"])
         actual = confirmation_record(short, folder / "confirmation", shared, split.manifest)
         write_json(folder / "terminal.json", actual)
         assert actual["valid_timing"] and actual["counts"]["successful"] == 4, actual
+        if mode == QUALITY_GATE_MODE:
+            decisions = quality_gate_decisions(short, actual)
+            assert all(decisions[rule]["winner"] is not None for rule in ("reserve-only", "cv-gated")), decisions
         charged = short["charged_ns"] + actual["timing"]["trigger_ns"] - actual["timing"]["origin_ns"]
         print(dataset, "cold confirmation for four finalists passed", charged, "ns", flush=True)
     blocked = root / "blocked-confirmation"

@@ -2,16 +2,83 @@ import unittest
 from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from finalist_benchmark import (
-    Suite, confirmation_keys, search_plan, search_summary, str_key, verify_receipt, write_receipt,
+    Suite, confirmation_keys, score_or_compare, search_plan, search_summary, selection_document, str_key,
+    verify_receipt, write_receipt,
 )
-from cv_data import DIVERSITY_DATASETS, FINALIST_POLICY
+from cv_data import DIVERSITY_DATASETS, FINALIST_POLICY, QUALITY_GATE_DATASETS
 from frozen_data import digest
 from timed import _window_inputs, read_json, write_json
 
 
 class ScheduleTests(unittest.TestCase):
+    def test_quality_gate_schedules_only_one_physical_block_and_confirmation(self):
+        schedule = search_plan(datasets=QUALITY_GATE_DATASETS)
+        self.assertEqual(len(schedule), 100)
+        self.assertEqual(len(search_plan(1, datasets=QUALITY_GATE_DATASETS)), 10)
+        self.assertEqual(len({tuple(w.items()) for w in schedule}), len(schedule))
+        keys = confirmation_keys(10, QUALITY_GATE_DATASETS)
+        self.assertEqual(len(keys), 20)
+        for i, key in enumerate(keys):
+            dataset, trial, arm = key
+            self.assertIsNone(arm)
+            self.assertEqual(str_key(*key), f"{dataset}/{trial}")
+            for restart, window in enumerate(schedule[5*i:5*i+5], 1):
+                self.assertEqual(window, {"dataset": dataset, "trial": trial, "restart": restart, "arm": "shared",
+                                          "seed": 5*(trial-1)+restart, "driver": "rust", "time_budget_ns": 60_000_000_000})
+
+    def test_quality_gate_binds_both_decisions_and_rejects_an_edited_sibling(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder)
+            starter = {"id": 0, "graph_id": "starter", "fitness": -.8}
+            challenger = {"id": 1, "graph_id": "challenger", "fitness": -.9}
+            keys = confirmation_keys(10, QUALITY_GATE_DATASETS)
+            windows = [{"window": window} for window in search_plan(datasets=QUALITY_GATE_DATASETS)]
+            shortlists, trials = {}, []
+            suite = object.__new__(Suite)
+            suite.path, suite.datasets = path, QUALITY_GATE_DATASETS
+            suite.quality_gate, suite.diversity = True, False
+            suite.policy_sha = "policy"
+            suite.pin = {"cv_margin": "0.010", "confirmation_budget_ns": 30_000_000_000}
+            suite.splits = {dataset: SimpleNamespace(manifest={"dataset_id": dataset}) for dataset in suite.datasets}
+            suite.starters = {dataset: {"winner": starter} for dataset in suite.datasets}
+            suite.runtimes = {dataset: {} for dataset in suite.datasets}
+            for dataset, trial, _ in keys:
+                short = shortlists[str_key(dataset, trial)] = {"identity": {"shared_sha256": str_key(dataset, trial)},
+                    "candidates": [starter, challenger | {"fitness": -.78}]}
+                ledger = suite.trial_path("confirmations", dataset, trial) / "confirmation.json"
+                ledger.parent.mkdir(parents=True)
+                write_json(ledger, {"winner": challenger, "valid_timing": True,
+                                    "counts": {"fallback": False},
+                                    "outcomes": [starter, challenger]})
+                trials.append({"dataset": dataset, "trial": trial, "winner": challenger, "valid_timing": True,
+                               "counts": {}, "metrics": {}, "reason": "exited", "shortlist_ns": 1,
+                               "allocated_ns": 29_999_999_999, "elapsed_ns": 3,
+                               "files": {str(ledger.relative_to(path)): digest(ledger)},
+                               "shared_sha256": short["identity"]["shared_sha256"]})
+            suite.verify_shortlists = lambda: ({"frozen_at_unix_ns": 0}, "shortlists", {"windows": windows}, shortlists)
+            with patch("finalist_benchmark.search_summary", return_value={"winner": challenger, "valid_timing": True}), \
+                    patch("finalist_benchmark.verify_confirmation_audit", return_value=({"trials": trials}, "audit")):
+                frozen = selection_document(suite, 1)
+                self.assertEqual(frozen["cv_margin"], "0.010")
+                for dataset in suite.datasets:
+                    runs = frozen["datasets"][dataset]["runs"]
+                    self.assertEqual(len(runs), 20)
+                    for trial in range(1, 11):
+                        reserve, gated = runs[f"reserve-only-{trial}.json"], runs[f"cv-gated-{trial}.json"]
+                        self.assertEqual(reserve["confirmation_sha256"], gated["confirmation_sha256"])
+                        self.assertEqual(reserve["winner"], challenger)
+                        self.assertEqual(gated["winner"], starter)
+                frozen["datasets"][suite.datasets[1]]["runs"].pop("cv-gated-10.json")
+                write_receipt(path / "selection.json", frozen)
+                with patch("finalist_score.score") as score:
+                    with self.assertRaisesRegex(ValueError, "Final choice disagrees"):
+                        score_or_compare(SimpleNamespace(command="score"), suite)
+                    score.assert_not_called()
+
     def test_diversity_measures_one_shared_search_and_two_confirmation_keys(self):
         schedule = search_plan(datasets=DIVERSITY_DATASETS)
         self.assertEqual(len(schedule), 300)
@@ -113,10 +180,16 @@ class ScheduleTests(unittest.TestCase):
                 verify_receipt(receipt)
 
     def test_diversity_requires_each_sibling_shortlist_with_its_own_arm_identity(self):
+        self.check_shortlist_identity(DIVERSITY_DATASETS, 40)
+
+    def test_quality_gate_rejects_a_shortlist_from_another_trial(self):
+        self.check_shortlist_identity(QUALITY_GATE_DATASETS, 20)
+
+    def check_shortlist_identity(self, datasets, count):
         with TemporaryDirectory() as folder:
             suite = object.__new__(Suite)
             suite.path = Path(folder)
-            suite.datasets = DIVERSITY_DATASETS
+            suite.datasets = datasets
             suite.policy_sha = "policy"
             suite.pin = {"confirmation_budget_ns": 30_000_000_000}
             suite.starters = {}
@@ -127,7 +200,8 @@ class ScheduleTests(unittest.TestCase):
             suite.search_inputs = lambda dataset, trial, entries, arm: inputs[dataset, trial, arm]
             for index, key in enumerate(confirmation_keys(10, suite.datasets)):
                 dataset, trial, arm = key
-                identity = {"dataset": dataset, "trial": trial, "arm": arm, "shared_sha256": f"{dataset}/{trial}"}
+                identity = {"dataset": dataset, "trial": trial, "arm": arm or "shared",
+                            "shared_sha256": f"{dataset}/{trial}"}
                 inputs[key] = {"arm": arm, "identity": identity}
                 directory = suite.trial_path("shortlists", *key)
                 directory.mkdir(parents=True)
@@ -140,13 +214,17 @@ class ScheduleTests(unittest.TestCase):
             record = {"policy_sha256": "policy", "starters": suite.starters, "shortlists": paths,
                       "search_audit_sha256": digest(suite.audit_path("search", 10))}
             write_receipt(receipt, record)
-            self.assertEqual(len(suite.verify_shortlists()[3]), 40)
+            self.assertEqual(len(suite.verify_shortlists()[3]), count)
 
             second = suite.datasets[1]
-            key = (second, 1, "diversity")
+            key = (second, 1, "diversity" if datasets == DIVERSITY_DATASETS else None)
             short = suite.trial_path("shortlists", *key) / "shortlist.json"
             changed = read_json(short)
-            changed["identity"]["arm"] = "existing"
+            if datasets == DIVERSITY_DATASETS:
+                changed["identity"]["arm"] = "existing"
+            else:
+                changed["identity"]["trial"] = 2
+                changed["identity"]["shared_sha256"] = inputs[second, 2, None]["identity"]["shared_sha256"]
             short.unlink()
             write_json(short, changed)
             next_receipt = receipt.with_suffix(".sha256")

@@ -1,0 +1,324 @@
+{
+  "activity_key_member": "wisdm-dataset/activity_key.txt",
+  "citation": "Weiss (2019)",
+  "class_counts": {
+    "confirmation": {
+      "0": 40,
+      "1": 40,
+      "2": 40,
+      "3": 40,
+      "4": 40,
+      "5": 40
+    },
+    "fold_0": {
+      "0": 24,
+      "1": 24,
+      "2": 24,
+      "3": 24,
+      "4": 24,
+      "5": 24
+    },
+    "fold_1": {
+      "0": 24,
+      "1": 24,
+      "2": 24,
+      "3": 24,
+      "4": 24,
+      "5": 24
+    },
+    "fold_2": {
+      "0": 24,
+      "1": 20,
+      "2": 20,
+      "3": 24,
+      "4": 24,
+      "5": 20
+    },
+    "fold_3": {
+      "0": 24,
+      "1": 24,
+      "2": 24,
+      "3": 24,
+      "4": 24,
+      "5": 24
+    },
+    "fold_4": {
+      "0": 24,
+      "1": 24,
+      "2": 24,
+      "3": 24,
+      "4": 24,
+      "5": 24
+    },
+    "search": {
+      "0": 120,
+      "1": 116,
+      "2": 116,
+      "3": 120,
+      "4": 120,
+      "5": 116
+    },
+    "test": {
+      "0": 40,
+      "1": 40,
+      "2": 40,
+      "3": 40,
+      "4": 40,
+      "5": 40
+    }
+  },
+  "class_map": {
+    "A": 0,
+    "B": 1,
+    "C": 2,
+    "D": 3,
+    "E": 4,
+    "F": 5
+  },
+  "class_names": {
+    "A": "walking",
+    "B": "jogging",
+    "C": "stairs",
+    "D": "sitting",
+    "E": "standing",
+    "F": "typing"
+  },
+  "cross_group_duplicate_predictor_groups": 0,
+  "dataset": "uci-wisdm-watch",
+  "duplicate_predictor_groups": 0,
+  "effective_group_count": 50,
+  "encoding": {
+    "class_column": "ACTIVITY",
+    "copy_columns_in_order": [
+      "XAVG",
+      "YAVG",
+      "ZAVG",
+      "XSTANDDEV",
+      "YSTANDDEV",
+      "ZSTANDDEV"
+    ],
+    "encoded_predictors": 6,
+    "max_windows_per_activity_per_participant": 4,
+    "metadata_group_column": "class",
+    "row_id_definition": "Zero-based retained row position ordered by participant ID, then zero-based nonblank data row offset within its ARFF member.",
+    "subsample": "For each participant and retained activity, index the ascending list of M data row offsets at floor(j*(M-1)/max(1,K-1)), for j=0..K-1 and K=min(4,M)."
+  },
+  "group_counts": {
+    "confirmation": 10,
+    "search": 30,
+    "test": 10,
+    "validation_folds": [
+      6,
+      6,
+      6,
+      6,
+      6
+    ]
+  },
+  "group_definition": "WISDM participant ID from member name, verified against the ARFF class column. Union groups joined by identical encoded vectors; code components by the smallest participant ID.",
+  "group_ids": {
+    "confirmation": [
+      1602,
+      1617,
+      1618,
+      1619,
+      1633,
+      1636,
+      1638,
+      1641,
+      1645,
+      1647
+    ],
+    "search": [
+      1600,
+      1601,
+      1605,
+      1607,
+      1608,
+      1609,
+      1611,
+      1612,
+      1613,
+      1615,
+      1616,
+      1620,
+      1621,
+      1622,
+      1626,
+      1627,
+      1628,
+      1629,
+      1630,
+      1631,
+      1632,
+      1637,
+      1639,
+      1642,
+      1643,
+      1644,
+      1646,
+      1648,
+      1649,
+      1650
+    ],
+    "test": [
+      1603,
+      1604,
+      1606,
+      1610,
+      1623,
+      1624,
+      1625,
+      1634,
+      1635,
+      1640
+    ],
+    "validation_folds": [
+      [
+        1600,
+        1605,
+        1608,
+        1615,
+        1632,
+        1639
+      ],
+      [
+        1621,
+        1622,
+        1628,
+        1643,
+        1644,
+        1646
+      ],
+      [
+        1613,
+        1616,
+        1626,
+        1642,
+        1648,
+        1650
+      ],
+      [
+        1601,
+        1607,
+        1611,
+        1612,
+        1629,
+        1649
+      ],
+      [
+        1609,
+        1620,
+        1627,
+        1630,
+        1631,
+        1637
+      ]
+    ]
+  },
+  "license": "CC BY 4.0",
+  "members_sha256": {
+    "wisdm-dataset/activity_key.txt": "ddca4cfb34ea3c4642f73a22dc498e2d77f435be4e836f87f37c274ec5ee4c26",
+    "wisdm-dataset/arff_files/watch/accel/data_1600_accel_watch.arff": "e58956694617102fbe91722ea2cd2698bd613b019af6e57473bd48bc1d74a73f",
+    "wisdm-dataset/arff_files/watch/accel/data_1601_accel_watch.arff": "421fde6db3d245c91e840f99a75766d9868ea53e1a29d09d9c1e5c696b28f844",
+    "wisdm-dataset/arff_files/watch/accel/data_1602_accel_watch.arff": "a14a64459c72d4c36f61b7538299797fd0abd1b03b4a7d0387194366b189e5f9",
+    "wisdm-dataset/arff_files/watch/accel/data_1603_accel_watch.arff": "908f79602d96ce45304229e1998738abcaea051133559c312ddc3ad30090d1e8",
+    "wisdm-dataset/arff_files/watch/accel/data_1604_accel_watch.arff": "7ca5da05734dd8ee226e22c98e25eca300ad105f01ec9f60f3094aa0ac5a2829",
+    "wisdm-dataset/arff_files/watch/accel/data_1605_accel_watch.arff": "82a971cc900814a8e8c59072fad20d1d9fd7b0f63e081afa42d54e747baa8a7a",
+    "wisdm-dataset/arff_files/watch/accel/data_1606_accel_watch.arff": "2cf90f18fdba323c62fce41af105d416424c79dbc151a60acc2a606c48126aba",
+    "wisdm-dataset/arff_files/watch/accel/data_1607_accel_watch.arff": "7c709f774d945385500904389698cfa4143c6539ad4ac821333290cd2227361f",
+    "wisdm-dataset/arff_files/watch/accel/data_1608_accel_watch.arff": "36529c28b9f79bae1d3dd0e70eb18f4ac0c80a10f8a933d72b904e3506a69dae",
+    "wisdm-dataset/arff_files/watch/accel/data_1609_accel_watch.arff": "a20ee9da0e2d31ad4059b92b584ff94fee7367a71f3c78adae59d5f30293a11b",
+    "wisdm-dataset/arff_files/watch/accel/data_1610_accel_watch.arff": "1cc42a030240eaf890587dcda5e7d34522aeafdee8965cbf4deeffdac25213e8",
+    "wisdm-dataset/arff_files/watch/accel/data_1611_accel_watch.arff": "1aa07a1a8bbb367cb5b6f54cb9cc7cf4199a7d9f0d94c8a854eb85c5d906283c",
+    "wisdm-dataset/arff_files/watch/accel/data_1612_accel_watch.arff": "a616fbaf6e2c17a25d92a50d76a2975f8da70ecbe975cdc37f490cb83aa4854b",
+    "wisdm-dataset/arff_files/watch/accel/data_1613_accel_watch.arff": "495a4acdf4ade5bad5d60b398d9f145391348b77319465891727e414bbb2ee36",
+    "wisdm-dataset/arff_files/watch/accel/data_1615_accel_watch.arff": "fdc9b3eac018055b783fd56936ede0c7714723af4c4ff947a2b1b57d34a47581",
+    "wisdm-dataset/arff_files/watch/accel/data_1616_accel_watch.arff": "e3d8895bb04a70b065fa6736f4260b95ddc7dd07ae55f6578a84c5a6a487fb08",
+    "wisdm-dataset/arff_files/watch/accel/data_1617_accel_watch.arff": "df16f24039734480841d802433f174d34ab71abea765bc78dc9be328dd5f5aa3",
+    "wisdm-dataset/arff_files/watch/accel/data_1618_accel_watch.arff": "53d24c6d45b0b29fa72b48a58e28cb747557f4ae2cf1ed58a35963d1d1638cff",
+    "wisdm-dataset/arff_files/watch/accel/data_1619_accel_watch.arff": "ac58d68e5061d85b4beecda17d8bc46ea8e11154896425d0c2f95d0fa2a7fdaa",
+    "wisdm-dataset/arff_files/watch/accel/data_1620_accel_watch.arff": "a6b8df6e5d879552908c14b5067b6322fc104f2a760f3f3c693be22d69dab020",
+    "wisdm-dataset/arff_files/watch/accel/data_1621_accel_watch.arff": "b85b211a7830c3e4f8d3686818b202126ca9e178eedbf4c2bb2833c1f8c45fb7",
+    "wisdm-dataset/arff_files/watch/accel/data_1622_accel_watch.arff": "a91e16ffb52b72418e1dbbe9e1b4f63dfd5eb161bc79ee112ff343507cb14b3d",
+    "wisdm-dataset/arff_files/watch/accel/data_1623_accel_watch.arff": "f400af4ec74b98f775d826ef1dd8f266023d73c2c2bb66f2b0a19ad4a48fb892",
+    "wisdm-dataset/arff_files/watch/accel/data_1624_accel_watch.arff": "a44b2ed655c06d525f56d65a22eeccee12becab6497406e7c5f47c62b5597daa",
+    "wisdm-dataset/arff_files/watch/accel/data_1625_accel_watch.arff": "fa6a2df5e100044af9c3f72197cee818282976b1d0c9acfe772d25374a0a45f5",
+    "wisdm-dataset/arff_files/watch/accel/data_1626_accel_watch.arff": "16019e05b00a65af4a8d8f5776fad5457795cd7a9e1007bf6b023d254ac61af8",
+    "wisdm-dataset/arff_files/watch/accel/data_1627_accel_watch.arff": "7e8ec87c95ccbde283f69ef5ee1a7a5edf9ba836991edc08a92c7e79f2db2916",
+    "wisdm-dataset/arff_files/watch/accel/data_1628_accel_watch.arff": "04f75749d5d6696e3e04bdd743b603091aa3d7c811af5098843b2cbe4bccaad2",
+    "wisdm-dataset/arff_files/watch/accel/data_1629_accel_watch.arff": "a984917912670c4c58634c35b0054e8c634ac2bb4e9f59d90e0e977c5e5e1251",
+    "wisdm-dataset/arff_files/watch/accel/data_1630_accel_watch.arff": "d66a2bf87841c1d77e85f6530c86125c255c50bee57f70724198bae9c1a3065c",
+    "wisdm-dataset/arff_files/watch/accel/data_1631_accel_watch.arff": "a519ed9907d079619dc7348cc0bbcafbe653bfab96b000ffc6decdd6fff6b6a9",
+    "wisdm-dataset/arff_files/watch/accel/data_1632_accel_watch.arff": "3a6a0d38e7c55d9bec75c21b9ffe009ae4c872c6f1c92dbe8e07a8449cc0540c",
+    "wisdm-dataset/arff_files/watch/accel/data_1633_accel_watch.arff": "42d9467c47a08ca469b5afa7878597a901ae1b280abc7336dd7bdf72dfa64c92",
+    "wisdm-dataset/arff_files/watch/accel/data_1634_accel_watch.arff": "f06465e54c4189a921f5431deffba9b52307c4144b57369f28c66d66745d147c",
+    "wisdm-dataset/arff_files/watch/accel/data_1635_accel_watch.arff": "235e067225ac22fc721441a4b0a1633bca9f49f63b0ed2e90bd92117718df3e3",
+    "wisdm-dataset/arff_files/watch/accel/data_1636_accel_watch.arff": "a3cc615c0acee4fe07bcd7dcb026fc1a9180edbb9e883de4244f0cb0e75bd2e7",
+    "wisdm-dataset/arff_files/watch/accel/data_1637_accel_watch.arff": "5822e0fc308811d29a89e4a8ace635edee4fd796463158be558ed48544892c79",
+    "wisdm-dataset/arff_files/watch/accel/data_1638_accel_watch.arff": "600ac8471499c2baf248de2d839b7a31f4a53a99a16cd78fed0ef194f72c0607",
+    "wisdm-dataset/arff_files/watch/accel/data_1639_accel_watch.arff": "62601f5ccfda03035ae10faa0a51cf963ff966f008c39dff1f132afa1df6a3bf",
+    "wisdm-dataset/arff_files/watch/accel/data_1640_accel_watch.arff": "737cc2d838f2ade948bf354c15250ddf85b2447a96ae90815b51e0e724def55f",
+    "wisdm-dataset/arff_files/watch/accel/data_1641_accel_watch.arff": "37864fe5848a6f82ad0dce6e9196e40ff5231debbcd43586ca279fda7df9d04b",
+    "wisdm-dataset/arff_files/watch/accel/data_1642_accel_watch.arff": "5cba2d61f5e733d2389ed09ef0f9fe8a82f87ae0ab3ef521c467f5898d66d5ef",
+    "wisdm-dataset/arff_files/watch/accel/data_1643_accel_watch.arff": "76feb3d43079b4bad7d46726ce0861d48f91d29a7a6b55be3b264ab1b989c513",
+    "wisdm-dataset/arff_files/watch/accel/data_1644_accel_watch.arff": "2031924e9cb9c091ef348ad7c78fdc14666ac98889208984a0e88f89248bbca0",
+    "wisdm-dataset/arff_files/watch/accel/data_1645_accel_watch.arff": "044151be469ccb82e058dadbcfd7d8ad613b98f5474af2f12ffef70562edded5",
+    "wisdm-dataset/arff_files/watch/accel/data_1646_accel_watch.arff": "c4041a96e0c59d66e6c67793c8aa40df16460527124071297c74d857dcd7feee",
+    "wisdm-dataset/arff_files/watch/accel/data_1647_accel_watch.arff": "559b9b3f61f9ded55fd8eaed84f33ad7c28e6ef35831231a26990eb3bb7d2746",
+    "wisdm-dataset/arff_files/watch/accel/data_1648_accel_watch.arff": "16f33ac08c3d8b7240554743258c4a6b747712a7d99c2c2d1418dad48bff6203",
+    "wisdm-dataset/arff_files/watch/accel/data_1649_accel_watch.arff": "1fcc417195151f480dd1cb1733bacef80a6bb25699e1cff34d5184acda22f662",
+    "wisdm-dataset/arff_files/watch/accel/data_1650_accel_watch.arff": "33405cef2088ba3bf828af1b453e22aa530c5f859cc7d5b37bf967109f8fc3ff"
+  },
+  "original_group_count": 50,
+  "participant_activities_missing_arff_rows": [
+    [
+      1616,
+      "B"
+    ],
+    [
+      1642,
+      "C"
+    ],
+    [
+      1642,
+      "F"
+    ]
+  ],
+  "participant_ids_missing_arff": [
+    1614
+  ],
+  "partition_sizes": {
+    "confirmation": 240,
+    "search": 708,
+    "test": 240,
+    "validation_folds": [
+      144,
+      144,
+      132,
+      144,
+      144
+    ]
+  },
+  "predictor_target_group_hash_format": "Compact sorted-key JSON and one newline for [component_id, class_id, six binary64 predictors] per canonical row.",
+  "predictor_target_group_sha256": "8d171942ba276d4f32393918b1f3f9cb534de4c4e2d184210a59be983bb248fa",
+  "reference": "https://doi.org/10.24432/C5HK59",
+  "row_map_hash_format": "Compact sorted-key JSON and one newline for [member_path, zero-based data row after @data] per canonical row.",
+  "row_map_sha256": "1fddbd1ea5e6bda16292b91d2b1de16f44c68181aaa60bc169034afc29809327",
+  "source_row_count": 1188,
+  "source_sha256": "1cf32e8d3a0ecc101bd299fba22545273dcb7de1c9565e0b7844abdfbc6b1695",
+  "source_url": "https://archive.ics.uci.edu/ml/machine-learning-databases/00507/wisdm-dataset.zip",
+  "source_watch_accelerometer_rows": 18211,
+  "split_rule": {
+    "confirmation": "next 10 groups",
+    "ranking": "Sort component IDs by SHA-256 of ASCII salt:component_id, then numeric ID.",
+    "salt": "irongolem-009-wisdm-v1",
+    "search": "remaining 30 groups",
+    "test": "first 10 groups",
+    "validation_folds": "zero-based search group position i goes to fold i mod 5."
+  },
+  "splits_file": "uci-wisdm-watch-splits.json",
+  "splits_sha256": "b11d153a4151878842ba233ba5a59d5307383168a57d95b5de229d5430d1b33a",
+  "title": "UCI WISDM Smartwatch Accelerometer (six activities)",
+  "version": 1
+}
