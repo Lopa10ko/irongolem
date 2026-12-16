@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use super::base_mutations::{choose_exchange, mutation_fn, MutationTypesEnum};
+use super::base_mutations::{choose_exchange, insert_into_dag, mutation_fn, MutationTypesEnum};
 use super::operator::{OperatorBase, PopulationT};
 use crate::golem::dag::{same_candidate, GraphDelegate, IndexBuffers, IndexedDag};
 use crate::golem::optimisers::genetic::params::{
@@ -87,6 +87,31 @@ impl Mutation {
         Some(candidate)
     }
 
+    fn structural_copy(
+        &self,
+        parent: &GraphDelegate,
+        kind: MutationTypesEnum,
+        buffers: &mut IndexBuffers,
+    ) -> Option<GraphDelegate> {
+        use MutationTypesEnum::{SingleAdd, SingleDrop, SingleEdge};
+        if !matches!(kind, SingleAdd | SingleEdge | SingleDrop) {
+            return None;
+        }
+        let dag = IndexedDag::read(parent.operator(), buffers)?;
+        // Anonymous nodes use fresh UIDs in equality checks on insertion.
+        if kind == SingleAdd
+            && dag
+                .nodes()
+                .iter()
+                .any(|n| n.read().unwrap().content.name.is_empty())
+        {
+            return None;
+        }
+        let mut copy = GraphDelegate::empty();
+        *copy.operator_mut() = dag.materialize(None);
+        Some(copy)
+    }
+
     fn mutate_individual(
         &self,
         individual: Individual,
@@ -109,19 +134,34 @@ impl Mutation {
                 None
             };
             let verifier = &self.graph_generation_params.verifier;
-            // A single exchange leaves the validated indexed topology intact.
+            // Only a single exchange leaves the validated indexed topology intact.
             let verified = indexed.is_some() && Arc::ptr_eq(verifier, &DEFAULT_VERIFIER);
             let new_graph = indexed.unwrap_or_else(|| {
-                let copy = profile_step!(clone_ns, individual.graph.deep_clone());
+                let (copy, named_dag) = profile_step!(
+                    clone_ns,
+                    match self.structural_copy(&individual.graph, mutation_type, buffers) {
+                        Some(copy) => (copy, true),
+                        None => (individual.graph.deep_clone(), false),
+                    }
+                );
                 profile_step!(
                     change_ns,
-                    mutation_func(
-                        copy,
-                        &self.base.requirements,
-                        &self.graph_generation_params,
-                        &self.base.parameters,
-                        rng,
-                    )
+                    if named_dag && mutation_type == MutationTypesEnum::SingleAdd {
+                        insert_into_dag(
+                            copy,
+                            &self.base.requirements,
+                            &self.graph_generation_params.node_factory,
+                            rng,
+                        )
+                    } else {
+                        mutation_func(
+                            copy,
+                            &self.base.requirements,
+                            &self.graph_generation_params,
+                            &self.base.parameters,
+                            rng,
+                        )
+                    }
                 )
             });
 

@@ -1,0 +1,316 @@
+diff --git a/crates/irongolem/examples/search_profile/apple.rs b/crates/irongolem/examples/search_profile/apple.rs
+--- a/crates/irongolem/examples/search_profile/apple.rs
++++ b/crates/irongolem/examples/search_profile/apple.rs
+@@ -1,5 +1,6 @@
+ mod fixture;
+ mod memory;
++mod scoring;
+ 
+ use fixture::{dataset, objective, signature, Case, SAMPLES, STEPS};
+ use irongolem::golem::optimisers::{
+@@ -34,7 +35,7 @@
+         self.gpu.pending()
+     }
+     fn submit(&mut self, batch: MultiObjectiveBatch<'_>) -> Result<(), String> {
+-        self.gpu.submit(batch)?;
++        scoring::dispatch(batch, |copy| self.gpu.submit(copy))?;
+         self.stats.peak = self.stats.peak.max(self.gpu.allocated_bytes());
+         Ok(())
+     }
+@@ -88,10 +89,10 @@
+     ) -> Result<MultiObjectiveEvaluator<'s>, String> {
+         match self {
+             Self::Cpu(pool) => MultiObjectiveEvaluator::external(obj, BATCH, |batch| {
+-                data.evaluate_cpu(pool, batch)
++                scoring::dispatch(batch, |copy| data.evaluate_cpu(pool, copy))
+             }),
+             Self::Sync(gpu, stats) => MultiObjectiveEvaluator::external(obj, BATCH, |batch| {
+-                let rows = gpu.evaluate(data, batch)?;
++                let rows = scoring::dispatch(batch, |copy| gpu.evaluate(data, copy))?;
+                 let timing = gpu.last_dispatch().ok_or("Missing Metal dispatch")?;
+                 if timing.gpu_ns == 0 {
+                     return Err("No GPU execution time".into());
+@@ -126,13 +127,14 @@
+     }
+ }
+ 
+-fn trial(case: Case, prime: usize, name: &str, device: u64) -> Result<Value, String> {
++fn trial(case: Case, name: &str, device: u64) -> Result<Value, String> {
+     let setup = Instant::now();
+     let data = dataset()?;
+     let obj = objective();
+     let mut engine = Engine::new(name, device, &data)?;
+     let scope = (
+-        "branch-integer-v1",
++        "structural-arity-v1",
++        case.workload,
+         SAMPLES,
+         name,
+         device,
+@@ -144,31 +146,14 @@
+     let mut cache = MultiObjectiveCache::new(scope, &obj)?;
+     let setup_ns = setup.elapsed().as_nanos() as u64;
+     let initial = snapshot()?;
+-    let mut prime_ns = 0;
+-    if prime > 0 {
+-        let start = Instant::now();
+-        let mut opt = case.optimizer(&obj, prime);
+-        let mut eval = engine
+-            .evaluator(&obj, &data)?
+-            .with_cache(&mut cache, &scope, 1)?;
+-        opt.optimise_batched(&mut eval).map_err(|e| e.to_string())?;
+-        let counts = eval.counts();
+-        drop(eval);
+-        engine.finish(counts.batches)?;
+-        if counts.failed != 0 || counts.submitted != case.population * (prime + 1) {
+-            return Err(format!("Incomplete priming {counts:?}"));
+-        }
+-        drop(opt);
+-        prime_ns = start.elapsed().as_nanos() as u64;
+-    }
+-    let primed = cache.len();
++    scoring::take();
+     profile::take();
+     let before = snapshot()?;
+     let start = Instant::now();
+     let mut opt = case.optimizer(&obj, STEPS);
+     let mut eval = engine
+         .evaluator(&obj, &data)?
+-        .with_cache(&mut cache, &scope, 2)?;
++        .with_cache(&mut cache, &scope, 1)?;
+     let init_ns = start.elapsed().as_nanos() as u64;
+     let front = opt.optimise_batched(&mut eval).map_err(|e| e.to_string())?;
+     let elapsed_ns = start.elapsed().as_nanos() as u64;
+@@ -177,14 +162,13 @@
+     let counts = eval.counts();
+     drop(eval);
+     let gpu = engine.finish(counts.batches)?;
++    let inputs = scoring::take();
+     if counts.failed != 0
+-        || counts.inherited != 0
+-        || counts.requests != case.population * (STEPS + 1)
+-        || counts.hits + counts.submitted != counts.requests
+-        || times.populations != STEPS + 1
+-        || (prime == 0 && counts.hits != 0)
+-        || (prime == STEPS && counts.submitted != 0)
+-        || (prime == 3 && (counts.hits == 0 || counts.submitted == 0))
++        || counts.hits != 0
++        || counts.requests != counts.submitted
++        || counts.requests < case.population
++        || times.populations < STEPS + 1
++        || inputs["submitted"] != counts.submitted
+     {
+         return Err(format!("Invalid search work: {counts:?}"));
+     }
+@@ -210,11 +194,11 @@
+     drop(cache);
+     let empty = snapshot()?;
+     Ok(json!({
+-        "population":case.population,"length":case.length,"seed":case.seed,"prime":prime,"backend":name,
++        "population":case.population,"length":case.length,"seed":case.seed,"workload":case.workload,"backend":name,
+         "samples":SAMPLES,"batch_limit":BATCH,"generations":STEPS,"elapsed_ns":elapsed_ns,"setup_ns":setup_ns,
+-        "prime_ns":prime_ns,"init_ns":init_ns,"timings":times,"host_ns":host_ns,"other_ns":other_ns,
++        "inputs":inputs,"init_ns":init_ns,"timings":times,"host_ns":host_ns,"other_ns":other_ns,
+         "requests":counts.requests,"hits":counts.hits,"submitted":counts.submitted,"failed":counts.failed,
+-        "inherited":counts.inherited,"batches":counts.batches,"entries_before":primed,"entries_after":entries,
++        "inherited":counts.inherited,"batches":counts.batches,"entries_before":0,"entries_after":entries,
+         "gpu":{"device":device,"groups":GROUPS,"limit":LIMIT,"peak":gpu.peak,"dispatches":gpu.count,
+                "overlap_ns":gpu.overlap,"pairs":gpu.pairs},
+         "memory":{"initial":initial,"before":before,"after":after,"released":released,"empty":empty},
+@@ -224,26 +208,26 @@
+ 
+ pub fn run() -> Result<(), String> {
+     let args: Vec<_> = std::env::args().skip(1).collect();
+-    let [name, device, population, length, prime, seed] = args.as_slice() else {
+-        return Err(
+-            "Expected backend device population minimum_length prime_generations seed".into(),
+-        );
++    let [name, device, population, length, workload, seed] = args.as_slice() else {
++        return Err("Expected backend device population minimum_length workload seed".into());
+     };
+     let parse = |s: &str| s.parse::<usize>().map_err(|e| e.to_string());
+     let case = Case {
+         population: parse(population)?,
+         length: parse(length)?,
+         seed: parse(seed)? as u64,
++        workload: match workload.as_str() {
++            "mutation" => "mutation",
++            "crossover" => "crossover",
++            "mixed" => "mixed",
++            _ => return Err("Unknown workload".into()),
++        },
+     };
+-    let prime = parse(prime)?;
+-    if !matches!(case.population, 32 | 128 | 512)
+-        || !matches!(case.length, 6 | 16)
+-        || !matches!(prime, 0 | 3 | 6)
+-        || case.seed > 5
++    if !matches!(case.population, 32 | 128 | 512) || !matches!(case.length, 6 | 16) || case.seed > 5
+     {
+         return Err("Outside fixed profile matrix".into());
+     }
+-    println!("{}", trial(case, prime, name, parse(device)? as u64)?);
++    println!("{}", trial(case, name, parse(device)? as u64)?);
+     Ok(())
+ }
+ 
+@@ -251,23 +235,22 @@
+ mod tests {
+     use super::*;
+     #[test]
+-    fn complete_search_profiles_preserve_all_scores_and_history() {
+-        let case = Case {
+-            population: 32,
+-            length: 6,
+-            seed: 1,
+-        };
+-        let cold = trial(case, 0, "cpu_2", 0).unwrap();
+-        for prime in [3, 6] {
+-            let r = trial(case, prime, "cpu_8", 0).unwrap();
+-            assert_eq!(cold["trace"], r["trace"]);
+-            assert_eq!(
+-                cold["timings"]["score_digest"],
+-                r["timings"]["score_digest"]
+-            );
+-            assert_eq!(r["requests"], 224);
+-            assert!(r["timings"]["survival_ns"].as_u64().unwrap() > 0);
+-            assert_eq!(r["timings"]["backend_ns"] == 0, prime == 6);
+-        }
+-    }
+-}
++    fn worker_count_preserves_structural_search() {
++        for workload in ["mutation", "crossover", "mixed"] {
++            let case = Case {
++                population: 32,
++                length: 6,
++                seed: 1,
++                workload,
++            };
++            let first = trial(case, "cpu_2", 0).unwrap();
++            let second = trial(case, "cpu_8", 0).unwrap();
++            for key in ["trace", "inputs", "requests", "inherited", "entries_after"] {
++                assert_eq!(first[key], second[key]);
++            }
++            for key in ["variation", "score_digest"] {
++                assert_eq!(first["timings"][key], second["timings"][key]);
++            }
++        }
++    }
++}
+diff --git a/crates/irongolem/examples/search_profile/apple/fixture.rs b/crates/irongolem/examples/search_profile/apple/fixture.rs
+--- a/crates/irongolem/examples/search_profile/apple/fixture.rs
++++ b/crates/irongolem/examples/search_profile/apple/fixture.rs
+@@ -3,6 +3,7 @@
+     metal::RegressionData, EvoGraphOptimizer, GPAlgorithmParameters, GraphGenerationParams,
+     GraphRequirements, Inheritance, MutationTypesEnum, Objective, OptNodeFactory, PopulationT,
+ };
++use irongolem::golem::optimisers::{CrossoverTypesEnum, Individual};
+ use irongolem::{GraphDelegate, LinkedGraphNode};
+ use serde_json::{json, Value};
+ use std::collections::{hash_map::DefaultHasher, HashMap};
+@@ -65,6 +66,7 @@
+     pub population: usize,
+     pub length: usize,
+     pub seed: u64,
++    pub workload: &'static str,
+ }
+ 
+ impl Case {
+@@ -77,12 +79,29 @@
+         let mut generation = GraphGenerationParams::new([unary.clone(), binary.clone()].concat());
+         generation.node_factory =
+             Arc::new(OptNodeFactory::from_operation_groups(vec![unary, binary]));
+-        let params = GPAlgorithmParameters::new(self.population)
++        generation.verifier = Arc::new(super::scoring::admissible);
++        let mutate = self.workload != "crossover";
++        let cross = self.workload != "mutation";
++        let mut params = GPAlgorithmParameters::new(self.population)
+             .with_inheritance(Inheritance::SteadyState)
+-            .with_mutation_types(vec![MutationTypesEnum::SingleChange])
+-            .with_mutation_prob(1.)
+-            .with_crossover_prob(0.)
++            .with_mutation_types(if mutate {
++                vec![
++                    MutationTypesEnum::SingleAdd,
++                    MutationTypesEnum::SingleDrop,
++                    MutationTypesEnum::SingleEdge,
++                ]
++            } else {
++                vec![MutationTypesEnum::None]
++            })
++            .with_mutation_prob(u8::from(mutate).into())
++            .with_crossover_types(vec![if cross {
++                CrossoverTypesEnum::Subtree
++            } else {
++                CrossoverTypesEnum::None
++            }])
++            .with_crossover_prob(u8::from(cross).into())
+             .with_random_seed(self.seed);
++        params.max_num_of_operator_attempts = 10;
+         let requirements = GraphRequirements {
+             num_of_generations: Some(steps),
+             keep_n_best: 3,
+@@ -102,8 +121,28 @@
+     }
+ }
+ 
+-// Compare stable evaluation IDs, ordered graph edges, scores and immediate
+-// parent IDs. Random UIDs are used only to look up corresponding archive rows.
++// A parent can be an unscored intermediate from crossover. Hash it
++// and both evaluated parents, never its random UID.
++fn parent_id(parent: &Individual, hash: &mut DefaultHasher) -> Result<(), String> {
++    let id = parent.metadata.get("evaluation_id").and_then(Value::as_u64);
++    id.hash(hash);
++    if id.is_none() {
++        let op = parent
++            .parent_operator
++            .as_ref()
++            .ok_or("Missing parent lineage")?;
++        if op.type_ != "crossover" || op.parents().len() != 2 {
++            return Err("Unexpected intermediate".into());
++        }
++        op.operators.hash(hash);
++        ConvertedGraph::from_graph(parent.graph.as_ref())?.hash(hash);
++        for p in op.parents() {
++            parent_id(p, hash)?;
++        }
++    }
++    Ok(())
++}
++
+ pub fn signature(
+     opt: &EvoGraphOptimizer,
+     front: &PopulationT,
+@@ -121,6 +160,9 @@
+     let mut best = Vec::new();
+     let mut sizes = Vec::new();
+     for (generation, archive) in history.generations.iter().zip(&history.archive_history) {
++        generation.generation_num.hash(&mut hash);
++        generation.len().hash(&mut hash);
++        archive.len().hash(&mut hash);
+         let mut loss = f64::INFINITY;
+         let mut nodes = 0;
+         for ind in &generation.individuals {
+@@ -135,7 +177,9 @@
+             if scores.len() != 2
+                 || !scores[0].is_finite()
+                 || scores[1] != graph.nodes.len() as f64
+-                || !(case.length..=case.length + 2).contains(&graph.nodes.len())
++                || !(1..=32).contains(&graph.nodes.len())
++                || (generation.generation_num == 0
++                    && !(case.length..=case.length + 2).contains(&graph.nodes.len()))
+             {
+                 return Err("Invalid score or graph length".into());
+             }
+@@ -144,10 +188,7 @@
+             if let Some(op) = &ind.parent_operator {
+                 op.operators.hash(&mut hash);
+                 for parent in op.parents() {
+-                    parent.metadata["evaluation_id"]
+-                        .as_u64()
+-                        .ok_or("Missing parent ID")?
+-                        .hash(&mut hash);
++                    parent_id(parent, &mut hash)?;
+                 }
+             }
+             loss = loss.min(scores[0]);

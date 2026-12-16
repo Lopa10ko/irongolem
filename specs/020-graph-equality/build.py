@@ -54,6 +54,8 @@ def build(dest, compare_indexed=False, compare_reuse=False):
         for directory, name, present, selected in (
             ("021-indexed-mutation", "indexed", (graph / "indexed.rs").exists(), compare_indexed),
             ("022-allocation-reuse", "reuse", (graph / "children.rs").exists(), compare_reuse),
+            ("023-structural-variation", "structural",
+             "fn replace_with_copy(" in graph.with_suffix(".rs").read_text(), False),
         ):
             if not selected and not present:
                 continue

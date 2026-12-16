@@ -61,31 +61,33 @@ pub fn nodes_from_layer<G: Graph + ?Sized>(
 pub fn ordered_subnodes_hierarchy(
     node: &Arc<RwLock<LinkedGraphNode>>,
 ) -> Result<Vec<Arc<RwLock<LinkedGraphNode>>>, String> {
-    let mut started: HashSet<usize> = HashSet::from([Arc::as_ptr(node) as usize]);
-    let mut visited: HashSet<usize> = HashSet::new();
-
-    fn subtree_impl(
-        node: &Arc<RwLock<LinkedGraphNode>>,
-        started: &mut HashSet<usize>,
-        visited: &mut HashSet<usize>,
-    ) -> Result<Vec<Arc<RwLock<LinkedGraphNode>>>, String> {
-        let mut nodes = vec![node.clone()];
-        let parents = node.read().unwrap().nodes_from.clone();
-        for parent in parents {
-            let ptr = Arc::as_ptr(&parent) as usize;
-            if visited.contains(&ptr) {
-                continue;
-            } else if started.contains(&ptr) {
-                return Err("Can not build ordered node hierarchy: graph has cycle".to_string());
+    type Node = Arc<RwLock<LinkedGraphNode>>;
+    fn visit(
+        node: &Node,
+        states: &mut HashMap<usize, bool>,
+        order: &mut Vec<Node>,
+    ) -> Result<(), String> {
+        let key = Arc::as_ptr(node) as usize;
+        match states.get(&key) {
+            Some(true) => return Ok(()),
+            Some(false) => {
+                return Err("Can not build ordered node hierarchy: graph has cycle".to_string())
             }
-            started.insert(ptr);
-            nodes.extend(subtree_impl(&parent, started, visited)?);
-            visited.insert(ptr);
+            None => (),
         }
-        Ok(nodes)
+        states.insert(key, false);
+        order.push(node.clone());
+        let parents = node.read().unwrap().nodes_from.clone();
+        for parent in &parents {
+            visit(parent, states, order)?;
+        }
+        states.insert(key, true);
+        Ok(())
     }
 
-    subtree_impl(node, &mut started, &mut visited)
+    let mut order = Vec::new();
+    visit(node, &mut HashMap::new(), &mut order)?;
+    Ok(order)
 }
 
 pub fn node_depth(nodes: &[Arc<RwLock<LinkedGraphNode>>]) -> i32 {
@@ -137,38 +139,40 @@ pub fn node_depth(nodes: &[Arc<RwLock<LinkedGraphNode>>]) -> i32 {
 
 pub fn graph_has_cycle<G: Graph + ?Sized>(graph: &G) -> bool {
     let nodes = graph.nodes();
-    let mut visited: HashMap<String, bool> = nodes
+    // Preserve UID-based visits and the existing stack order, including
+    // repeated links. Allocate one key per node and borrow it on each visit.
+    #[derive(PartialEq)]
+    enum Visit {
+        New,
+        Active,
+        Done,
+    }
+    let mut state: HashMap<_, _> = nodes
         .iter()
-        .map(|n| (n.read().unwrap().uid.clone(), false))
+        .map(|n| (n.read().unwrap().uid.clone(), Visit::New))
         .collect();
-    let mut on_stack: HashMap<String, bool> = nodes
-        .iter()
-        .map(|n| (n.read().unwrap().uid.clone(), false))
-        .collect();
-
+    let mut stack = Vec::with_capacity(nodes.len());
     for node in nodes {
-        let start_uid = node.read().unwrap().uid.clone();
-        if visited[&start_uid] {
+        if state[&node.read().unwrap().uid] != Visit::New {
             continue;
         }
-        let mut stack = vec![node];
-        while !stack.is_empty() {
-            let cur_uid = stack.last().unwrap().read().unwrap().uid.clone();
-            if !visited[&cur_uid] {
-                visited.insert(cur_uid.clone(), true);
-                on_stack.insert(cur_uid.clone(), true);
+        stack.push(node);
+        while let Some(top) = stack.last() {
+            let visit = state.get_mut(&top.read().unwrap().uid).unwrap();
+            if *visit == Visit::New {
+                *visit = Visit::Active;
             } else {
-                on_stack.insert(cur_uid.clone(), false);
+                *visit = Visit::Done;
                 stack.pop();
             }
-            if let Some(cur_node) = stack.last() {
-                let parents = cur_node.read().unwrap().nodes_from.clone();
+            if let Some(current) = stack.last() {
+                let parents = current.read().unwrap().nodes_from.clone();
                 for parent in parents {
-                    let parent_uid = parent.read().unwrap().uid.clone();
-                    if !visited[&parent_uid] {
-                        stack.push(parent);
-                    } else if on_stack[&parent_uid] {
-                        return true;
+                    let visit = &state[&parent.read().unwrap().uid];
+                    match visit {
+                        Visit::New => stack.push(parent),
+                        Visit::Active => return true,
+                        Visit::Done => (),
                     }
                 }
             }
