@@ -469,3 +469,5 @@ fn single_change_compares_the_verified_candidate_and_keeps_the_parent() {
         assert_eq!(parent.graph.nodes()[0].read().unwrap().content.name, "a");
     }
 }
+
+mod indexed;

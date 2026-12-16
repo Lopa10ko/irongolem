@@ -1,0 +1,42 @@
+{
+  "base_commit": "48c83b4ade198c498d2218bf01638c68d3a7de06",
+  "baseline_manifest": "d790544946fdf539266f12014631afb428d8bfdb60eed833ca3c26bbc4369b02",
+  "build": "cargo build --locked --offline --release -p irongolem --features search-profile --example search_profile",
+  "builds": {
+    "baseline": "d45bfdd95bf19e7fc2192eceb4ef82aa3441bb9993376a0e006d9027a40420f3",
+    "indexed": "1ded7e05ead61619b0d990c9a29c867060bdead321c84524565d823945121c40"
+  },
+  "changed": {
+    "crates/irongolem/src/golem/dag/linked_graph.rs": "a26664ef59ce4b761d5b3ff516c323e240da6088955db16f8121dabb28a9c4e5",
+    "crates/irongolem/src/golem/dag/linked_graph/indexed.rs": "1693919dc800f6e518dfe0752009f0f96184242db263c0f40d17d1c12e5baf41",
+    "crates/irongolem/src/golem/dag/mod.rs": "acbb142bf498030f671210b4a0a14432950fe85db5fb50c0e1d163c43b328960",
+    "crates/irongolem/src/golem/optimisers/genetic/operators/base_mutations.rs": "3a159580d3114d99faa706e084c2a35c992d85ae2d95c6b68b0648effaa24534",
+    "crates/irongolem/src/golem/optimisers/genetic/operators/mutation.rs": "64bb71e0993d35329a333b9d9eaf0812e3dd5584e2ac886a1f011af542fcedc7",
+    "crates/irongolem/src/golem/optimisers/genetic/params.rs": "d0e86049f37fcb31df67d3da53965f167dda3e51bd3e8e2e843ee3610983fb42"
+  },
+  "commands": [
+    "python3 specs/021-indexed-mutation/run.py --verify --device 4294968474 --bin-dir examples/results/indexed-mutation/bin --output examples/results/indexed-mutation/profiles",
+    "python3 specs/021-indexed-mutation/run.py --suite --device 4294968474 --bin-dir examples/results/indexed-mutation/bin --output examples/results/indexed-mutation/profiles"
+  ],
+  "cpu": "Apple M3 Pro",
+  "date": "2026-12-15",
+  "device": 4294968474,
+  "gpu_cores": 18,
+  "local_changes": true,
+  "machine": "arm64",
+  "metal_rs": "0.31.0",
+  "os": "macOS 26.6.2 (25G83)",
+  "physical_cores": 12,
+  "run": "021-m3-pro",
+  "rustc": "1.85.0",
+  "sdk": "MacOSX15.4",
+  "sha256": {
+    "baseline/matrix.jsonl.gz": "89b1fbeeaefcbbc2420a14317dc3ef24efb4f1357c5b48c20616edf00a2f457c",
+    "baseline/preflight.jsonl.gz": "cfcbdb3d54e04c00f954e7f263fa14f1a7fd22f95dd5f38577910d8bb956abb8",
+    "indexed.patch": "9c6caf6ea1db46394499d2965c94f9c2598dcd731754ee32b1c1bec5eb6027ef",
+    "indexed/matrix.jsonl.gz": "c72fb0618022d652dba6dd9de7756a364e61be412824b8fc8171a3c6ec49e0e6",
+    "indexed/preflight.jsonl.gz": "18c40355cfa714ab215fe7770f166a736b1ead5c9362589bfe9916097f4b252a",
+    "parity.json": "6d588773428f20cf87efebe62106566d8bc15596b635028ec2f900edd3d280c1"
+  },
+  "system_memory_bytes": 19327352832
+}

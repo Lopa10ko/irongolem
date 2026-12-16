@@ -7,6 +7,9 @@ use super::graph_utils::{graph_has_cycle, ordered_subnodes_hierarchy};
 use super::linked_graph_node::{LinkedGraphNode, NodeContent};
 use super::reconnect::ReconnectType;
 
+mod indexed;
+pub(crate) use indexed::IndexedDag;
+
 pub type GraphEdge = (Arc<RwLock<LinkedGraphNode>>, Arc<RwLock<LinkedGraphNode>>);
 
 fn node_ptr(node: &Arc<RwLock<LinkedGraphNode>>) -> usize {
