@@ -65,22 +65,46 @@ pub(crate) struct Saved<T> {
 }
 
 /// Shared by the scalar and vector paths. Callers validate scores before insertion.
-pub(crate) struct GraphCache<T>(HashMap<ConvertedGraph, Saved<T>>);
+pub(crate) struct GraphCache<T> {
+    entries: HashMap<ConvertedGraph, Saved<T>>,
+    limit: usize,
+}
 
 impl<T> GraphCache<T> {
     pub fn new() -> Self {
-        Self(HashMap::new())
+        Self::bounded(usize::MAX)
+    }
+
+    pub fn bounded(limit: usize) -> Self {
+        Self {
+            entries: HashMap::new(),
+            limit,
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn can_stage(&self, graph: &ConvertedGraph, staged: usize) -> bool {
+        staged < self.limit - self.len() && !self.entries.contains_key(graph)
     }
 
     pub fn insert(&mut self, graph: ConvertedGraph, restart: u64, id: usize, value: T) -> bool {
-        let Entry::Vacant(slot) = self.0.entry(graph) else {
+        if self.len() == self.limit {
+            return false;
+        }
+        let Entry::Vacant(slot) = self.entries.entry(graph) else {
             return false;
         };
         slot.insert(Saved { restart, id, value });
         true
     }
+
     pub fn lookup(&self, graph: &ConvertedGraph, restart: u64) -> Option<&Saved<T>> {
-        self.0.get(graph).filter(|saved| saved.restart < restart)
+        self.entries
+            .get(graph)
+            .filter(|saved| saved.restart < restart)
     }
 }
 

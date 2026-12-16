@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, RwLock};
 
@@ -78,78 +78,84 @@ impl OptHistory {
             .find(|g| g.label.as_deref() == Some("final_choices"))
     }
 
+    fn metric_count(&self) -> usize {
+        match self
+            .generations
+            .first()
+            .and_then(|g| g.individuals.first())
+            .map(|i| &i.fitness)
+        {
+            Some(Fitness::Multi(m)) => m.values().len(),
+            Some(Fitness::Single(s)) => s.raw_values().len(),
+            _ => 0,
+        }
+    }
+
+    fn scores(g: &Generation, metric: usize) -> impl Iterator<Item = f64> + '_ {
+        g.individuals.iter().map(move |ind| match &ind.fitness {
+            Fitness::Multi(m) => m.values().get(metric).copied().unwrap_or_default(),
+            Fitness::Single(s) => s
+                .raw_values()
+                .get(metric)
+                .copied()
+                .flatten()
+                .unwrap_or_default(),
+            Fitness::Invalid => 0.,
+        })
+    }
+
     pub fn historical_fitness(&self) -> Vec<Vec<f64>> {
         self.generations
             .iter()
-            .map(|gen| {
-                gen.individuals
-                    .iter()
-                    .map(|ind| ind.fitness.values().first().copied().unwrap_or(0.0))
-                    .collect()
-            })
+            .map(|g| Self::scores(g, 0).collect())
             .collect()
     }
 
     pub fn historical_fitness_multi(&self) -> Vec<Vec<Vec<f64>>> {
-        if self.generations.is_empty() {
-            return Vec::new();
-        }
-        let num_metrics = self.generations[0]
-            .individuals
-            .first()
-            .map(|i| i.fitness.values().len())
-            .unwrap_or(0);
-        (0..num_metrics)
-            .map(|metric_idx| {
+        (0..self.metric_count())
+            .map(|metric| {
                 self.generations
                     .iter()
-                    .map(|gen| {
-                        gen.individuals
-                            .iter()
-                            .map(|ind| ind.fitness.values().get(metric_idx).copied().unwrap_or(0.0))
-                            .collect()
-                    })
+                    .map(|g| Self::scores(g, metric).collect())
                     .collect()
             })
             .collect()
     }
 
     pub fn all_historical_fitness(&self) -> Vec<f64> {
-        if self
+        let count = if self
             .objective
             .as_ref()
-            .map(|o| o.is_multi_objective)
-            .unwrap_or(false)
+            .is_some_and(|o| o.is_multi_objective)
         {
-            self.historical_fitness_multi()
-                .into_iter()
-                .flat_map(|metric| metric.into_iter().flat_map(|gen| gen.into_iter()))
-                .collect()
+            self.metric_count()
         } else {
-            self.historical_fitness()
-                .into_iter()
-                .flat_map(|gen| gen.into_iter())
-                .collect()
-        }
+            1
+        };
+        (0..count)
+            .flat_map(|metric| {
+                self.generations
+                    .iter()
+                    .flat_map(move |g| Self::scores(g, metric))
+            })
+            .collect()
     }
 
     pub fn all_historical_quality(&self, metric_position: usize) -> Vec<f64> {
-        if self
+        if !self
             .objective
             .as_ref()
-            .map(|o| o.is_multi_objective)
-            .unwrap_or(false)
+            .is_some_and(|o| o.is_multi_objective)
         {
-            self.historical_fitness_multi()
-                .get(metric_position)
-                .cloned()
-                .unwrap_or_default()
-                .into_iter()
-                .flat_map(|gen| gen.into_iter())
-                .collect()
-        } else {
-            self.all_historical_fitness()
+            return self.all_historical_fitness();
         }
+        if metric_position >= self.metric_count() {
+            return Vec::new();
+        }
+        self.generations
+            .iter()
+            .flat_map(|g| Self::scores(g, metric_position))
+            .collect()
     }
 
     pub fn get_leaderboard(&self, top_n: usize) -> String {
@@ -157,14 +163,7 @@ impl OptHistory {
             .generations
             .iter()
             .enumerate()
-            .flat_map(|(gen_num, gen)| {
-                gen.individuals
-                    .iter()
-                    .enumerate()
-                    .map(move |(ind_num, ind)| {
-                        (ind.graph.as_ref().descriptive_id(), ind, gen_num, ind_num)
-                    })
-            })
+            .flat_map(|(gen_num, gen)| gen.individuals.iter().map(move |ind| (gen_num, ind)))
             .collect();
         individuals_with_positions.sort_by(|a, b| {
             b.1.fitness
@@ -174,7 +173,7 @@ impl OptHistory {
         individuals_with_positions.truncate(top_n);
 
         let mut output = String::from("Position | Fitness | Generation | Graph\n");
-        for (ind_num, (_, ind, gen_num, _)) in individuals_with_positions.iter().enumerate() {
+        for (ind_num, (gen_num, ind)) in individuals_with_positions.iter().enumerate() {
             output.push_str(&format!(
                 "{ind_num:>3} | {:>8?} | g{gen_num:>3} | {}\n",
                 ind.fitness,
@@ -198,12 +197,11 @@ impl OptHistory {
         json_file_path: Option<&Path>,
         is_save_light: bool,
     ) -> Result<String, crate::golem::serializers::SerializerError> {
-        let history = if is_save_light {
-            self.lighten()
+        let value = if is_save_light {
+            history_to_json(&self.lighten())
         } else {
-            self.clone()
+            history_to_json(self)
         };
-        let value = history_to_json(&history);
         crate::golem::serializers::default_save(&value, json_file_path)
     }
 
@@ -242,14 +240,15 @@ fn history_to_json(history: &OptHistory) -> Value {
         .iter()
         .map(generation_uids_to_json)
         .collect();
-    json!({
-        "individuals_pool": pool.iter().map(individual_to_json).collect::<Vec<_>>(),
-        "_generations": generations,
+    let mut value = json!({
         "archive_history": history.archive_history,
         "_objective": history.objective,
         "_default_save_dir": history.default_save_dir,
         "_class_path": "golem.core.optimisers.opt_history_objects.opt_history/OptHistory",
-    })
+    });
+    value["_generations"] = Value::Array(generations);
+    value["individuals_pool"] = Value::Array(pool.into_iter().map(individual_to_json).collect());
+    value
 }
 
 fn history_from_json(value: &Value) -> OptHistory {
@@ -269,34 +268,33 @@ fn history_from_json(value: &Value) -> OptHistory {
         archive_history,
         objective,
         default_save_dir,
-        individuals_pool: uid_map.clone(),
+        individuals_pool: uid_map,
     };
-    resolve_parent_operators(&mut history, &uid_map);
+    resolve_parent_operators(&mut history);
     history
 }
 
-fn flatten_individuals(history: &OptHistory) -> Vec<Individual> {
-    let mut by_uid: HashMap<String, Individual> = HashMap::new();
-    fn collect(ind: &Individual, by_uid: &mut HashMap<String, Individual>) {
-        if by_uid.contains_key(&ind.uid) {
-            return;
-        }
-        by_uid.insert(ind.uid.clone(), ind.clone());
-        if let Some(op) = &ind.parent_operator {
-            for parent in &op.parent_individuals {
-                collect(parent.as_ref(), by_uid);
+fn flatten_individuals(history: &OptHistory) -> Vec<&Individual> {
+    let mut seen = HashSet::with_capacity(history.individuals_pool.len());
+    let mut pool = Vec::with_capacity(history.individuals_pool.len());
+    let mut stack = Vec::new();
+    for row in history
+        .generations
+        .iter()
+        .flat_map(|g| &g.individuals)
+        .chain(history.individuals_pool.values())
+    {
+        stack.push(row);
+        while let Some(ind) = stack.pop() {
+            if seen.insert(ind.uid.as_str()) {
+                pool.push(ind);
+                if let Some(op) = &ind.parent_operator {
+                    stack.extend(op.parent_individuals.iter().rev().map(Arc::as_ref));
+                }
             }
         }
     }
-    for gen in &history.generations {
-        for ind in &gen.individuals {
-            collect(ind, &mut by_uid);
-        }
-    }
-    for ind in history.individuals_pool.values() {
-        collect(ind, &mut by_uid);
-    }
-    by_uid.into_values().collect()
+    pool
 }
 
 fn generation_uids_to_json(generation: &Generation) -> Value {
@@ -417,10 +415,10 @@ fn missing_individual(uid: &str) -> Individual {
     ind
 }
 
-fn resolve_parent_operators(history: &mut OptHistory, uid_map: &HashMap<String, Individual>) {
+fn resolve_parent_operators(history: &mut OptHistory) {
     for gen in &mut history.generations {
         for ind in &mut gen.individuals {
-            resolve_parents_of(ind, uid_map);
+            resolve_parents_of(ind, &history.individuals_pool);
         }
     }
 }

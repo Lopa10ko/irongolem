@@ -568,3 +568,89 @@ fn scalar_error_results_remain_usable_without_type_annotations() {
     };
     assert!(failed.fitness.is_err());
 }
+
+#[test]
+fn large_population_respects_request_and_cache_limits() {
+    use irongolem::golem::adapter::OptimizationAdapter;
+    struct CountRestores(Arc<AtomicUsize>);
+    impl OptimizationAdapter for CountRestores {
+        fn adapt_graph(&self, graph: GraphDelegate) -> Arc<GraphDelegate> {
+            Arc::new(graph)
+        }
+        fn restore_graph(&self, graph: Arc<GraphDelegate>) -> GraphDelegate {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            (*graph).clone()
+        }
+    }
+    let obj = objective();
+    let mut cache = MultiObjectiveCache::bounded(42, &obj, 73).unwrap();
+    let input = (0..4097).collect::<Vec<_>>();
+    for restart in 1..=2 {
+        let restored = Arc::new(AtomicUsize::new(0));
+        let mut opt = initial(&obj, &input);
+        opt.populational.base.graph_generation_params.adapter =
+            Arc::new(CountRestores(restored.clone()));
+        let mut eval = MultiObjectiveEvaluator::external(&obj, 31, |b| {
+            assert!(b.requests.len() <= 31);
+            assert_eq!(
+                restored.load(Ordering::Relaxed),
+                b.requests.last().unwrap().id + 1
+            );
+            Ok(b.requests
+                .iter()
+                .rev()
+                .map(|r| MultiObjectiveResult {
+                    id: r.id,
+                    fitness: Ok(vec![r.id as f64, 1.]),
+                })
+                .collect())
+        })
+        .unwrap()
+        .with_cache(&mut cache, &42, restart)
+        .unwrap();
+        let best = opt.optimise_batched(&mut eval).unwrap();
+        assert_eq!(labels(&best), [0]);
+        assert_eq!(eval.counts().hits, if restart == 1 { 0 } else { 73 });
+        assert_eq!(eval.counts().submitted + eval.counts().hits, input.len());
+        drop(eval);
+        assert_eq!(cache.len(), 73);
+        let rows = &opt.history().unwrap().generations[0].individuals;
+        assert_eq!(labels(rows), input);
+        assert!(rows
+            .iter()
+            .enumerate()
+            .all(|(i, r)| r.fitness.values() == [i as f64, 1.]));
+    }
+}
+
+#[test]
+fn bounded_cache_skips_failed_and_duplicate_keys_before_reaching_capacity() {
+    let obj = objective();
+    let mut cache = MultiObjectiveCache::bounded(1, &obj, 2).unwrap();
+    {
+        let mut eval = MultiObjectiveEvaluator::external(&obj, 1, |b| {
+            let mut rows = device(b)?;
+            if rows[0].id == 0 {
+                rows[0].fitness = Err("first failed".into());
+            }
+            Ok(rows)
+        })
+        .unwrap()
+        .with_cache(&mut cache, &1, 1)
+        .unwrap();
+        initial(&obj, &[0, 0, 0, 2, 6])
+            .optimise_batched(&mut eval)
+            .unwrap();
+    }
+    let mut eval = MultiObjectiveEvaluator::external(&obj, 4, device)
+        .unwrap()
+        .with_cache(&mut cache, &1, 2)
+        .unwrap();
+    let mut opt = initial(&obj, &[6, 0, 2]);
+    opt.optimise_batched(&mut eval).unwrap();
+    assert_eq!(eval.counts().hits, 2);
+    let rows = &opt.history().unwrap().generations[0].individuals;
+    assert!(!rows[0].metadata.contains_key("cache_source_id"));
+    assert_eq!(rows[1].metadata["cache_source_id"], 1);
+    assert_eq!(rows[2].metadata["cache_source_id"], 3);
+}
