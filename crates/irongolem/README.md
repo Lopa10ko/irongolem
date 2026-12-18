@@ -8,7 +8,7 @@ multiple objectives.
 ## Build a graph
 
 Use Rust 1.85 or later. Add the library to your project with
-`cargo add irongolem@0.2.0`.
+`cargo add irongolem@0.2.1`.
 
 In GOLEM, the output node is the root. This example builds a graph where
 `scale` feeds into `model`.

@@ -7,7 +7,7 @@ Rust reimplementation of evolutionary graph optimization (spec derived from [GOL
 ## Use the library
 
 The [crate guide](crates/irongolem/README.md) shows how to build a graph with
-the 0.2.0 API. To try the current source directly from a Rust project, run
+the 0.2.1 API. To try the current source directly from a Rust project, run
 
 ```sh
 cargo add irongolem --git https://github.com/Lopa10ko/irongolem.git
